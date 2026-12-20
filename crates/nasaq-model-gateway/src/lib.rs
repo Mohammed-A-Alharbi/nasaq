@@ -1,4 +1,4 @@
-﻿//! Model gateway: turns a canonical [`ChatRequest`] into a provider call and
+//! Model gateway: turns a canonical [`ChatRequest`] into a provider call and
 //! normalizes the streamed reply into [`StreamEvent`]s. See plan §11.6.
 
 mod anthropic;
@@ -143,10 +143,7 @@ impl DecodeState {
             return vec![];
         }
         self.finished = true;
-        let mut out: Decoded = std::mem::take(&mut self.calls)
-            .into_iter()
-            .map(|(i, c)| Ok(c.into_event(i)))
-            .collect();
+        let mut out: Decoded = std::mem::take(&mut self.calls).into_iter().map(|(i, c)| Ok(c.into_event(i))).collect();
         out.push(Ok(StreamEvent::Usage { usage: self.usage }));
         out.push(Ok(StreamEvent::Done { stop_reason: self.stop_reason.take() }));
         out

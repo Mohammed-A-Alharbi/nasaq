@@ -1,0 +1,140 @@
+# Source of truth for progress. Edit this file, then run `cargo xtask status`
+# to regenerate docs/plan/roadmap.md and the owner hub data. CI fails if they are stale.
+# Item status: done | in_progress | todo | blocked
+updated: 2026-12-20
+milestones:
+  - id: F
+    title: Foundations
+    layer: repo
+    goal: "A repository that stays in order as it grows: rules, CI, brand, releases, owner hub."
+    exit: Every change goes through a branch and a PR with green Windows and Linux checks.
+    items:
+      - { title: "Repository layout, docs index, plans v2.1 / v1.1", status: done }
+      - { title: "Project rules (NASAQ.md) and enforced checks (cargo xtask check)", status: done }
+      - { title: "Brand system 1.0 imported into brand/", status: done }
+      - { title: "CI: fmt, clippy, tests on Windows + Linux; hub build; PR title check", status: in_progress, note: "Workflows written; first run happens when the GitHub repo exists" }
+      - { title: "Releases: release-please + CLI archives for Windows and Linux", status: in_progress, note: "Configured; untested until first release" }
+      - { title: "Owner hub app (apps/hub)", status: done, note: "Overview, canvas, roadmap, attention, notes, docs; static web export" }
+      - { title: "GitHub repository, rulesets and labels", status: blocked, note: "Needs the owner: see attention item A1" }
+
+  - id: M0
+    title: Kernel
+    layer: L0
+    goal: Project registry with an event log, daemon and IPC, the Stage contract, CLI and desktop shells.
+    exit: Create a project from CLI and desktop; events from a dummy stage appear live in both.
+    items:
+      - { title: "Rust workspace and crate layout", status: done }
+      - { title: "nasaq-domain (entities, IDs, events types)", status: in_progress, note: "Chat and tool types exist; project, request and event types to add" }
+      - { title: "nasaq-storage (SQLite WAL, migrations, atomic files)", status: todo }
+      - { title: "nasaq-events (append-only log, subscriptions)", status: todo }
+      - { title: "nasaq-projects (project shell, project.toml, registry)", status: todo }
+      - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: todo }
+      - { title: "nasaqd daemon with local IPC and event stream", status: todo }
+      - { title: "Stage trait and pipeline engine with a dummy stage", status: todo }
+      - { title: "CLI: project new / list / open", status: todo }
+      - { title: "Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme", status: todo }
+      - { title: "Canvas C1: pan/zoom surface, static nodes and edges, minimap", status: todo }
+
+  - id: M1
+    title: Providers and role runner
+    layer: L1
+    goal: Paste a key, run a role that returns schema-valid output, see its cost.
+    exit: A test role returns schema-valid output and its cost is recorded.
+    items:
+      - { title: "Paste-a-key onboarding and key detection", status: done }
+      - { title: "Keys in the OS keychain (Windows Credential Manager, Linux Secret Service)", status: in_progress, note: "Windows verified; Linux runs in CI only" }
+      - { title: "Provider manifests: OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, local", status: done }
+      - { title: "Streaming gateway with tool calls (OpenAI-compatible + native Anthropic)", status: done }
+      - { title: "Structured output (JSON schema) in the gateway", status: todo }
+      - { title: "Model registry: reachable models, prices, limits; route mapping (fast/balanced/smart)", status: in_progress, note: "Discovery and default model done; prices, limits, routes to do" }
+      - { title: "Role runner: role config, model call, schema validation, retry", status: todo, note: "The agent loop prototype is the starting point" }
+      - { title: "Cost tracking per call", status: in_progress, note: "Token usage recorded; prices not yet applied" }
+
+  - id: M2
+    title: Al-Warsha, Hirfa, Wasla
+    layer: L2
+    goal: One package format for skills, tools and MCP servers; connections with secrets in the keychain.
+    exit: Install a Hirfa with a skill and an MCP server, connect a service, start the server with the secret injected; no secret in any file.
+    items:
+      - { title: "hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions", status: todo }
+      - { title: "Importers: SKILL.md folders, MCP JSON configs", status: todo }
+      - { title: "Search index and capability summary", status: todo }
+      - { title: "Project pinning (hiraf.lock)", status: todo }
+      - { title: "core-agents Hirfa with the three roles", status: todo }
+      - { title: "Wasla: manifests, connect flow, connections.toml, test calls", status: todo }
+      - { title: "MCP client: start from a definition, list tools, health", status: todo }
+      - { title: "Toolchain screen in the desktop app", status: todo }
+
+  - id: M3
+    title: Istilam (intake)
+    layer: L3
+    goal: A task inbox that reads and digests files.
+    exit: Drop a task with a PDF and a theme file; request and source nodes appear with digests and requirements.
+    items:
+      - { title: "Request model; human and agent submitters; `nasaq task` and desktop composer", status: todo }
+      - { title: "Project shell creation; default NasaqProjects folder", status: todo }
+      - { title: "Source ingest and analysis; digests; SRC index", status: todo }
+      - { title: "Classification (size, risk, type) and mode selection", status: todo }
+      - { title: "Canvas C2: live events; request, source, stage nodes", status: todo }
+
+  - id: M4
+    title: Al-Mukhattit and MIMAR
+    layer: L4
+    goal: A task becomes a validated MIMAR plan on the canvas.
+    exit: Zero validator errors on 20 benchmark tasks across the four modes; G1 approved on the canvas.
+    items:
+      - { title: "nasaq-mimar: schema types, validator, renderers", status: todo, note: "Needs MIMAR_Method.md: attention item A3" }
+      - { title: "Four planning modes as data profiles", status: todo }
+      - { title: "Clarification with skip and recorded assumptions", status: todo }
+      - { title: "Asas (Pillar 0) generation", status: todo }
+      - { title: "Critic pass for Mufassal and Shamil", status: todo }
+      - { title: "Revisions, patches, gate G1", status: todo }
+      - { title: "Canvas C3-C5: tree, side panel, editing, AI edit proposals", status: todo }
+
+  - id: M5
+    title: Al-Muwazzi and MIMAR+
+    layer: L5
+    goal: Assign models, Hiraf and waves to every brick, inside the budget.
+    exit: Changing one brick re-assigns only that brick; an over-budget plan offers cheaper options.
+    items:
+      - { title: "Difficulty scoring; route selection with fallback and escalation", status: todo }
+      - { title: "Hirfa and connection matching; coordinator selection", status: todo }
+      - { title: "Deterministic wave computation with touch-set conflicts", status: todo }
+      - { title: "Budget check; requirements; unassignable; send-back", status: todo }
+      - { title: "Stale tracking; gate G2; canvas C6", status: todo }
+
+  - id: M6
+    title: Al-Muassis and environment setup
+    layer: L6
+    goal: From approved plan to a verified, ready project folder.
+    exit: On clean Windows 11 and Ubuntu LTS machines, a task reaches a green readiness report with three approvals.
+    items:
+      - { title: "Detection of runtimes, tools, Docker/Podman, WSL2", status: todo }
+      - { title: "Environment plan, step-by-step apply, resume after crash", status: todo }
+      - { title: "Git init, branch model, .nasaq scaffold, Asas seed", status: todo }
+      - { title: "Managed runtimes (uv Python, pinned Node)", status: todo }
+      - { title: "Hirfa install and pin; connection prompts; MCP start and test", status: todo }
+      - { title: "Isolation tiers (host, container) with fallback", status: todo }
+      - { title: "env.toml, env.lock, readiness report, gate G3", status: todo }
+
+  - id: M7
+    title: Existing projects and adoption
+    layer: L3-L6
+    goal: New tasks on existing projects, and adopting unknown repositories safely.
+    exit: A hotfix reaches ready in under a minute; an unknown repo is adopted with no file changed before approval.
+    items:
+      - { title: "Reconcile and drift check", status: todo }
+      - { title: "Change classification, impact analysis, conflict check", status: todo }
+      - { title: "Delta planning, delta assignment, environment diff", status: todo }
+      - { title: "Adoption of unknown repositories", status: todo }
+      - { title: "Canvas C7: time scrubber, revision compare, filters", status: todo }
+
+  - id: X
+    title: Execution prototype (parked)
+    layer: L7
+    goal: Early coding-agent loop kept as the base for the role runner and later execution.
+    exit: Re-planned after M6.
+    items:
+      - { title: "Agent loop: tools, approvals, retries, repeated-failure breaker", status: done }
+      - { title: "Built-in tools: fs_read/write/edit, search_glob/grep, shell_run, todo_write", status: done }
+      - { title: "Policy engine: plan/ask/auto, .nasaq/policy.toml, command splitting", status: done }

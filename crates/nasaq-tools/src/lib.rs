@@ -16,6 +16,7 @@ use futures_util::future::BoxFuture;
 use nasaq_domain::{Capability, Subject, ToolSpec, Value};
 use serde::{Deserialize, Serialize};
 
+pub use shell::shell_name;
 pub use todo::{Todo, TodoStatus, render as render_todos};
 
 /// What a tool hands back to the model.
@@ -45,11 +46,7 @@ pub struct ToolContext {
 
 impl ToolContext {
     pub fn new(root: impl AsRef<Path>) -> std::io::Result<Self> {
-        Ok(Self {
-            root: dunce::canonicalize(root)?,
-            seen: Mutex::new(HashSet::new()),
-            todos: Mutex::new(Vec::new()),
-        })
+        Ok(Self { root: dunce::canonicalize(root)?, seen: Mutex::new(HashSet::new()), todos: Mutex::new(Vec::new()) })
     }
 
     pub fn root(&self) -> &Path {
@@ -180,11 +177,7 @@ impl ToolRegistry {
 
     /// Specs to send to the model, optionally only read-only tools.
     pub fn specs(&self, read_only: bool) -> Vec<ToolSpec> {
-        self.tools
-            .values()
-            .filter(|t| !read_only || t.capability() == Capability::Read)
-            .map(|t| t.spec())
-            .collect()
+        self.tools.values().filter(|t| !read_only || t.capability() == Capability::Read).map(|t| t.spec()).collect()
     }
 }
 

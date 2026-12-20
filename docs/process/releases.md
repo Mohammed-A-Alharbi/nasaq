@@ -1,0 +1,49 @@
+# Releases
+
+## Versioning
+
+- One product version for the whole workspace: `[workspace.package] version` in `Cargo.toml`.
+- [Semantic Versioning](https://semver.org). Before 1.0, a minor bump (`0.x`) may break things and is
+  called out in the changelog.
+- Tags are `vX.Y.Z`. Pre-releases are `vX.Y.Z-beta.N`.
+- Formats with their own schema version (`mimar: 1`, `hirfa.toml`, config files) version separately and
+  get a migration when they change.
+
+## How a release happens
+
+1. Conventional Commit PR titles land on `main`.
+2. **release-please** keeps a release PR open with the next version and the generated `CHANGELOG.md`.
+3. The owner merges the release PR when ready. release-please tags `vX.Y.Z` and creates a GitHub Release.
+4. The `release` workflow builds the CLI on Windows and Linux and attaches:
+   - `nasaq-vX.Y.Z-x86_64-pc-windows-msvc.zip`
+   - `nasaq-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`
+   - `SHA256SUMS.txt`
+5. If the repository is public, each archive also gets a build-provenance attestation, which users can
+   check with `gh attestation verify <file> --repo <owner>/nasaq`. (Attestations on private repositories
+   need GitHub Enterprise Cloud, so the step is skipped there.)
+
+Nothing is released by pushing a tag by hand.
+
+## Channels
+
+| Channel | Source | When |
+|---|---|---|
+| `stable` | Tagged releases | When the owner merges a release PR |
+| `beta` | Pre-release tags (`-beta.N`) | Before larger releases (from M3 on) |
+| `nightly` | Build artifacts from `main` CI runs (kept 7 days) | Every merge |
+
+## Later
+
+- Desktop installers (MSIX/MSI on Windows, AppImage/.deb on Linux) join the release workflow with the
+  Flutter app, signed (Authenticode on Windows).
+- macOS builds, signing and notarization when macOS is added.
+- `winget` manifest once the Windows installer is signed.
+- If packaging grows complex, evaluate [`dist`](https://github.com/axodotdev/cargo-dist) for installers and
+  update channels (see ADR 0002).
+
+## Owner hub
+
+`apps/hub` builds to a static site (`npm run build:web` → `apps/hub/dist/`). CI uploads it as an
+artifact on every run. Deploy it to any static host (Cloudflare Pages, Netlify, GitHub Pages). It has no
+backend; notes stay in the browser until exported. **The hub shows internal plans, so deploy it behind
+access control** (for example Cloudflare Access) or keep it local.

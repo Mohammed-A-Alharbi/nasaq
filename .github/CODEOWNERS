@@ -1,0 +1,8 @@
+# The owner reviews everything until there are more maintainers.
+* @Mohammed-A-Alharbi
+
+# Rules and the release path get extra care.
+/NASAQ.md @Mohammed-A-Alharbi
+/layers.toml @Mohammed-A-Alharbi
+/.github/ @Mohammed-A-Alharbi
+/brand/ @Mohammed-A-Alharbi

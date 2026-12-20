@@ -10,7 +10,7 @@ use clap::{Parser, Subcommand};
 use chat::{ChatOpts, CliMode, OutputFormat};
 
 #[derive(Parser)]
-#[command(name = "nasaq", version, about = "نَسَق NASAQ — model-independent agent engineering platform")]
+#[command(name = "nasaq", version, about = "NASAQ · نسق — model-independent agent engineering platform")]
 struct Cli {
     /// Run one prompt headlessly and exit.
     #[arg(short = 'p', long = "print", value_name = "PROMPT")]

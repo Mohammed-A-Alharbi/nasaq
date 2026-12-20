@@ -1,0 +1,4 @@
+# One compiler for local dev and CI. Bump in its own PR: `chore(deps): rust 1.xx`.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]

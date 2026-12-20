@@ -6,8 +6,7 @@ use serde_json::json;
 use crate::{DecodeState, Decoded, GatewayError, PendingCall, role_str};
 
 pub fn body(req: &ChatRequest) -> Value {
-    let system: Vec<String> =
-        req.messages.iter().filter(|m| m.role == Role::System).map(|m| m.text()).collect();
+    let system: Vec<String> = req.messages.iter().filter(|m| m.role == Role::System).map(|m| m.text()).collect();
     let messages: Vec<Value> = req
         .messages
         .iter()

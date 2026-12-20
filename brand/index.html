@@ -1,0 +1,561 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NASAQ brand system</title>
+<link rel="icon" href="assets/app-icons/web/favicon.svg">
+<link rel="stylesheet" href="css/nasaq.tokens.css">
+<link rel="stylesheet" href="css/nasaq.css">
+<style>
+
+/* Guide-only layout. Nothing below ships in the app. */
+.g-wrap{max-inline-size:1120px;margin-inline:auto;padding-inline:clamp(16px,4vw,40px)}
+.g-top{position:sticky;inset-block-start:0;z-index:var(--n-z-nav);background:color-mix(in srgb,var(--n-bg) 88%,transparent);backdrop-filter:blur(10px);border-block-end:1px solid var(--n-border)}
+.g-top .g-wrap{display:flex;align-items:center;gap:var(--n-space-4);min-block-size:60px}
+.g-links{display:flex;gap:var(--n-space-1);margin-inline:auto;overflow-x:auto;scrollbar-width:none}
+.g-links a{padding:6px 10px;border-radius:var(--n-radius-pill);color:var(--n-text-muted);text-decoration:none;font-size:var(--n-text-sm);font-weight:500;white-space:nowrap}
+.g-links a:hover{color:var(--n-text);background:color-mix(in srgb,var(--n-text) 6%,transparent)}
+.g-hero{margin-block:var(--n-space-8) var(--n-space-12);border-radius:var(--n-radius-xl);background:var(--n-pine-700);color:var(#fff);display:grid;grid-template-columns:1.25fr 1fr;align-items:center;gap:var(--n-space-8);padding:clamp(28px,5vw,64px);overflow:hidden;position:relative}
+.g-hero p{color:var(--n-pine-200);max-inline-size:44ch;font-size:var(--n-text-lg);margin:var(--n-space-5) 0 0}
+.g-hero__mark{justify-self:end;inline-size:min(100%,360px);aspect-ratio:1;color:#fff;--n-dot:var(--n-tea-300)}
+.g-hero__mark .n-mark{inline-size:100%;block-size:100%}
+.g-hero__mark .n-mark::after{animation:g-drop 1.5s cubic-bezier(.3,0,.2,1) both}
+@keyframes g-drop{0%{transform:translateY(-320%);opacity:0}45%{transform:translateY(34%);opacity:1}62%{transform:translateY(-22%)}78%{transform:translateY(10%)}100%{transform:none}}
+.g-hero__word{display:flex;align-items:baseline;gap:.5em;flex-wrap:wrap}
+.g-section{scroll-margin-block-start:60px;padding-block:var(--n-space-12);border-block-start:1px solid var(--n-border)}
+.g-section>header{display:grid;gap:var(--n-space-2);margin-block-end:var(--n-space-8);max-inline-size:68ch}
+.g-sub{margin-block:var(--n-space-10) var(--n-space-4)}
+.g-cols{display:grid;gap:var(--n-space-5);grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.g-demo{background:var(--n-surface);border:1px solid var(--n-border);border-radius:var(--n-radius-lg);padding:var(--n-space-6)}
+.g-demo--bg{background:var(--n-bg)}
+.g-note{font-size:var(--n-text-sm);color:var(--n-text-muted);margin:var(--n-space-3) 0 0;max-inline-size:70ch}
+.g-logo-tile{display:grid;place-items:center;min-block-size:180px;border-radius:var(--n-radius-lg);border:1px solid var(--n-border)}
+.g-logo-tile img{max-inline-size:70%;block-size:56px}
+.g-swatches{display:grid;gap:var(--n-space-3);grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.g-swatch{border:1px solid var(--n-border);border-radius:var(--n-radius-md);background:var(--n-surface);padding:0;overflow:hidden;text-align:start;cursor:pointer;display:block}
+.g-swatch i{display:block;block-size:72px;border-block-end:1px solid var(--n-border)}
+.g-swatch b{display:block;padding:10px 12px 0;font-size:var(--n-text-sm);font-weight:500}
+.g-swatch code{display:block;padding:2px 12px 10px;font-family:inherit;font-size:var(--n-text-xs);color:var(--n-text-muted);direction:ltr;text-align:start}
+[dir="rtl"] .g-swatch code{text-align:end}
+.g-ramp{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;border-radius:var(--n-radius-md);overflow:hidden;block-size:56px;margin-block-end:var(--n-space-2)}
+.g-ramp i{display:grid;place-items:end center;font-style:normal;font-size:10px;padding-block-end:4px}
+.g-type-row{display:grid;grid-template-columns:150px 1fr;gap:var(--n-space-4);align-items:baseline;padding-block:var(--n-space-4);border-block-end:1px solid var(--n-border)}
+.g-type-row:last-child{border:0}
+@media(max-width:640px){.g-type-row{grid-template-columns:1fr}.g-hero{grid-template-columns:1fr}.g-hero__mark{justify-self:start;inline-size:160px;order:-1}}
+.g-radii{display:flex;flex-wrap:wrap;gap:var(--n-space-4);align-items:end}
+.g-radii div{display:grid;gap:6px;justify-items:center;font-size:var(--n-text-xs);color:var(--n-text-muted)}
+.g-radii i{display:block;inline-size:72px;block-size:72px;background:var(--n-primary-soft);border:1px solid var(--n-border-strong)}
+.g-icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:var(--n-space-2)}
+.g-icons button{display:grid;justify-items:center;gap:8px;padding:14px 4px 10px;border:1px solid transparent;border-radius:var(--n-radius-md);background:none;cursor:pointer;font-size:11px;color:var(--n-text-muted);direction:ltr}
+.g-icons button:hover{border-color:var(--n-border);background:var(--n-surface);color:var(--n-text)}
+.g-icons .n-icon{inline-size:24px;block-size:24px;color:var(--n-text)}
+.g-shell{display:grid;grid-template-columns:auto 1fr;grid-template-rows:minmax(0,1fr);block-size:640px;border:1px solid var(--n-border-strong);border-radius:var(--n-radius-lg);overflow:hidden;background:var(--n-bg)}
+.g-shell__main{display:flex;flex-direction:column;min-inline-size:0}
+.g-shell__body{padding:var(--n-space-6);overflow:auto;display:grid;gap:var(--n-space-5);align-content:start}
+@media(max-width:820px){.g-shell .n-sidebar{display:none}}
+.g-phone{inline-size:320px;block-size:600px;border:1px solid var(--n-border-strong);border-radius:40px;overflow:hidden;display:flex;flex-direction:column;background:var(--n-bg);box-shadow:var(--n-shadow-1);flex:none}
+.g-phone__body{flex:1;overflow:auto;padding:var(--n-space-5);display:grid;gap:var(--n-space-4);align-content:start}
+.g-export{display:grid;gap:var(--n-space-4);grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.g-export figure{margin:0;text-align:center;line-height:1.5;font-size:var(--n-text-xs);color:var(--n-text-muted)}
+.g-export .frame{margin-block-end:8px;display:grid;place-items:center;inline-size:100%;aspect-ratio:1;border-radius:var(--n-radius-md);background:repeating-conic-gradient(var(--n-sunken) 0 25%,var(--n-surface) 0 50%) 0 0/16px 16px;border:1px solid var(--n-border)}
+.g-export img{max-inline-size:66%;max-block-size:66%}
+.g-headers{display:grid;gap:var(--n-space-4);grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr))}
+.g-headers img{inline-size:100%;border-radius:var(--n-radius-sm);display:block;border:1px solid var(--n-border)}
+.g-steps{counter-reset:s;display:grid;gap:var(--n-space-3);padding:0;margin:0;list-style:none}
+.g-steps li{counter-increment:s;display:grid;grid-template-columns:36px 1fr;gap:var(--n-space-3);align-items:start;padding:var(--n-space-4);background:var(--n-surface);border:1px solid var(--n-border);border-radius:var(--n-radius-md)}
+.g-steps li::before{content:counter(s);display:grid;place-items:center;inline-size:32px;block-size:32px;border-radius:50%;background:var(--n-primary-soft);color:var(--n-on-primary-soft);font-weight:700;font-size:var(--n-text-sm)}
+.g-steps b{display:block}
+.g-dont{display:grid;gap:var(--n-space-3);grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.g-dont>div{display:grid;gap:8px;font-size:var(--n-text-sm);color:var(--n-text-muted)}
+.g-dont .box{display:grid;place-items:center;block-size:120px;border-radius:var(--n-radius-md);border:1px solid var(--n-border);background:var(--n-surface);position:relative;overflow:hidden}
+/*x*/.g-dont .box>i{position:absolute;inset:0;background:linear-gradient(to top right,transparent calc(50% - 1px),var(--n-danger) calc(50% - 1px),var(--n-danger) calc(50% + 1px),transparent calc(50% + 1px))}
+.g-dont .box::after{content:none}
+pre.g-code{margin:0;padding:var(--n-space-4);background:var(--n-sunken);border-radius:var(--n-radius-md);overflow:auto;font-size:var(--n-text-sm);line-height:1.6;direction:ltr;text-align:left;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+footer.g-foot{padding-block:var(--n-space-10);color:var(--n-text-muted);font-size:var(--n-text-sm);border-block-start:1px solid var(--n-border)}
+
+.g-ar{display:none}:root:lang(ar) .g-ar{display:inline}:root:lang(ar) .g-en{display:none}
+</style>
+</head>
+<body>
+
+<div class="g-top"><div class="g-wrap">
+  <a class="n-logo" href="#top"><span class="n-mark"></span><span data-ar="نسق">nasaq</span></a>
+  <nav class="g-links" aria-label="Sections">
+    <a href="#logo"><span data-ar="الشعار">Logo</span></a><a href="#colour"><span data-ar="الألوان">Colour</span></a><a href="#type"><span data-ar="الخطوط">Type</span></a><a href="#shape"><span data-ar="الشكل والحركة">Shape and motion</span></a><a href="#icons"><span data-ar="الأيقونات">Icons</span></a><a href="#components"><span data-ar="المكوّنات">Components</span></a><a href="#engineering"><span data-ar="الهندسة">Engineering</span></a><a href="#navigation"><span data-ar="التنقّل">Navigation</span></a><a href="#notifier"><span data-ar="الإشعارات">Notifier</span></a><a href="#exports"><span data-ar="أيقونات التطبيق">App icons</span></a><a href="#rules"><span data-ar="الدليل">Guide</span></a>
+  </nav>
+  <button class="n-btn n-btn--sm" data-nasaq-lang="toggle" type="button"><i class="n-icon n-icon--sm" data-icon="globe"></i><span data-ar="English">العربية</span></button>
+  <button class="n-btn n-btn--sm n-btn--icon" data-nasaq-theme="toggle" type="button" aria-label="Switch theme" data-ar-aria-label="تبديل المظهر"><i class="n-icon n-icon--sm" data-icon="sun" id="theme-icon"></i></button>
+</div></div>
+
+<main class="g-wrap" id="top">
+
+<section class="g-hero">
+  <div>
+    <h1 class="n-display"><span data-ar="نظام هوية نسق">NASAQ brand system</span></h1>
+    <p><span data-ar="وعاء واحد ونقطة واحدة وأربعة ألوان وزوايا مستديرة في كل مكان. استخدم هذه الصفحة لبناء أي شاشة في نسق، بالعربية أو الإنجليزية، دون تخمين.">One bowl, one dot, four colours and round corners everywhere. Use this page to build any NASAQ screen, in Arabic or English, without guessing.</span></p>
+  </div>
+  <div class="g-hero__mark"><span class="n-mark" role="img" aria-label="NASAQ mark"></span></div>
+</section>
+
+<!-- ================= LOGO ================= -->
+<section class="g-section" id="logo">
+  <header><h2 class="n-title-1"><span data-ar="الشعار">Logo</span></h2>
+  <p class="n-lead"><span data-ar="العلامة هي حرف النون، أول حروف «نسق»: وعاء مرسوم كضربة قلم القصب يحمل نقطة واحدة. الوعاء هو بيئة التشغيل المحكومة، والنقطة هي العمل الذي تحمله.">The mark is the letter ن, the first letter of نسق: a bowl drawn like a reed-pen stroke, holding one dot. The bowl is the governed runtime; the dot is the work it holds.</span></p></header>
+  <div class="g-cols" style="grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))">
+    <div class="g-logo-tile" style="background:#335145;border-color:transparent"><img src="assets/logo/nasaq-lockup-en-on-dark.svg" alt="nasaq lockup, white and tea on pine"></div>
+    <div class="g-logo-tile" style="background:#0C0808;border-color:#2B2726"><img src="assets/logo/nasaq-lockup-ar-on-dark.svg" alt="نسق, white and tea on black"></div>
+    <div class="g-logo-tile" style="background:#FFFFFF;border-color:#DFE2D6"><img src="assets/logo/nasaq-lockup-ar-on-light.svg" alt="نسق, pine on white"></div>
+    <div class="g-logo-tile" style="background:#CDDFA0;border-color:transparent"><img src="assets/logo/nasaq-lockup-en-on-tea.svg" alt="nasaq lockup, pine on tea"></div>
+  </div>
+  <p class="g-note"><span data-ar="على الأخضر الصنوبري أو الأسود يكون الوعاء أبيض والنقطة بلون الشاي الأخضر. على الأبيض يكون الوعاء صنوبريًا والنقطة بدرجة الشاي 500. على الشاي الأخضر تكون العلامة كلها صنوبرية. في النسخة العربية تقع العلامة يمين الكلمة، والعلامة نفسها لا تُعكس أبدًا.">On pine or black the bowl is white and the dot is Tea Green. On white the bowl is pine and the dot is Tea 500. On Tea Green the whole mark is pine. In the Arabic lockup the mark sits to the right of the word; the mark itself never mirrors.</span></p>
+
+  <h3 class="n-title-3 g-sub"><span data-ar="المساحة والحجم">Space and size</span></h3>
+  <div class="g-cols">
+    <div class="g-demo"><div class="n-row" style="gap:24px;align-items:end">
+      <span class="n-app-icon" style="inline-size:96px;block-size:96px"><span class="n-mark"></span></span>
+      <span class="n-app-icon" style="inline-size:64px;block-size:64px"><span class="n-mark"></span></span>
+      <span class="n-app-icon"><span class="n-mark"></span></span>
+      <span class="n-app-icon" style="inline-size:32px;block-size:32px"><span class="n-mark" style="inline-size:86%;block-size:86%"></span></span>
+      <span class="n-app-icon" style="inline-size:20px;block-size:20px"><span class="n-mark" style="inline-size:86%;block-size:86%"></span></span>
+    </div><p class="g-note"><span data-ar="مربّع التطبيق: أخضر صنوبري باستدارة 23%، وصندوق العلامة 74% من المربّع. عند 32 بكسل وأقل تكبر العلامة إلى 86% لتبقى النقطة واضحة فوق الوعاء.">App tile: Pine Teal, 23% corner radius, mark box at 74% of the tile. At 32 px and below the mark grows to 86% so the dot stays clear of the bowl.</span></p></div>
+    <div class="g-demo"><ul class="n-list">
+      <li class="n-list__item"><div class="n-list__body"><div class="n-list__title"><span data-ar="المساحة الآمنة">Clear space</span></div><div class="n-caption"><span data-ar="قطر النقطة من كل جهة">One dot’s diameter on every side</span></div></div></li>
+      <li class="n-list__item"><div class="n-list__body"><div class="n-list__title"><span data-ar="أصغر حجم للعلامة">Smallest mark</span></div><div class="n-caption"><span data-ar="16 بكسل على الشاشة، 6 مم في الطباعة">16 px on screen, 6 mm in print</span></div></div></li>
+      <li class="n-list__item"><div class="n-list__body"><div class="n-list__title"><span data-ar="الكلمة">Wordmark</span></div><div class="n-caption"><span data-ar="IBM Plex Sans Arabic بوزن شبه عريض: «نسق» بالعربية و“nasaq” بأحرف صغيرة">IBM Plex Sans Arabic SemiBold: “nasaq” in lower case, «نسق» in Arabic</span></div></div></li>
+      <li class="n-list__item"><div class="n-list__body"><div class="n-list__title"><span data-ar="داخل النص">In running text</span></div><div class="n-caption"><span data-ar="تُكتب NASAQ بأحرف كبيرة في الإنجليزية، و«نسق» في العربية">Write NASAQ in capitals in English, نسق in Arabic</span></div></div></li>
+    </ul></div>
+  </div>
+
+  <h3 class="n-title-3 g-sub"><span data-ar="لا تفعل">Do not</span></h3>
+  <div class="g-dont">
+    <div><div class="box"><span class="n-mark" style="font-size:72px;color:#335145;--n-dot:#B8402D"></span><i></i></div><span data-ar="تلوين النقطة بلون خارج لوحة الألوان">Recolour the dot outside the palette</span></div>
+    <div><div class="box"><span class="n-mark" style="font-size:72px;color:#335145;transform:rotate(180deg)"></span><i></i></div><span data-ar="قلبها أو تدويرها">Flip or rotate it</span></div>
+    <div><div class="box"><span class="n-mark n-mark--mono" style="font-size:72px;color:#335145;transform:scaleX(1.5)"></span><i></i></div><span data-ar="مطّها">Stretch it</span></div>
+    <div><div class="box" style="background:#CDDFA0"><span class="n-mark" style="font-size:72px;color:#fff;--n-dot:#fff"></span><i></i></div><span data-ar="وضع الأبيض على الشاي الأخضر">Place white on Tea Green</span></div>
+  </div>
+</section>
+
+<!-- ================= COLOUR ================= -->
+<section class="g-section" id="colour">
+  <header><h2 class="n-title-1"><span data-ar="الألوان">Colour</span></h2>
+  <p class="n-lead"><span data-ar="أربعة ألوان. الأسود الفاحم هو المكان، والأخضر الصنوبري هو العلامة، والشاي الأخضر هو الشيء الحيّ الوحيد على الشاشة، والأبيض هو النص. المظهر الليلي هو الافتراضي، والنهاري يعكسه.">Four colours. Pitch Black is the room, Pine Teal is the brand, Tea Green is the one live thing on screen, and White is the text. Night is the default theme; Day inverts it.</span></p></header>
+  <div class="g-swatches" id="brand-swatches"></div>
+  <h3 class="n-title-3 g-sub"><span data-ar="التدرّجات">Ramps</span></h3>
+  <div class="g-ramp" id="ramp-pine"></div><div class="g-ramp" id="ramp-tea"></div><div class="g-ramp" id="ramp-ash"></div>
+  <p class="g-note"><span data-ar="المكوّنات لا تستخدم ألوان التدرّج مباشرة، بل الأدوار أدناه التي تتغيّر بين المظهرين الليلي والنهاري. اختر لونًا لنسخ قيمته.">Components never use ramp colours directly. They use the roles below, which change between Night and Day. Select a swatch to copy its value.</span></p>
+  <h3 class="n-title-3 g-sub"><span data-ar="الأدوار في هذا المظهر">Roles in this theme</span></h3>
+  <div class="g-swatches" id="role-swatches"></div>
+</section>
+
+<!-- ================= TYPE ================= -->
+<section class="g-section" id="type">
+  <header><h2 class="n-title-1"><span data-ar="الخطوط">Type</span></h2>
+  <p class="n-lead"><span data-ar="خط IBM Plex Sans Arabic يرسم العربية واللاتينية كعائلة واحدة، وخط IBM Plex Mono يحمل الشيفرة والمسارات والأرقام التي يجب أن تتراصف. كلاهما مفتوح المصدر.">IBM Plex Sans Arabic draws Arabic and Latin as one family, and IBM Plex Mono carries code, paths and numbers that must line up. Both are open source.</span></p></header>
+  <div class="g-demo">
+    <div class="g-type-row"><span class="n-caption">Display 52 / 600</span><div class="n-display"><span data-ar="عمل لا يتوقف">Work that keeps running</span></div></div>
+    <div class="g-type-row"><span class="n-caption">Title 1 38 / 600</span><div class="n-title-1"><span data-ar="إعادة هيكلة وحدة المصادقة">Refactor the auth module</span></div></div>
+    <div class="g-type-row"><span class="n-caption">Title 2 28 / 600</span><div class="n-title-2"><span data-ar="عمليات التشغيل">Runs</span></div></div>
+    <div class="g-type-row"><span class="n-caption">Title 3 22 / 600</span><div class="n-title-3"><span data-ar="نقطة الحفظ 14، قبل الاختبارات">Checkpoint 14, before tests</span></div></div>
+    <div class="g-type-row"><span class="n-caption">Heading 17 / 700</span><div class="n-heading"><span data-ar="فحوص السياسات">Policy checks</span></div></div>
+    <div class="g-type-row"><span class="n-caption">Body 15 / 400</span><p class="n-body"><span data-ar="عدّل الوكيل 6 ملفات وشغّل الاختبارات داخل بيئة معزولة. لم يغادر شيء جهازك.">The agent edited 6 files and ran the test suite in a sandbox. Nothing left your machine.</span></p></div>
+    <div class="g-type-row"><span class="n-caption">Label 13 / 500</span><div class="n-label"><span data-ar="حد الإنفاق">Spend cap</span></div></div>
+    <div class="g-type-row"><span class="n-caption">Caption 12 / 400</span><div class="n-caption"><span data-ar="بدأ قبل 4 دقائق على المسار smart">Started 4 minutes ago on route smart</span></div></div>
+    <div class="g-type-row"><span class="n-caption">Code 13 / Mono 400</span><div><code class="n-code">nasaq run --route smart --output stream-json</code></div></div>
+  </div>
+  <div class="g-cols" style="margin-block-start:var(--n-space-5)">
+    <div class="n-card"><h3 class="n-heading"><span data-ar="العربية أولًا">Arabic first</span></h3><p class="g-note"><span data-ar="النص العربي أكبر بنسبة 4% مع تباعد أسطر أوسع ولا تُباعَد حروفه أبدًا. الشيفرة والمسارات والأوامر وأسماء المسارات تبقى من اليسار إلى اليمين داخل الجملة العربية.">Arabic text is 4% larger with more line height and is never letter-spaced. Code, paths, commands and route names stay left-to-right inside an Arabic sentence.</span></p></div>
+    <div class="n-card"><h3 class="n-heading"><span data-ar="الأوزان">Weights</span></h3><p class="g-note"><span data-ar="400 للنص، و500 للتسميات والأزرار، و600 للعناوين، و700 للعناوين داخل البطاقات. لا شيء أخف من 400.">400 for text, 500 for labels and buttons, 600 for titles, 700 for headings inside cards. Nothing lighter than 400.</span></p></div>
+    <div class="n-card"><h3 class="n-heading"><span data-ar="الخط الثابت للآلة">Mono is for machines</span></h3><p class="g-note"><span data-ar="استخدم الخط الثابت لكل ما قد ينسخه المستخدم إلى الطرفية: الأوامر والمسارات وأسماء الفروع والتجزئات والمسارات وأعداد الرموز. لا تستخدمه للتسميات أو العناوين.">Use Mono for anything a person might copy into a terminal: commands, file paths, branch names, hashes, routes, token counts. Never for labels or headings.</span></p></div>
+  </div>
+</section>
+
+<!-- ================= SHAPE & MOTION ================= -->
+<section class="g-section" id="shape">
+  <header><h2 class="n-title-1"><span data-ar="الشكل والحركة">Shape and motion</span></h2>
+  <p class="n-lead"><span data-ar="لا شيء حاد. الزوايا سخيّة، والإجراءات كبسولات، وكل خط ينتهي مستديرًا. تصل العناصر بالهبوط ثم الاستقرار، كما تستقر النقطة في الوعاء.">Nothing is sharp. Corners are generous, actions are pills, and every stroke ends round. Things arrive by dropping in and settling, the way the dot settles into the bowl.</span></p></header>
+  <div class="g-cols">
+    <div class="g-demo"><div class="g-radii">
+      <div><i style="border-radius:8px"></i>xs 8</div><div><i style="border-radius:12px"></i>sm 12</div><div><i style="border-radius:16px"></i>md 16</div><div><i style="border-radius:24px"></i>lg 24</div><div><i style="border-radius:32px"></i>xl 32</div><div><i style="border-radius:999px;block-size:40px"></i>pill</div>
+    </div><p class="g-note"><span data-ar="xs للشارات وصفوف القوائم، sm لعناصر التنقّل، md للحقول والشيفرة والتنبيهات، lg للبطاقات والإشعارات، xl للحوارات، pill للأزرار والرقائق.">xs badges and menu rows, sm nav items and tiles, md inputs, code and banners, lg cards and toasts, xl dialogs and sheets, pill buttons and chips.</span></p></div>
+    <div class="g-demo"><div class="n-row" style="gap:32px">
+      <span class="n-spinner n-spinner--lg" style="color:var(--n-brand-ink)"></span>
+      <span class="n-status n-status--run"><span data-ar="قيد التشغيل">Running</span></span>
+      <button class="n-btn n-btn--primary" id="motion-demo" type="button"><span data-ar="تشغيل حركة الوصول">Play the arrival</span></button>
+    </div><p class="g-note"><span data-ar="التحميل هو النقطة تتدحرج بين حافّتَي الوعاء. المهمة الجارية نقطة بلون الشاي الأخضر تنبض. الوصول يتجاوز قليلًا ثم يستقر، والخروج سريع وبسيط.">Loading is the dot rolling from lip to lip of the bowl. A running task is a Tea Green dot that beats. Arrivals overshoot slightly and settle; exits are quick and plain.</span></p></div>
+  </div>
+</section>
+
+<!-- ================= ICONS ================= -->
+<section class="g-section" id="icons">
+  <header><h2 class="n-title-1"><span data-ar="الأيقونات">Icons</span></h2>
+  <p class="n-lead"><span data-ar="مرسومة على شبكة 24 بكسل بخط سماكته 1.75 ونهايات وزوايا مستديرة. خطوط فقط دون تعبئة. اختر أيقونة لنسخ اسمها.">Drawn on a 24 px grid with a 1.75 px stroke, round ends and round corners. Outline only. Select one to copy its name.</span></p></header>
+  <div class="g-icons" id="icon-grid"></div>
+  <p class="g-note"><span data-ar="الأسهم وأيقونة تسجيل الخروج تُعكس في العربية. الطرفية والشيفرة والتشغيل وعلامة الصح والساعة والشعار لا تُعكس: الشيفرة تُقرأ دائمًا من اليسار إلى اليمين.">Arrows, chevrons and “log out” mirror in Arabic. Terminal, code, play, checks, clocks and the logo do not: code always reads left to right.</span></p>
+</section>
+
+<!-- ================= COMPONENTS ================= -->
+<section class="g-section" id="components">
+  <header><h2 class="n-title-1"><span data-ar="المكوّنات">Components</span></h2>
+  <p class="n-lead"><span data-ar="كل عنصر أدناه حيّ ويتبع مفتاحَي اللغة والمظهر في الأعلى.">Every piece below is live and follows the language and theme switches at the top.</span></p></header>
+
+  <h3 class="n-title-3 g-sub" style="margin-block-start:0"><span data-ar="الأزرار">Buttons</span></h3>
+  <div class="g-demo n-stack">
+    <div class="n-row">
+      <button class="n-btn n-btn--primary" type="button"><i class="n-icon" data-icon="play"></i><span data-ar="بدء التشغيل">Start run</span></button>
+      <button class="n-btn" type="button"><i class="n-icon" data-icon="checkpoint"></i><span data-ar="تراجع">Rewind</span></button>
+      <button class="n-btn n-btn--soft" type="button"><i class="n-icon" data-icon="key"></i><span data-ar="إضافة مفتاح">Add a key</span></button>
+      <button class="n-btn n-btn--ghost" type="button"><span data-ar="إلغاء">Cancel</span></button>
+      <button class="n-btn n-btn--danger" type="button"><i class="n-icon" data-icon="stop"></i><span data-ar="إيقاف التشغيل">Stop run</span></button>
+    </div>
+    <div class="n-row">
+      <button class="n-btn n-btn--primary n-btn--lg" type="button"><span data-ar="موافقة ومتابعة">Approve and continue</span><i class="n-icon" data-icon="arrow-right"></i></button>
+      <button class="n-btn n-btn--primary" type="button" aria-busy="true"><span class="n-spinner"></span><span data-ar="جارٍ تشغيل الاختبارات">Running tests</span></button>
+      <button class="n-btn n-btn--primary" type="button" disabled><span data-ar="حفظ السياسة">Save policy</span></button>
+      <button class="n-btn n-btn--sm" type="button"><i class="n-icon n-icon--sm" data-icon="plus"></i><span data-ar="مهمة جديدة">New task</span></button>
+      <button class="n-btn n-btn--icon" type="button" aria-label="Copy" data-ar-aria-label="نسخ"><i class="n-icon" data-icon="copy"></i></button>
+      <button class="n-btn n-btn--icon n-btn--ghost" type="button" aria-label="More" data-ar-aria-label="المزيد"><i class="n-icon" data-icon="more"></i></button>
+    </div>
+    <p class="g-note" style="margin:0"><span data-ar="زر أساسي واحد في كل شاشة. التسمية تقول ما سيحدث: «بدء التشغيل» لا «إرسال».">One primary button per view. Labels say what happens: “Start run”, not “Submit”.</span></p>
+  </div>
+
+  <h3 class="n-title-3 g-sub"><span data-ar="الحقول والاختيار">Fields and selection</span></h3>
+  <div class="g-cols">
+    <div class="g-demo n-stack">
+      <label class="n-field"><span class="n-field__label"><span data-ar="مفتاح المزوّد">Provider key</span></span><input class="n-input n-code" type="password" value="sk-or-v1-0000000000000000" dir="ltr"><span class="n-field__hint"><span data-ar="يُحفظ في سلسلة مفاتيح النظام. نسق لا يكتبه على القرص أبدًا.">Stored in the OS keychain. NASAQ never writes it to disk.</span></span></label>
+      <label class="n-field"><span class="n-field__label"><span data-ar="بحث">Search</span></span><span class="n-input-group"><i class="n-icon" data-icon="search"></i><input class="n-input n-input--pill" placeholder="Search runs, files and checkpoints" data-ar-placeholder="ابحث في عمليات التشغيل والملفات ونقاط الحفظ"></span></label>
+      <label class="n-field n-field--error"><span class="n-field__label"><span data-ar="حد الإنفاق الشهري (دولار)">Monthly spend cap (USD)</span></span><input class="n-input n-num" value="0" inputmode="numeric" dir="ltr"><span class="n-field__hint"><span data-ar="أدخل مبلغًا أكبر من 0، أو أوقف الحد.">Enter an amount above 0, or turn the cap off.</span></span></label>
+      <label class="n-field"><span class="n-field__label"><span data-ar="البيئة">Environment</span></span><select class="n-select"><option data-ar="التطوير">Development</option><option data-ar="الاختبار">Staging</option><option data-ar="الإنتاج">Production</option></select></label>
+    </div>
+    <div class="g-demo n-stack">
+      <div class="n-segmented" role="tablist" data-toggle><button type="button" aria-selected="true"><span data-ar="اسأل أولًا">Ask first</span></button><button type="button" aria-selected="false"><span data-ar="موافقة تلقائية للآمن">Auto-approve safe</span></button><button type="button" aria-selected="false"><span data-ar="تخطيط فقط">Plan only</span></button></div>
+      <label class="n-check"><input type="checkbox" checked><span><span data-ar="تشغيل الأوامر في بيئة معزولة">Run commands in a sandbox</span></span></label>
+      <label class="n-check"><input type="checkbox"><span><span data-ar="السماح بالوصول إلى الشبكة">Allow network access</span></span></label>
+      <label class="n-switch"><input type="checkbox" checked><span><span data-ar="نقطة حفظ قبل كل تعديل">Checkpoint before every edit</span></span></label>
+      <div class="n-stack" style="gap:8px" role="radiogroup">
+        <label class="n-option"><span class="n-radio"><input type="radio" name="rt" checked></span><span class="n-option__body"><span class="n-option__title"><code class="n-code">smart</code></span><div class="n-caption"><span data-ar="أفضل استدلال، للتخطيط والمراجعة">Best reasoning, for planning and review</span></div></span><span class="n-badge n-badge--brand"><span data-ar="الافتراضي">Default</span></span></label>
+        <label class="n-option"><span class="n-radio"><input type="radio" name="rt"></span><span class="n-option__body"><span class="n-option__title"><code class="n-code">local</code></span><div class="n-caption"><span data-ar="يعمل على هذا الجهاز. لا يُرسل شيء للخارج.">Runs on this machine. Nothing is sent out.</span></div></span></label>
+      </div>
+    </div>
+  </div>
+
+  <h3 class="n-title-3 g-sub"><span data-ar="البطاقات">Cards</span></h3>
+  <div class="n-grid">
+    <a class="n-card n-card--interactive" href="#components">
+      <div class="n-row" style="justify-content:space-between"><span class="n-status n-status--run"><span data-ar="قيد التشغيل">Running</span></span><span class="n-route">smart</span></div>
+      <h4 class="n-card__title" style="margin-block:12px 6px"><span data-ar="إعادة هيكلة وحدة المصادقة">Refactor the auth module</span></h4>
+      <div class="n-card__meta"><span><code class="n-code">feat/session-tokens</code></span><span><span data-ar="6 ملفات معدّلة">6 files changed</span></span></div>
+      <div style="margin-block-start:16px"><div class="n-row" style="justify-content:space-between;font-size:var(--n-text-xs);color:var(--n-text-muted);margin-block-end:6px"><span><span data-ar="الخطوة 4 من 6">Step 4 of 6</span></span><span class="n-num">66%</span></div><div class="n-progress"><i style="inline-size:66%"></i></div></div>
+    </a>
+    <div class="n-card">
+      <div class="n-caption"><span data-ar="الإنفاق هذا الشهر">Spend this month</span></div>
+      <div class="n-stat__value" style="margin-block:6px" dir="ltr">$18.40</div>
+      <div class="n-row" style="gap:8px"><span class="n-badge n-badge--success"><span data-ar="ضمن الحد">Under cap</span></span><span class="n-badge"><span data-ar="الحد 50$">Cap $50</span></span></div>
+      <div class="n-card__footer"><span class="n-caption"><span data-ar="212 عملية عبر 3 مسارات">212 runs across 3 routes</span></span><button class="n-btn n-btn--sm n-btn--ghost" type="button"><span data-ar="التفاصيل">Details</span></button></div>
+    </div>
+    <div class="n-card n-card--feature">
+      <h4 class="n-card__title"><span data-ar="الصق مفتاحًا لتبدأ">Paste a key to begin</span></h4>
+      <p class="n-muted" style="margin-block:8px 20px;max-inline-size:26ch"><span data-ar="يتعرّف نسق على المزوّد ونماذجه تلقائيًا.">NASAQ finds the provider and its models for you.</span></p>
+      <button class="n-btn n-btn--primary" type="button"><span data-ar="إضافة مفتاح">Add a key</span></button>
+    </div>
+  </div>
+  <div class="g-cols" style="margin-block-start:var(--n-space-4)">
+    <div class="n-card">
+      <div class="n-tabs" role="tablist" data-toggle><button type="button" aria-selected="true"><span data-ar="نقاط الحفظ">Checkpoints</span></button><button type="button" aria-selected="false"><span data-ar="الملفات">Files</span></button><button type="button" aria-selected="false"><span data-ar="الذاكرة">Memory</span></button></div>
+      <ul class="n-list">
+        <li class="n-list__item"><span class="n-tile"><i class="n-icon" data-icon="checkpoint"></i></span><div class="n-list__body"><div class="n-list__title"><span data-ar="قبل الاختبارات">Before tests</span></div><div class="n-caption"><code class="n-code">a41f9c2</code> <span data-ar="قبل 4 دقائق">4 minutes ago</span></div></div><span class="n-chip n-chip--selected"><span data-ar="الحالية">Current</span></span></li>
+        <li class="n-list__item"><span class="n-tile"><i class="n-icon" data-icon="checkpoint"></i></span><div class="n-list__body"><div class="n-list__title"><span data-ar="بعد الموافقة على الخطة">After plan approved</span></div><div class="n-caption"><code class="n-code">7be03d1</code> <span data-ar="قبل 12 دقيقة">12 minutes ago</span></div></div><span class="n-chip"><span data-ar="تراجع">Rewind</span></span></li>
+        <li class="n-list__item"><span class="n-skeleton" style="inline-size:40px;block-size:40px;border-radius:12px"></span><div class="n-list__body n-stack" style="gap:8px"><span class="n-skeleton" style="block-size:12px;inline-size:60%"></span><span class="n-skeleton" style="block-size:10px;inline-size:36%"></span></div></li>
+      </ul>
+    </div>
+    <div class="n-card n-empty">
+      <span class="n-mark"></span>
+      <h4 class="n-title-3"><span data-ar="لا توجد عمليات تشغيل بعد">No runs yet</span></h4>
+      <p class="n-muted" style="margin:0;max-inline-size:34ch"><span data-ar="افتح مستودعًا وصف المهمة. يخطّط نسق لها ويسألك قبل أن يغيّر أي شيء.">Open a repository and describe a task. NASAQ plans it and asks before it changes anything.</span></p>
+      <div class="n-row" style="justify-content:center"><button class="n-btn n-btn--primary" type="button"><span data-ar="فتح مستودع">Open a repository</span></button><button class="n-btn" type="button"><span data-ar="إضافة مفتاح">Add a key</span></button></div>
+    </div>
+  </div>
+
+  <h3 class="n-title-3 g-sub"><span data-ar="الحالة والجدول والعناصر الطافية">Status, table and floating pieces</span></h3>
+  <div class="g-cols">
+    <div class="n-stack">
+      <div class="n-banner n-banner--warning"><i class="n-icon" data-icon="warning"></i><div class="n-banner__body"><div class="n-banner__title"><span data-ar="الخدمة الخلفية لا تعمل">The daemon is not running</span></div><span class="g-en">Start <code class="n-code">nasaqd</code> to run tasks. You can still read past runs.</span><span class="g-ar">شغّل <code class="n-code">nasaqd</code> لتنفيذ المهام. ما زال بإمكانك قراءة العمليات السابقة.</span></div></div>
+      <div class="n-banner n-banner--success"><i class="n-icon" data-icon="success"></i><div class="n-banner__body"><span data-ar="تم التراجع إلى نقطة الحفظ «قبل الاختبارات». استُعيدت 6 ملفات.">Rewound to checkpoint “Before tests”. 6 files restored.</span></div></div>
+      <div class="n-row"><div class="n-menu">
+        <button class="n-menu__item" type="button"><i class="n-icon" data-icon="copy"></i><span data-ar="نسخ معرّف العملية">Copy run ID</span></button>
+        <button class="n-menu__item" type="button"><i class="n-icon" data-icon="checkpoint"></i><span data-ar="التراجع إلى هنا">Rewind to here</span></button>
+        <div class="n-menu__sep"></div>
+        <button class="n-menu__item n-menu__item--danger" type="button"><i class="n-icon" data-icon="stop"></i><span data-ar="إيقاف التشغيل">Stop run</span></button>
+      </div>
+      <div class="n-stack" style="justify-items:start"><span class="n-tooltip"><span data-ar="فتح في الطرفية">Open in terminal</span></span><span class="n-row" style="gap:6px"><span class="n-kbd">Ctrl</span><span class="n-kbd">K</span></span><button class="n-btn" type="button" id="dialog-open"><span data-ar="فتح الحوار">Open dialog</span></button></div></div>
+    </div>
+    <div class="n-card" style="padding:8px 8px 4px;overflow:auto">
+      <table class="n-table"><thead><tr><th><span data-ar="المسار">Route</span></th><th><span data-ar="العمليات">Runs</span></th><th><span data-ar="الحالة">Status</span></th></tr></thead><tbody>
+        <tr><td><span class="n-route">smart</span></td><td class="n-num">124</td><td><span class="n-badge n-badge--success"><span data-ar="سليم">Healthy</span></span></td></tr>
+        <tr><td><span class="n-route">fast</span></td><td class="n-num">61</td><td><span class="n-badge n-badge--warning"><span data-ar="مقيَّد المعدّل">Rate limited</span></span></td></tr>
+        <tr><td><span class="n-route">local</span></td><td class="n-num">27</td><td><span class="n-badge n-badge--info"><span data-ar="جارٍ التنزيل">Downloading</span></span></td></tr>
+        <tr><td><span class="n-route">vision</span></td><td class="n-num">0</td><td><span class="n-badge"><span data-ar="لا يوجد مفتاح">No key</span></span></td></tr>
+      </tbody></table>
+    </div>
+  </div>
+  <dialog class="n-dialog" id="demo-dialog">
+    <h4 class="n-title-2"><span data-ar="إيقاف هذه العملية؟">Stop this run?</span></h4>
+    <p class="n-muted" style="margin-block:10px 0"><span data-ar="يتوقف الوكيل بعد الخطوة الحالية. تبقى تعديلاته في نقطة الحفظ 14، فيمكنك المتابعة أو التراجع لاحقًا.">The agent stops after the current step. Its edits stay in checkpoint 14, so you can resume or rewind later.</span></p>
+    <form method="dialog" class="n-dialog__actions"><button class="n-btn n-btn--ghost"><span data-ar="متابعة التشغيل">Keep running</span></button><button class="n-btn n-btn--danger"><span data-ar="إيقاف التشغيل">Stop run</span></button></form>
+  </dialog>
+</section>
+
+<!-- ================= ENGINEERING ================= -->
+<section class="g-section" id="engineering">
+  <header><h2 class="n-title-1"><span data-ar="عناصر هندسية">Engineering pieces</span></h2>
+  <p class="n-lead"><span data-ar="الأجزاء التي لا تحتاجها إلا مساحة عمل الوكلاء. الشيفرة والفروقات ومخرجات الطرفية تُقرأ دائمًا من اليسار إلى اليمين في اللغتين.">The parts that only an agent workspace needs. Code, diffs and terminal output always read left to right, in both languages.</span></p></header>
+  <div class="g-cols">
+    <div class="n-stack">
+      <div class="n-composer">
+        <textarea rows="2" placeholder="Describe a task, or type / for commands" data-ar-placeholder="صف المهمة، أو اكتب / لعرض الأوامر" aria-label="Task" data-ar-aria-label="المهمة"></textarea>
+        <div class="n-composer__bar"><button class="n-btn n-btn--icon n-btn--sm n-btn--ghost" type="button" aria-label="Attach files" data-ar-aria-label="إرفاق ملفات"><i class="n-icon" data-icon="plus"></i></button><span class="n-route">smart</span><span class="n-chip"><i class="n-icon n-icon--sm" data-icon="branch"></i><code class="n-code">main</code></span><span style="flex:1"></span><button class="n-btn n-btn--primary n-btn--icon n-btn--sm" type="button" aria-label="Start run" data-ar-aria-label="بدء التشغيل"><i class="n-icon" data-icon="send"></i></button></div>
+      </div>
+      <div class="n-card">
+        <div class="n-row" style="justify-content:space-between;margin-block-end:var(--n-space-4)"><h4 class="n-heading"><span data-ar="خطوات التشغيل">Run steps</span></h4><span class="n-caption n-num">02:14</span></div>
+        <ol class="n-steps">
+          <li class="n-step n-step--done"><span class="n-step__dot"><i class="n-icon" data-icon="check"></i></span><div><div class="n-step__title"><span data-ar="تخطيط التغيير">Plan the change</span></div><div class="n-caption"><span data-ar="4 خطوات، وافقتَ عليها">4 steps, approved by you</span></div></div><span class="n-step__meta">0:21</span></li>
+          <li class="n-step n-step--done"><span class="n-step__dot"><i class="n-icon" data-icon="check"></i></span><div><div class="n-step__title"><span data-ar="تعديل 6 ملفات">Edit 6 files</span></div><div class="n-caption"><code class="n-code">src/auth/</code></div></div><span class="n-step__meta">1:02</span></li>
+          <li class="n-step n-step--run"><span class="n-step__dot"><span class="n-spinner"></span></span><div><div class="n-step__title"><span data-ar="تشغيل الاختبارات في البيئة المعزولة">Run tests in sandbox</span></div><div class="n-caption"><code class="n-code">cargo test -p auth</code></div></div><span class="n-step__meta">0:51</span></li>
+          <li class="n-step n-step--wait"><span class="n-step__dot"><i class="n-icon" data-icon="shield"></i></span><div><div class="n-step__title"><span data-ar="دفع الفرع">Push branch</span></div><div class="n-caption"><span data-ar="يحتاج إلى موافقتك">Needs your approval</span></div></div><span class="n-step__meta"></span></li>
+          <li class="n-step"><span class="n-step__dot"></span><div><div class="n-step__title"><span data-ar="تحقّق مستقل">Verify independently</span></div></div><span class="n-step__meta"></span></li>
+        </ol>
+      </div>
+      <div class="n-approval">
+        <div class="n-approval__head"><i class="n-icon" data-icon="shield"></i><span data-ar="مطلوب موافقتك">Approval needed</span></div>
+        <div><span data-ar="يريد الوكيل تشغيل أمر يصل إلى الشبكة.">The agent wants to run a command that reaches the network.</span></div>
+        <pre class="n-codeblock">git push origin feat/session-tokens</pre>
+        <div class="n-approval__actions"><button class="n-btn n-btn--primary n-btn--sm" type="button"><span data-ar="موافقة لمرة واحدة">Approve once</span></button><button class="n-btn n-btn--sm" type="button"><span data-ar="السماح دائمًا لهذا المستودع">Always allow for this repo</span></button><button class="n-btn n-btn--ghost n-btn--sm" type="button"><span data-ar="رفض">Deny</span></button></div>
+      </div>
+    </div>
+    <div class="n-stack">
+      <div class="n-diff">
+        <div class="n-diff__head"><i class="n-icon n-icon--sm" data-icon="diff"></i><code class="n-code">src/auth/session.rs</code><span style="flex:1"></span><span class="n-badge n-badge--success">+3</span><span class="n-badge n-badge--danger">−2</span></div>
+        <div class="n-diff__line"><span>41</span><span> </span><span>pub fn refresh(&amp;mut self) -&gt; Result&lt;Token&gt; {</span></div>
+        <div class="n-diff__line n-diff__line--del"><span>42</span><span>−</span><span>    let token = self.store.get().unwrap();</span></div>
+        <div class="n-diff__line n-diff__line--del"><span>43</span><span>−</span><span>    Ok(token)</span></div>
+        <div class="n-diff__line n-diff__line--add"><span>42</span><span>+</span><span>    let token = self.store.get()?;</span></div>
+        <div class="n-diff__line n-diff__line--add"><span>43</span><span>+</span><span>    token.ensure_fresh(self.clock.now())?;</span></div>
+        <div class="n-diff__line n-diff__line--add"><span>44</span><span>+</span><span>    Ok(token)</span></div>
+        <div class="n-diff__line"><span>45</span><span> </span><span>}</span></div>
+      </div>
+      <pre class="n-terminal"><span class="p">$</span> nasaq run --route smart "refactor the auth module"
+<span class="dim">plan     4 steps, awaiting approval</span>
+<span class="ok">approved</span> by you
+<span class="dim">edit     src/auth/session.rs  +3 −2</span>
+<span class="dim">test     cargo test -p auth</span>
+<span class="ok">passed</span>   42 of 42 in 38.2s
+<span class="err">blocked</span>  git push needs approval
+<span class="p">$</span> <span class="caret"></span></pre>
+      <div class="n-card n-meter">
+        <div class="n-meter__row"><span class="n-label"><span data-ar="السياق المستخدم">Context used</span></span><span class="n-num n-muted" dir="ltr">84k / 200k</span></div>
+        <div class="n-progress"><i style="inline-size:42%"></i></div>
+        <div class="n-meter__row" style="margin-block-start:10px"><span class="n-label"><span data-ar="حد الإنفاق">Spend cap</span></span><span class="n-num n-muted" dir="ltr">$18.40 / $50</span></div>
+        <div class="n-progress"><i style="inline-size:37%"></i></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= NAVIGATION ================= -->
+<section class="g-section" id="navigation">
+  <header><h2 class="n-title-1"><span data-ar="التنقّل">Navigation</span></h2>
+  <p class="n-lead"><span data-ar="شريط جانبي على سطح المكتب، وشريط أيقونات في النوافذ الضيقة، وشريط سفلي في تطبيق الهاتف المرافق. المكان المحدّد كبسولة صنوبرية ناعمة.">A sidebar on desktop, a rail on narrow windows and a bottom bar on the mobile companion. The selected place is a soft pine pill.</span></p></header>
+  <div class="g-shell">
+    <aside class="n-sidebar">
+      <div class="n-sidebar__head"><a class="n-logo" href="#navigation"><span class="n-mark"></span><span data-ar="نسق">nasaq</span></a><button class="n-btn n-btn--icon n-btn--sm n-btn--ghost" type="button" aria-label="Collapse sidebar" data-ar-aria-label="طيّ الشريط الجانبي"><i class="n-icon" data-icon="sidebar"></i></button></div>
+      <button class="n-btn n-btn--primary n-btn--block" type="button"><i class="n-icon" data-icon="plus"></i><span data-ar="مهمة جديدة">New task</span></button>
+      <nav class="n-nav" data-nav>
+        <a class="n-nav__item" href="#navigation" aria-current="page"><i class="n-icon" data-icon="home"></i><span data-ar="الرئيسية">Home</span></a>
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="runs"></i><span data-ar="عمليات التشغيل">Runs</span><span class="n-count">2</span></a>
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="tasks"></i><span data-ar="مخطط المهام">Task graph</span></a>
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="repo"></i><span data-ar="المستودعات">Repositories</span><span class="n-nav__end">4</span></a>
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="checkpoint"></i><span data-ar="نقاط الحفظ">Checkpoints</span></a>
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="shield"></i><span data-ar="السياسات">Policies</span></a>
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="key"></i><span data-ar="المفاتيح والمسارات">Keys and routes</span></a>
+      </nav>
+      <div><div class="n-sidebar__section"><span data-ar="المثبّتة">Pinned</span></div><nav class="n-nav">
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="branch"></i><code class="n-code">feat/session-tokens</code></a>
+        <a class="n-nav__item" href="#navigation"><i class="n-icon" data-icon="folder"></i><code class="n-code">nasaq-core</code></a>
+      </nav></div>
+      <div class="n-sidebar__foot"><span class="n-avatar" data-ar="مح">MO</span><div style="min-inline-size:0;flex:1"><div class="n-label"><span data-ar="محمد">Mohammed</span></div><div class="n-caption"><span class="n-status n-status--ok" style="font-size:inherit;font-weight:400"><span data-ar="الخدمة تعمل">Daemon running</span></span></div></div><button class="n-btn n-btn--icon n-btn--sm n-btn--ghost" type="button" aria-label="Settings" data-ar-aria-label="الإعدادات"><i class="n-icon" data-icon="settings"></i></button></div>
+    </aside>
+    <div class="g-shell__main">
+      <div class="n-topbar"><h3 class="n-topbar__title"><span data-ar="الرئيسية">Home</span></h3><span class="n-topbar__spacer"></span>
+        <span class="n-route">smart</span>
+        <button class="n-btn n-btn--icon n-btn--ghost" type="button" aria-label="Search" data-ar-aria-label="بحث"><i class="n-icon" data-icon="search"></i></button>
+        <button class="n-btn n-btn--icon n-btn--ghost n-bell" type="button" id="bell" data-count="0" aria-label="Notifications" data-ar-aria-label="الإشعارات"><i class="n-icon" data-icon="bell"></i><span class="n-count"></span></button>
+      </div>
+      <div class="g-shell__body">
+        <div><h3 class="n-title-2"><span data-ar="عمليتان قيد التشغيل">Two runs are working</span></h3><p class="n-muted" style="margin:4px 0 0"><span data-ar="إحداهما تنتظر موافقتك.">One is waiting for your approval.</span></p></div>
+        <div class="n-grid" style="--n-grid-min:150px">
+          <div class="n-card"><div class="n-caption"><span data-ar="قيد التشغيل">Running</span></div><div class="n-stat__value">2</div></div>
+          <div class="n-card"><div class="n-caption"><span data-ar="بانتظارك">Waiting on you</span></div><div class="n-stat__value">1</div></div>
+          <div class="n-card"><div class="n-caption"><span data-ar="اكتملت اليوم">Done today</span></div><div class="n-stat__value">9</div></div>
+        </div>
+        <div class="n-card"><ul class="n-list">
+          <li class="n-list__item"><span class="n-tile"><i class="n-icon" data-icon="runs"></i></span><div class="n-list__body"><div class="n-list__title"><span data-ar="إعادة هيكلة وحدة المصادقة">Refactor the auth module</span></div><div class="n-caption"><span class="n-status n-status--wait" style="font-size:inherit;font-weight:400"><span data-ar="يحتاج إلى موافقة">Needs approval</span></span></div></div><i class="n-icon" data-icon="chevron-right" style="color:var(--n-text-subtle)"></i></li>
+          <li class="n-list__item"><span class="n-tile"><i class="n-icon" data-icon="runs"></i></span><div class="n-list__body"><div class="n-list__title"><span data-ar="إضافة إعادة المحاولة إلى عميل الرفع">Add retry to the upload client</span></div><div class="n-caption"><span class="n-status n-status--run" style="font-size:inherit;font-weight:400"><span data-ar="جارٍ تشغيل الاختبارات">Running tests</span></span></div></div><i class="n-icon" data-icon="chevron-right" style="color:var(--n-text-subtle)"></i></li>
+        </ul></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="n-row" style="margin-block-start:var(--n-space-6);align-items:stretch;gap:var(--n-space-6)">
+    <div class="g-phone">
+      <div class="n-topbar" style="padding-block-start:12px"><h3 class="n-topbar__title"><span data-ar="الموافقات">Approvals</span></h3><span class="n-topbar__spacer"></span><button class="n-btn n-btn--icon n-btn--ghost" type="button" aria-label="Search" data-ar-aria-label="بحث"><i class="n-icon" data-icon="search"></i></button></div>
+      <div class="g-phone__body">
+        <div class="n-approval"><div class="n-approval__head"><i class="n-icon" data-icon="shield"></i><span data-ar="دفع الفرع">Push branch</span></div><pre class="n-codeblock" style="padding:10px 12px">git push origin feat/session-tokens</pre><div class="n-approval__actions"><button class="n-btn n-btn--primary n-btn--sm" type="button"><span data-ar="موافقة">Approve</span></button><button class="n-btn n-btn--ghost n-btn--sm" type="button"><span data-ar="رفض">Deny</span></button></div></div>
+        <div class="n-card"><span class="n-status n-status--run"><span data-ar="قيد التشغيل">Running</span></span><h4 class="n-card__title" style="margin-block:10px 4px"><span data-ar="إضافة إعادة المحاولة إلى عميل الرفع">Add retry to the upload client</span></h4><div class="n-caption"><span data-ar="الخطوة 3 من 5">Step 3 of 5</span></div></div>
+        <div class="n-card"><span class="n-status n-status--ok"><span data-ar="اكتملت">Done</span></span><h4 class="n-card__title" style="margin-block:10px 4px"><span data-ar="تحديث سجل التغييرات">Update the changelog</span></h4><div class="n-caption"><span data-ar="تم التحقق، قبل 12 دقيقة">Verified, 12 minutes ago</span></div></div>
+      </div>
+      <nav class="n-bottombar" data-nav>
+        <a class="n-bottombar__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="home"></i></span><span data-ar="الرئيسية">Home</span></a>
+        <a class="n-bottombar__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="runs"></i></span><span data-ar="العمليات">Runs</span></a>
+        <a class="n-bottombar__item" href="#navigation" aria-current="page"><span class="n-pill"><i class="n-icon" data-icon="shield"></i><span class="n-dot"></span></span><span data-ar="الموافقات">Approvals</span></a>
+        <a class="n-bottombar__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="wallet"></i></span><span data-ar="الإنفاق">Spend</span></a>
+      </nav>
+    </div>
+    <div style="display:flex;border:1px solid var(--n-border-strong);border-radius:var(--n-radius-lg);overflow:hidden;block-size:600px">
+      <nav class="n-rail" data-nav>
+        <span class="n-app-icon" style="inline-size:40px;block-size:40px;margin-block-end:12px"><span class="n-mark"></span></span>
+        <a class="n-rail__item" href="#navigation" aria-current="page"><span class="n-pill"><i class="n-icon" data-icon="home"></i></span><span data-ar="الرئيسية">Home</span></a>
+        <a class="n-rail__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="runs"></i></span><span data-ar="العمليات">Runs</span></a>
+        <a class="n-rail__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="tasks"></i></span><span data-ar="المهام">Tasks</span></a>
+        <a class="n-rail__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="repo"></i></span><span data-ar="المستودعات">Repos</span></a>
+        <a class="n-rail__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="shield"></i></span><span data-ar="السياسات">Policies</span></a>
+        <a class="n-rail__item" href="#navigation"><span class="n-pill"><i class="n-icon" data-icon="key"></i></span><span data-ar="المفاتيح">Keys</span></a>
+      </nav>
+    </div>
+    <div class="n-stack" style="flex:1;min-inline-size:240px;align-content:start">
+      <div class="n-card"><h3 class="n-heading"><span data-ar="الشريط الجانبي">Sidebar</span></h3><p class="g-note"><span data-ar="عرضه 264 بكسل من 1024 بكسل فأعلى. ارتفاع العنصر 40 بكسل وأيقونته 20 بكسل. الأعداد عند الحافة البعيدة. حالة الخدمة الخلفية في التذييل.">264 px wide from 1024 px up. Items are 40 px tall with a 20 px icon. Counts sit at the trailing edge. The daemon’s state lives in the footer.</span></p></div>
+      <div class="n-card"><h3 class="n-heading"><span data-ar="شريط الأيقونات">Rail</span></h3><p class="g-note"><span data-ar="عرضه 72 بكسل بين 600 و1024 بكسل أو عند طيّ الشريط الجانبي. الأيقونة داخل كبسولة وتحتها تسمية 11 بكسل.">72 px wide between 600 and 1024 px, or when the sidebar is collapsed. Icon in a pill, 11 px label under it.</span></p></div>
+      <div class="n-card"><h3 class="n-heading"><span data-ar="الشريط السفلي">Bottom bar</span></h3><p class="g-note"><span data-ar="لتطبيق الهاتف المرافق. من ثلاثة إلى خمسة أماكن، دائمًا مع تسميات. النقطة الحمراء تدل على شيء ينتظرك.">For the mobile companion. Three to five places, always with labels. A red dot marks something waiting on you.</span></p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= NOTIFIER ================= -->
+<section class="g-section" id="notifier">
+  <header><h2 class="n-title-1"><span data-ar="الإشعارات">Notifier</span></h2>
+  <p class="n-lead"><span data-ar="يهبط الإشعار ثم يستقر، والحلقة حول أيقونته تعدّ تنازليًا. التأشير عليه يوقف العدّ. الإخفاقات وطلبات الموافقة تبقى حتى تتصرّف.">A toast drops in and settles, and the ring around its icon counts down. Pointing at it pauses the count. Failures and approvals stay until you act.</span></p></header>
+  <div class="g-cols">
+    <div class="g-demo n-stack">
+      <div class="n-row">
+        <button class="n-btn" type="button" data-toast="success"><span data-ar="اكتملت العملية">Run finished</span></button>
+        <button class="n-btn" type="button" data-toast="info"><span data-ar="مطلوب موافقة">Approval needed</span></button>
+        <button class="n-btn" type="button" data-toast="warning"><span data-ar="حد الإنفاق">Spend cap</span></button>
+        <button class="n-btn" type="button" data-toast="danger"><span data-ar="فشلت الاختبارات">Tests failed</span></button>
+        <button class="n-btn n-btn--primary" type="button" data-toast="loading"><span data-ar="تشغيل الاختبارات">Run tests</span></button>
+      </div>
+      <pre class="n-codeblock">Nasaq.notify.success('Run finished', '42 tests passed in 38 s.');
+
+const job = Nasaq.notify.loading('Running tests');
+job.update({ type: 'danger', title: 'Tests failed', duration: 0,
+  action: { label: 'Open log', onClick: openLog } });</pre>
+    </div>
+    <div class="n-panel" style="align-self:start">
+      <div class="n-panel__head"><span class="n-heading"><span data-ar="الإشعارات">Notifications</span></span><button class="n-btn n-btn--sm n-btn--ghost" type="button"><span data-ar="تحديد الكل كمقروء">Mark all read</span></button></div>
+      <ul class="n-list">
+        <li class="n-list__item is-unread"><span class="n-tile"><i class="n-icon" data-icon="shield"></i></span><div class="n-list__body"><div class="n-label"><span data-ar="«إعادة هيكلة وحدة المصادقة» تحتاج إلى موافقة">“Refactor the auth module” needs approval</span></div><div class="n-caption"><span data-ar="قبل دقيقتين">2 minutes ago</span></div></div><span class="n-dot" style="background:var(--n-dot);box-shadow:none;margin-block-start:6px"></span></li>
+        <li class="n-list__item"><span class="n-tile"><i class="n-icon" data-icon="test"></i></span><div class="n-list__body"><div class="n-label"><span class="g-en">42 tests passed on <code class="n-code">feat/session-tokens</code></span><span class="g-ar">نجح 42 اختبارًا على <code class="n-code">feat/session-tokens</code></span></div><div class="n-caption"><span data-ar="قبل 18 دقيقة">18 minutes ago</span></div></div></li>
+        <li class="n-list__item"><span class="n-tile"><i class="n-icon" data-icon="wallet"></i></span><div class="n-list__body"><div class="n-label"><span data-ar="بلغ الإنفاق 80% من حد هذا الشهر">Spend reached 80% of this month’s cap</span></div><div class="n-caption"><span data-ar="أمس">Yesterday</span></div></div></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ================= EXPORTS ================= -->
+<section class="g-section" id="exports">
+  <header><h2 class="n-title-1"><span data-ar="أيقونات التطبيق والأغلفة">App icons and headers</span></h2>
+  <p class="n-lead"><span data-ar="كل المقاسات مُصدَّرة في assets/app-icons و assets/headers. كل منصّة تقصّ الأيقونة بطريقتها، فلكل منصّة نسخة أصلية.">Every size is already exported in assets/app-icons and assets/headers. Each platform masks icons differently, so each gets its own master.</span></p></header>
+  <div class="g-export">
+    <figure><div class="frame"><img src="assets/app-icons/windows/icon_256.png" alt=""></div>Windows / Linux<br><span data-ar="مربّع مستدير، ‎.ico">rounded tile, .ico</span></figure>
+    <figure><div class="frame"><img src="assets/app-icons/macos/icon_256.png" alt=""></div>macOS<br><span data-ar="مربّع 824 داخل 1024">824 tile in 1024 canvas</span></figure>
+    <figure><div class="frame"><img src="assets/app-icons/ios/AppIcon-180.png" alt=""></div>iOS<br><span data-ar="مربّع دون شفافية">square, no transparency</span></figure>
+    <figure><div class="frame"><img src="assets/app-icons/android/ic_launcher_foreground.png" alt="" style="background:#335145;border-radius:50%"></div>Android adaptive<br><span data-ar="الطبقة الأمامية، منطقة آمنة 66dp">foreground, 66 dp safe zone</span></figure>
+    <figure><div class="frame"><img src="assets/app-icons/web/icon-maskable-512.png" alt="" style="border-radius:50%"></div><span data-ar="ويب قابل للقصّ">Web maskable</span><br><span data-ar="العلامة داخل 80%">mark inside 80%</span></figure>
+    <figure><div class="frame"><img src="assets/app-icons/windows/icon_32.png" alt="" style="inline-size:32px"></div>16–32 px<br><span data-ar="علامة أكبر">larger mark</span></figure>
+  </div>
+  <div class="n-card" style="margin-block:var(--n-space-5);padding:8px;overflow:auto">
+    <table class="n-table"><thead><tr><th><span data-ar="المنصّة">Platform</span></th><th><span data-ar="المقاسات (بكسل)">Sizes (px)</span></th><th><span data-ar="المجلّد">Folder</span></th></tr></thead><tbody>
+      <tr><td>Windows</td><td class="n-num">.ico 16–256; 44, 50, 150, 310</td><td dir="ltr">app-icons/windows</td></tr>
+      <tr><td>macOS</td><td class="n-num">16, 32, 64, 128, 256, 512, 1024</td><td dir="ltr">app-icons/macos</td></tr>
+      <tr><td>Linux</td><td class="n-num">48, 128, 256, 512, SVG</td><td dir="ltr">app-icons/linux</td></tr>
+      <tr><td>iOS / iPadOS</td><td class="n-num">1024, 180, 167, 152, 120, 87, 80, 76, 60, 58, 40, 29, 20</td><td dir="ltr">app-icons/ios</td></tr>
+      <tr><td>Android</td><td class="n-num">432 <span data-ar="أمامية وخلفية وأحادية">foreground, background, monochrome</span>; 48, 72, 96, 144, 192; 512 Play</td><td dir="ltr">app-icons/android</td></tr>
+      <tr><td><span data-ar="الويب">Web</span></td><td class="n-num">favicon.svg, .ico 16/32/48, 180, 192, 512, 512 maskable</td><td dir="ltr">app-icons/web</td></tr>
+      <tr><td><span data-ar="الأغلفة">Headers</span></td><td class="n-num">OG 1200×630, GitHub 1280×640, X 1500×500, LinkedIn 1584×396, Facebook 1640×624, YouTube 2560×1440, Play 1024×500</td><td dir="ltr">headers (en, ar)</td></tr>
+    </tbody></table>
+  </div>
+  <div class="g-headers">
+    <img src="assets/headers/og-image-en.png" alt="Open Graph image, English" loading="lazy">
+    <img src="assets/headers/og-image-ar.png" alt="Open Graph image, Arabic" loading="lazy">
+    <img src="assets/headers/github-social-en.png" alt="GitHub social preview, English" loading="lazy">
+    <img src="assets/headers/x-header-ar.png" alt="X header, Arabic" loading="lazy">
+  </div>
+</section>
+
+<!-- ================= RULES ================= -->
+<section class="g-section" id="rules">
+  <header><h2 class="n-title-1"><span data-ar="عندما تحتاج إلى مكوّن جديد">When you need a new component</span></h2>
+  <p class="n-lead"><span data-ar="اتّبع هذه الخطوات بالترتيب. النسخة الكاملة مع قائمة التحقق في ملف DESIGN-GUIDE.md.">Work through these in order. The full version, with a checklist, is in DESIGN-GUIDE.md.</span></p></header>
+  <ol class="g-steps">
+    <li><div><b><span data-ar="حاول تركيبه أولًا">Try to compose it first</span></b><span data-ar="معظم المكوّنات «الجديدة» بطاقة وصف قائمة وحالة وزر بترتيب مختلف. ركّبه من القطع الموجودة قبل رسم أي شيء.">Most “new” components are a card, a list row, a status and a button arranged differently. Build it from existing pieces before drawing anything.</span></div></li>
+    <li><div><b><span data-ar="حدّد هل يستقر أم يطفو">Decide whether it sits or floats</span></b><span data-ar="إن كان مستقرًا في الصفحة: لون السطح وخط رفيع دون ظل. وإن كان يطفو فوقها: اللون المرتفع مع خط رفيع وظل.">If it sits in the page: surface colour, hairline border, no shadow. If it floats over the page: raised colour, hairline and shadow.</span></div></li>
+    <li><div><b><span data-ar="حدّد الاستدارة حسب الحجم">Round it by size</span></b><span data-ar="أقل من 32 بكسل: xs أو pill. عناصر التحكّم والشيفرة: md، أو pill إن كانت إجراء. الحاويات: lg. الطبقات الكاملة: xl. لا زوايا حادة في أي مكان.">Under 32 px tall: xs or pill. Controls and code: md, or pill if it is an action. Containers: lg. Full overlays: xl. No square corners, anywhere.</span></div></li>
+    <li><div><b><span data-ar="استخدم الشاي الأخضر مرة واحدة">Spend Tea Green once</span></b><span data-ar="الشاي الأخضر يعني «هذا حيّ» أو «هذا هو الإجراء». زر أساسي واحد ومؤشّر حيّ واحد على الأكثر في كل منطقة. كل ما عداه محايد أو صنوبري ناعم.">Tea Green means “this is live” or “this is the action”. One primary button and at most one live indicator per region. Everything else is neutral or soft pine.</span></div></li>
+    <li><div><b><span data-ar="الخط العادي للناس والثابت للآلة">Sans for people, Mono for machines</span></b><span data-ar="الخط من السلّم. كل ما يمكن نسخه إلى الطرفية بالخط الثابت ويبقى من اليسار إلى اليمين. لا مقاسات ولا أوزان جديدة.">Type comes from the scale. Anything copyable into a terminal is Mono and stays left to right. No new sizes or weights.</span></div></li>
+    <li><div><b><span data-ar="ابنِه في الاتجاهين">Build it in both directions</span></b><span data-ar="الخصائص المنطقية فقط (inline-start لا left). اختبره بالعربية مع تسمية طويلة وسطر يمزج العربية بمسار ملف.">Logical properties only (inline-start, not left). Check it in Arabic with a long label and a line that mixes Arabic with a file path.</span></div></li>
+    <li><div><b><span data-ar="غطِّ كل الحالات">Cover every state</span></b><span data-ar="الافتراضي والتحويم والضغط والتركيز والتعطيل والتشغيل وانتظار الموافقة والفشل والفراغ، في المظهرين الليلي والنهاري. الحركة تستجيب لفعل أو تُظهر عملًا حيًّا فقط، وتحترم تقليل الحركة.">Default, hover, pressed, focus, disabled, running, waiting for approval, failed and empty, in Night and Day. Motion only answers an action or shows live work, and respects reduced motion.</span></div></li>
+  </ol>
+</section>
+
+</main>
+<footer class="g-foot"><div class="g-wrap"><span data-ar="نظام هوية نسق، الإصدار 1.0. خط IBM Plex مرخّص برخصة SIL للخطوط المفتوحة.">NASAQ brand system, version 1.0. IBM Plex is licensed under the SIL Open Font License.</span></div></footer>
+
+<script src="js/nasaq.icons.js"></script>
+<script src="js/nasaq.js"></script>
+<script>
+(function(){
+  const t = Nasaq.t, $ = (s, r) => (r || document).querySelector(s);
+  function copy(text){ try{ navigator.clipboard.writeText(text).then(()=>{}, ()=>{}); }catch(e){} Nasaq.notify({ title: t('Copied', 'تم النسخ') + ' ' + text, duration: 2200 }); }
+  const brand = [['Pine Teal','أخضر صنوبري','#335145'],['Tea Green','شاي أخضر','#CDDFA0'],['Pitch Black','أسود فاحم','#0C0808'],['White','أبيض','#FFFFFF']];
+  $('#brand-swatches').innerHTML = brand.map(([en,ar,hex]) => `<button class="g-swatch" type="button" data-copy="${hex}"><i style="background:${hex}"></i><b data-ar="${ar}">${en}</b><code>${hex}</code></button>`).join('');
+  const ramps = { pine:[950,900,800,700,600,500,400,300,200,100,50], tea:[900,800,700,600,500,400,300,200,100,50], ash:[950,900,800,700,600,500,400,300,200,100,50] };
+  for (const k in ramps) $('#ramp-'+k).innerHTML = ramps[k].map((n,i) => `<i style="background:var(--n-${k}-${n});color:${i<ramps[k].length/2?'#fff':'#0C0808'}">${n}</i>`).join('');
+  const roles = ['bg','surface','raised','sunken','border','border-strong','text','text-muted','text-subtle','primary','on-primary','primary-soft','on-primary-soft','brand-ink','dot','success','warning','danger','info'];
+  function paintRoles(){ const cs = getComputedStyle(document.documentElement);
+    $('#role-swatches').innerHTML = roles.map(r => `<button class="g-swatch" type="button" data-copy="var(--n-${r})"><i style="background:var(--n-${r})"></i><b dir="ltr">--n-${r}</b><code>${cs.getPropertyValue('--n-'+r).trim()}</code></button>`).join(''); }
+  function themeIcon(){ const i = $('#theme-icon'); i.dataset.icon = document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'; delete i.dataset.ready; NasaqIcons.render(); }
+  paintRoles(); themeIcon();
+  document.addEventListener('nasaq:theme', () => { paintRoles(); themeIcon(); });
+  $('#icon-grid').innerHTML = NasaqIcons.names().map(n => `<button type="button" data-copy="${n}"><i class="n-icon" data-icon="${n}"></i>${n}</button>`).join('');
+  NasaqIcons.render();
+  Nasaq.setLang(document.documentElement.lang);
+  document.addEventListener('click', e => {
+    const c = e.target.closest('[data-copy]'); if (c) copy(c.dataset.copy);
+    const tg = e.target.closest('[data-toggle] button'); if (tg) tg.parentElement.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', b === tg));
+    const nv = e.target.closest('[data-nav] a'); if (nv) { e.preventDefault(); nv.parentElement.querySelectorAll('a').forEach(a => a === nv ? a.setAttribute('aria-current','page') : a.removeAttribute('aria-current')); }
+    const ts = e.target.closest('[data-toast]'); if (ts) toast(ts.dataset.toast);
+  });
+  let unread = 0;
+  function toast(kind){
+    if (kind === 'success') Nasaq.notify.success(t('Run finished','اكتملت العملية'), t('42 tests passed in 38 s.','نجح 42 اختبارًا في 38 ثانية.'));
+    if (kind === 'info') { Nasaq.notify.info(t('Approval needed','مطلوب موافقتك'), t('The agent wants to push a branch.','يريد الوكيل دفع فرع.'), { duration: 0, action: { label: t('Review','مراجعة') } }); Nasaq.ring($('#bell'), ++unread); }
+    if (kind === 'warning') Nasaq.notify.warning(t('Spend is at 80% of the cap','بلغ الإنفاق 80% من الحد'), t('$40 of $50 used this month.','استُخدم 40$ من 50$ هذا الشهر.'), { duration: 8000 });
+    if (kind === 'danger') Nasaq.notify.danger(t('Tests failed','فشلت الاختبارات'), t('3 of 42 failed in src/auth/session.rs.','فشل 3 من 42 في src/auth/session.rs.'), { duration: 0, action: { label: t('Open log','فتح السجل') } });
+    if (kind === 'loading') { const job = Nasaq.notify.loading(t('Running tests','جارٍ تشغيل الاختبارات'), 'cargo test -p auth');
+      setTimeout(() => job.update({ type: 'success', title: t('Tests passed','نجحت الاختبارات'), message: t('42 of 42 in 38 s.','42 من 42 في 38 ثانية.'), duration: 6000, action: { label: t('View run','عرض العملية') } }), 2600); }
+  }
+  $('#dialog-open').onclick = () => $('#demo-dialog').showModal();
+  $('#motion-demo').onclick = () => { const m = $('.g-hero__mark .n-mark'); m.style.display = 'none'; void m.offsetWidth; m.style.display = ''; window.scrollTo({ top: 0, behavior: 'smooth' }); };
+})();
+</script>
+
+</body>
+</html>

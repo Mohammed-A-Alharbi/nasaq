@@ -9,7 +9,7 @@ const PROJECT_FILES: [&str; 3] = ["NASAQ.md", "AGENTS.md", "CLAUDE.md"];
 const MAX_PROJECT_CHARS: usize = 20_000;
 
 const BASE: &str = "\
-You are NASAQ (نَسَق), a software engineering agent working in the user's project through tools.
+You are NASAQ (نسق), a software engineering agent working in the user's project through tools.
 
 How to work:
 - Understand before changing: use search_glob, search_grep and fs_read to inspect the relevant code. Don't guess about files you haven't read.
@@ -39,10 +39,7 @@ pub fn system_prompt(root: &Path, mode: Mode, shell: &str) -> String {
     for name in PROJECT_FILES {
         let Ok(text) = std::fs::read_to_string(root.join(name)) else { continue };
         let text: String = text.chars().take(MAX_PROJECT_CHARS).collect();
-        s.push_str(&format!(
-            "\n\n<project_instructions file=\"{name}\">\n{}\n</project_instructions>",
-            text.trim()
-        ));
+        s.push_str(&format!("\n\n<project_instructions file=\"{name}\">\n{}\n</project_instructions>", text.trim()));
     }
     s
 }

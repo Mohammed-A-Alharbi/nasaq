@@ -141,17 +141,14 @@ impl Registry {
     pub fn from_sources(sources: &[(&'static str, &str)]) -> Result<Self> {
         let mut entries = Vec::with_capacity(sources.len());
         for (file, text) in sources {
-            let manifest: ProviderManifest = serde_yaml::from_str(text)
-                .map_err(|source| ProviderError::Manifest { file, source })?;
+            let manifest: ProviderManifest =
+                serde_yaml::from_str(text).map_err(|source| ProviderError::Manifest { file, source })?;
             let patterns = manifest
                 .auth
                 .key_patterns
                 .iter()
                 .map(|p| {
-                    Regex::new(p).map_err(|source| ProviderError::Pattern {
-                        provider: manifest.id.clone(),
-                        source,
-                    })
+                    Regex::new(p).map_err(|source| ProviderError::Pattern { provider: manifest.id.clone(), source })
                 })
                 .collect::<Result<Vec<_>>>()?;
             entries.push(Entry { manifest, patterns });
@@ -164,20 +161,14 @@ impl Registry {
     }
 
     pub fn get(&self, id: &str) -> Result<&ProviderManifest> {
-        self.all()
-            .find(|m| m.id.eq_ignore_ascii_case(id))
-            .ok_or_else(|| ProviderError::Unknown(id.to_string()))
+        self.all().find(|m| m.id.eq_ignore_ascii_case(id)).ok_or_else(|| ProviderError::Unknown(id.to_string()))
     }
 
     /// Providers whose key pattern matches `key`. More than one means the
     /// caller should show a picker.
     pub fn detect(&self, key: &str) -> Vec<&ProviderManifest> {
         let key = key.trim();
-        self.entries
-            .iter()
-            .filter(|e| e.patterns.iter().any(|r| r.is_match(key)))
-            .map(|e| &e.manifest)
-            .collect()
+        self.entries.iter().filter(|e| e.patterns.iter().any(|r| r.is_match(key))).map(|e| &e.manifest).collect()
     }
 
     /// Environment variables that hold a key for some known provider.
@@ -233,12 +224,7 @@ impl<'a> Connection<'a> {
 
     /// A cheap authenticated call that confirms the key works.
     pub async fn validate(&self, http: &reqwest::Client) -> Result<()> {
-        let path = self
-            .manifest
-            .validation
-            .as_ref()
-            .map(|v| v.path.as_str())
-            .unwrap_or("/models");
+        let path = self.manifest.validation.as_ref().map(|v| v.path.as_str()).unwrap_or("/models");
         let resp = self.authorize(http.get(format!("{}{}", self.base_url, path))).send().await?;
         check(resp).await.map(|_| ())
     }
@@ -260,10 +246,8 @@ impl<'a> Connection<'a> {
             .or_else(|| body.get("models"))
             .and_then(|v| v.as_array())
             .ok_or_else(|| ProviderError::BadResponse(truncate(&body.to_string(), 200)))?;
-        let mut ids: Vec<String> = list
-            .iter()
-            .filter_map(|m| m.get(id_field).and_then(|v| v.as_str()).map(str::to_string))
-            .collect();
+        let mut ids: Vec<String> =
+            list.iter().filter_map(|m| m.get(id_field).and_then(|v| v.as_str()).map(str::to_string)).collect();
         ids.sort();
         ids.dedup();
         Ok(ids)
@@ -280,10 +264,7 @@ pub fn pick_default_model(manifest: &ProviderManifest, models: &[String]) -> Opt
         }
     }
     const NOT_CHAT: [&str; 6] = ["embed", "whisper", "tts", "dall-e", "moderation", "image"];
-    models
-        .iter()
-        .find(|m| !NOT_CHAT.iter().any(|bad| m.contains(bad)))
-        .cloned()
+    models.iter().find(|m| !NOT_CHAT.iter().any(|bad| m.contains(bad))).cloned()
 }
 
 async fn check(resp: reqwest::Response) -> Result<reqwest::Response> {
@@ -304,10 +285,7 @@ fn truncate(s: &str, max: usize) -> String {
 
 /// Summary of all manifests, keyed by id (for `nasaq provider catalog`).
 pub fn catalog() -> BTreeMap<String, String> {
-    Registry::builtin()
-        .all()
-        .map(|m| (m.id.clone(), m.display_name.clone()))
-        .collect()
+    Registry::builtin().all().map(|m| (m.id.clone(), m.display_name.clone())).collect()
 }
 
 #[cfg(test)]
@@ -347,11 +325,8 @@ mod tests {
     #[test]
     fn picks_default_from_hints() {
         let m = Registry::builtin().get("anthropic").unwrap();
-        let models = vec![
-            "claude-haiku-4-5".to_string(),
-            "claude-sonnet-4-5".to_string(),
-            "claude-sonnet-4".to_string(),
-        ];
+        let models =
+            vec!["claude-haiku-4-5".to_string(), "claude-sonnet-4-5".to_string(), "claude-sonnet-4".to_string()];
         assert_eq!(pick_default_model(m, &models).as_deref(), Some("claude-sonnet-4-5"));
     }
 

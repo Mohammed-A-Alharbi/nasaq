@@ -65,13 +65,8 @@ impl AgentIo for TestIo {
 }
 
 fn agent(dir: &tempfile::TempDir, mode: Mode, replies: Vec<Vec<StreamEvent>>) -> Agent<Scripted> {
-    let cfg = AgentConfig {
-        model: "test".into(),
-        max_tokens: 100,
-        max_turns: 10,
-        system: "sys".into(),
-        tools_enabled: true,
-    };
+    let cfg =
+        AgentConfig { model: "test".into(), max_tokens: 100, max_turns: 10, system: "sys".into(), tools_enabled: true };
     Agent::new(Scripted::new(replies), cfg, Policy::defaults(mode), ToolContext::new(dir.path()).unwrap())
 }
 
@@ -135,7 +130,9 @@ async fn plan_mode_offers_only_read_tools_and_blocks_writes() {
     let reqs = a.model.requests.lock().unwrap();
     let offered: Vec<&str> = reqs[0].tools.iter().map(|t| t.name.as_str()).collect();
     assert!(offered.contains(&"fs_read") && !offered.contains(&"fs_write") && !offered.contains(&"shell_run"));
-    assert!(matches!(&a.messages[2].parts[0], Part::ToolResult { is_error: true, content, .. } if content.contains("plan mode")));
+    assert!(
+        matches!(&a.messages[2].parts[0], Part::ToolResult { is_error: true, content, .. } if content.contains("plan mode"))
+    );
 }
 
 #[tokio::test]
@@ -171,6 +168,8 @@ async fn unknown_tool_and_events() {
     let mut a = agent(&dir, Mode::Ask, vec![vec![call("c1", "nope", json!({}))], vec![say("sorry")]]);
     let mut io = TestIo::answering(vec![]);
     a.run("x", &mut io).await.unwrap();
-    assert!(matches!(&a.messages[2].parts[0], Part::ToolResult { is_error: true, content, .. } if content.contains("unknown tool")));
+    assert!(
+        matches!(&a.messages[2].parts[0], Part::ToolResult { is_error: true, content, .. } if content.contains("unknown tool"))
+    );
     assert!(matches!(io.events.last(), Some(AgentEvent::Finished { reason: StopReason::Completed })));
 }

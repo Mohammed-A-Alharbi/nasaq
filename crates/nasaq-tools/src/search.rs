@@ -21,11 +21,7 @@ fn walker(ctx: &ToolContext, args: &Value) -> Result<(std::path::PathBuf, WalkBu
         return Err(ToolOutput::err(format!("`{}` does not exist", ctx.display(&base))));
     }
     let mut w = WalkBuilder::new(&base);
-    w.hidden(false)
-        .git_ignore(true)
-        .git_exclude(true)
-        .require_git(false)
-        .filter_entry(|e| e.file_name() != ".git");
+    w.hidden(false).git_ignore(true).git_exclude(true).require_git(false).filter_entry(|e| e.file_name() != ".git");
     Ok((base, w))
 }
 
@@ -64,10 +60,11 @@ impl Tool for Glob {
                 Ok(p) => p,
                 Err(o) => return o,
             };
-            let matcher = match GlobBuilder::new(pattern).literal_separator(true).case_insensitive(cfg!(windows)).build() {
-                Ok(g) => g.compile_matcher(),
-                Err(e) => return ToolOutput::err(format!("bad glob: {e}")),
-            };
+            let matcher =
+                match GlobBuilder::new(pattern).literal_separator(true).case_insensitive(cfg!(windows)).build() {
+                    Ok(g) => g.compile_matcher(),
+                    Err(e) => return ToolOutput::err(format!("bad glob: {e}")),
+                };
             let (base, w) = match walker(ctx, &args) {
                 Ok(v) => v,
                 Err(o) => return o,

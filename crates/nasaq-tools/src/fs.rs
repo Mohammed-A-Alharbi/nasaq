@@ -43,8 +43,7 @@ fn load_text(path: &std::path::Path) -> Result<TextFile, ToolOutput> {
     if body.iter().take(8192).any(|&b| b == 0) {
         return Err(ToolOutput::err("binary file; not shown"));
     }
-    let text = String::from_utf8(body.to_vec())
-        .map_err(|_| ToolOutput::err("file is not valid UTF-8; not shown"))?;
+    let text = String::from_utf8(body.to_vec()).map_err(|_| ToolOutput::err("file is not valid UTF-8; not shown"))?;
     let crlf = text.contains("\r\n");
     Ok(TextFile { text, bom, crlf })
 }

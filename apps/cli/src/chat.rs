@@ -10,7 +10,7 @@ use nasaq_agent_runtime::{
 use nasaq_domain::Subject;
 use nasaq_policy::{Mode, Policy};
 use nasaq_secrets::redact;
-use nasaq_tools::{ToolContext, render_todos};
+use nasaq_tools::{ToolContext, render_todos, shell_name};
 
 use crate::config::Config;
 use crate::provider::connect;
@@ -64,7 +64,7 @@ fn open(http: &reqwest::Client, opts: &ChatOpts) -> Result<Session> {
     })?;
     let root = std::env::current_dir()?;
     let policy = Policy::load(&root, opts.mode.map(Mode::from))?;
-    let mut system = system_prompt(&root, policy.mode, nasaq_tools_shell());
+    let mut system = system_prompt(&root, policy.mode, shell_name());
     if let Some(extra) = &opts.system {
         system.push_str("\n\n");
         system.push_str(extra);
@@ -79,10 +79,6 @@ fn open(http: &reqwest::Client, opts: &ChatOpts) -> Result<Session> {
     };
     let agent = Agent::new(GatewayModel { http: http.clone(), conn }, cfg, policy, ToolContext::new(&root)?);
     Ok(Session { agent, provider_name: p.name.clone(), key })
-}
-
-fn nasaq_tools_shell() -> &'static str {
-    if cfg!(windows) { "PowerShell" } else { "bash" }
 }
 
 /// Terminal (or JSON) rendering of agent events, plus approval prompts.
@@ -152,7 +148,8 @@ impl AgentIo for CliIo {
                     ("fs_read", false) => format!("{lines} lines"),
                     _ => {
                         // Skip our own section markers like `[stderr]`.
-                        let first = output.lines().find(|l| !l.trim().is_empty() && l.trim() != "[stderr]").unwrap_or("");
+                        let first =
+                            output.lines().find(|l| !l.trim().is_empty() && l.trim() != "[stderr]").unwrap_or("");
                         let mut s = one_line(first, 140);
                         if lines > 1 {
                             s.push_str(&format!("  (+{} lines)", lines - 1));
@@ -237,12 +234,7 @@ pub async fn interactive(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
     let mut s = open(http, &opts)?;
     let mut io = CliIo::new(opts.format);
     let mode_name = |m: Mode| format!("{m:?}").to_lowercase();
-    eprintln!(
-        "نَسَق NASAQ · {} · {} · mode: {}",
-        s.provider_name,
-        s.agent.cfg.model,
-        mode_name(s.agent.mode())
-    );
+    eprintln!("NASAQ · نسق · {} · {} · mode: {}", s.provider_name, s.agent.cfg.model, mode_name(s.agent.mode()));
     eprintln!("Workspace: {}", std::env::current_dir()?.display());
     eprintln!("Commands: /mode plan|ask|auto, /model <id>, /clear, /usage, /exit");
     loop {
@@ -277,7 +269,7 @@ pub async fn interactive(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
                     Some(mode) => {
                         s.agent.set_mode(mode);
                         let root = std::env::current_dir()?;
-                        let mut system = system_prompt(&root, mode, nasaq_tools_shell());
+                        let mut system = system_prompt(&root, mode, shell_name());
                         if let Some(extra) = &opts.system {
                             system.push_str("\n\n");
                             system.push_str(extra);
@@ -290,10 +282,7 @@ pub async fn interactive(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
             }
             ("/usage", _) => {
                 let u = s.agent.usage;
-                eprintln!(
-                    "tokens: {} in ({} cached), {} out",
-                    u.input_tokens, u.cached_input_tokens, u.output_tokens
-                );
+                eprintln!("tokens: {} in ({} cached), {} out", u.input_tokens, u.cached_input_tokens, u.output_tokens);
             }
             _ if cmd.starts_with('/') => eprintln!("unknown command {cmd}"),
             _ => {

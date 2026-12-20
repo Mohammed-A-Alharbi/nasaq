@@ -1,0 +1,82 @@
+# Things that need the owner. Kind: action | decision | review | risk
+# Status: open | resolved. Resolved items stay for history with their resolution.
+items:
+  - id: A1
+    kind: action
+    priority: high
+    status: open
+    title: Create the GitHub repository and push
+    detail: >-
+      CI, rulesets and releases start working once the repo exists on GitHub. Create it
+      (private is fine), add it as `origin`, and push `main` plus the open branches.
+      Then apply the rulesets in docs/process/git-workflow.md.
+    commands:
+      - gh repo create nasaq --private --source . --remote origin
+      - git push -u origin main
+      - git push -u origin chore/repo-structure
+
+  - id: A2
+    kind: decision
+    priority: medium
+    status: open
+    title: License
+    detail: >-
+      No LICENSE file yet, so the code is "all rights reserved" by default. Choose one
+      (proprietary, Apache-2.0, MIT, AGPL-3.0...) before making the repo public.
+
+  - id: A3
+    kind: action
+    priority: medium
+    status: open
+    title: Add MIMAR_Method.md to the repo
+    detail: >-
+      pipeline.md builds on MIMAR_Method.md (the delivery method and the reference
+      mimar.py validator), but it is not in the repo. M4 needs it. Put it in docs/plan/.
+
+  - id: A4
+    kind: decision
+    priority: low
+    status: open
+    title: Confirm the open decisions in pipeline.md §17
+    detail: >-
+      Seven defaults are in place (brand names, G2 gate, container volumes, committing
+      .nasaq/, agent submitters, Asas location, Hirfa distribution). Confirm or change them.
+
+  - id: A5
+    kind: risk
+    priority: medium
+    status: open
+    title: Commands from the agent are not sandboxed yet
+    detail: >-
+      shell_run runs with your user permissions, gated only by the policy rules.
+      OS sandboxing (Job Objects on Windows, Landlock/bubblewrap on Linux) comes with
+      nasaq-platform. Use ask mode on real projects until then.
+
+  - id: A6
+    kind: review
+    priority: low
+    status: open
+    title: Name of the owner hub app
+    detail: >-
+      The project-owner workspace is called "NASAQ Hub" (apps/hub) for now. Rename it if
+      you prefer a brand word (the plan keeps names as data, so this is a one-place change).
+
+  - id: A7
+    kind: decision
+    priority: medium
+    status: open
+    title: Where to deploy the hub, and who can open it
+    detail: >-
+      The hub is a static site (apps/hub/dist) that shows project status and plans. Pick a host
+      (Cloudflare Pages, GitHub Pages, Netlify…) and put access control in front of it, or keep it
+      local with `npm run web`. Notes stay in each browser either way.
+
+  - id: A8
+    kind: review
+    priority: low
+    status: open
+    title: The hub has no automated UI tests yet
+    detail: >-
+      The hub passes type checks, lint and the web build, and its pages were checked in a browser at
+      phone and desktop sizes, in Night/Day and English/Arabic. A test runner (jest-expo) for the
+      canvas layout and import/merge logic is the next step for it.

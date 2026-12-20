@@ -117,11 +117,21 @@ impl Usage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
-    TextDelta { text: String },
+    TextDelta {
+        text: String,
+    },
     /// A complete tool call (arguments fully received and parsed).
-    ToolCall { id: String, name: String, arguments: Value },
-    Usage { usage: Usage },
-    Done { stop_reason: Option<String> },
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: Value,
+    },
+    Usage {
+        usage: Usage,
+    },
+    Done {
+        stop_reason: Option<String>,
+    },
 }
 
 /// A request to a chat model.

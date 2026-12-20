@@ -1,0 +1,27 @@
+# Work log, newest first. One entry per branch or PR.
+entries:
+  - date: 2026-12-20
+    title: Repository structure, rules, brand, CI, owner hub
+    branch: chore/repo-structure
+    areas: [repo, docs, brand, ci, hub]
+    summary: >-
+      Imported the pipeline plan and brand system; updated plans for Windows + Linux
+      (macOS later); added NASAQ.md rules enforced by `cargo xtask check`; status files
+      with generated roadmap; GitHub workflows, templates and release flow; NASAQ Hub
+      (Expo, web + phones): overview chart, Al-Lawha canvas, roadmap, attention replies,
+      notes with export/import, docs for roles, layers, functions and brand.
+
+  - date: 2026-12-20
+    title: Agent loop and built-in tools
+    branch: main
+    areas: [L1, L7]
+    summary: >-
+      Tool calls in the gateway for both wire formats, policy engine, fs/search/shell/todo
+      tools, agent loop with approvals; end-to-end test against a fake model server.
+
+  - date: 2026-12-20
+    title: BYOK CLI
+    branch: main
+    areas: [L1]
+    summary: >-
+      Provider manifests, key detection, OS keychain, streaming gateway, `nasaq` CLI.

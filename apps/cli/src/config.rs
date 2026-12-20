@@ -48,11 +48,8 @@ impl Config {
     pub fn load() -> Result<Self> {
         let path = Self::path()?;
         match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text)
-                .with_context(|| format!("reading {}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Ok(Self { schema_version: 1, ..Default::default() })
-            }
+            Ok(text) => serde_json::from_str(&text).with_context(|| format!("reading {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self { schema_version: 1, ..Default::default() }),
             Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
         }
     }
@@ -81,10 +78,8 @@ impl Config {
         if let Some(n) = name {
             return self.find(n).with_context(|| format!("no provider named `{n}`"));
         }
-        if let Some(n) = &self.default_provider {
-            if let Some(p) = self.find(n) {
-                return Ok(p);
-            }
+        if let Some(p) = self.default_provider.as_deref().and_then(|n| self.find(n)) {
+            return Ok(p);
         }
         match self.providers.as_slice() {
             [only] => Ok(only),

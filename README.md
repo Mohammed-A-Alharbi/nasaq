@@ -1,67 +1,48 @@
-# نَسَق · NASAQ
+<p align="center">
+  <img src="brand/assets/headers/github-social-en.png" alt="NASAQ" width="720">
+</p>
 
-A model-independent agent engineering platform: Rust core, Flutter desktop, `nasaq` CLI.
-Full design: [docs/architecture/NASAQ_Architecture_Plan.md](docs/architecture/NASAQ_Architecture_Plan.md).
+# NASAQ · نسق
 
-## Status: Phase 1 (working coding agent in the CLI)
+A model-independent agent engineering platform: a Rust core, a Flutter desktop app with a live
+canvas (Al-Lawha), and the `nasaq` CLI. Windows and Linux now; macOS later.
 
-| Done | Next |
+> **Nasaq** means order: a system arranged by a pattern. NASAQ takes a task, plans it with the
+> MIMAR method, assigns models and tools, prepares the environment, and keeps every step visible.
+
+## Where things are
+
+| Start here | |
 |---|---|
-| Cargo workspace (Rust 2024) | Session persistence, resume, fork (SQLite) |
-| Provider manifests (`providers/*.yaml`) + key detection | Checkpoints (shadow Git) + rewind |
-| Keys in the OS keychain; only a fingerprint on disk | Sandboxing v1 (Job Objects) |
-| Streaming gateway with tool calls: OpenAI-compatible + native Anthropic | `nasaqd` daemon + gRPC |
-| Agent loop: tools, approvals, retries, repeated-failure breaker | Flutter desktop shell (RTL, ar/en) |
-| Tools: `fs_read/write/edit`, `search_glob/grep`, `shell_run`, `todo_write` | Spend caps, cost tracking |
-| Policy engine: plan/ask/auto, `.nasaq/policy.toml`, chained-command checks | Steering mid-turn, `ask_user` |
-| `NASAQ.md` / `AGENTS.md` / `CLAUDE.md` loaded as project instructions | |
+| [NASAQ.md](NASAQ.md) | Project rules: where things live and how changes are made |
+| [docs/plan/roadmap.md](docs/plan/roadmap.md) | What is done and what is next (generated from `status/`) |
+| [docs/plan/pipeline.md](docs/plan/pipeline.md) | The current build plan: intake → plan → assign → environment |
+| [docs/plan/architecture.md](docs/plan/architecture.md) | Long-term platform design |
+| [brand/](brand/) | Brand system: tokens, components, icons, logos, fonts |
+| [apps/hub/](apps/hub/) | NASAQ Hub: the owner workspace (progress, canvas, notes, docs) |
+| [docs/README.md](docs/README.md) | Index of all documentation |
 
-## Quick start
-
-```powershell
-cargo build --release
-.\target\release\nasaq provider add        # paste any key; the provider is detected
-.\target\release\nasaq -p "Hello"          # one-shot
-.\target\release\nasaq                     # interactive coding session in the current folder
-```
-
-Modes: `--mode plan` (read-only, proposes a plan), `--mode ask` (default: approve file changes
-and commands), `--mode auto` (runs within policy). Switch inside a session with `/mode`.
-Per-repo rules live in `.nasaq/policy.toml` (see this repo's own for an example).
-
-Other commands:
+## Try the CLI
 
 ```powershell
-nasaq provider catalog                     # providers NASAQ knows
-nasaq provider add ollama                  # local, no key
-nasaq provider add --base-url https://my-host/v1 --name mine
-nasaq provider add --from-env              # import $OPENROUTER_API_KEY etc.
-nasaq provider list | models | default <name> --model <id> | remove <name>
-nasaq -p "Hi" --output-format stream-json  # JSON event stream for scripts/CI
-nasaq doctor
+cargo run -- provider add          # paste any API key; the provider is detected
+cargo run -- -p "Hello"            # one-shot
+cargo run                          # interactive coding session in the current folder
+cargo run -- --mode plan -p "How is this project structured?"
 ```
 
-Adding an OpenAI-compatible provider = adding a YAML file in `providers/` and listing it in
-`crates/nasaq-providers/src/lib.rs` (`BUILTIN`).
-
-## Layout
-
-```text
-apps/cli/                  nasaq binary
-crates/nasaq-domain/       value types (no I/O)
-crates/nasaq-providers/    manifests, key detection, validation, discovery
-crates/nasaq-secrets/      OS keychain, fingerprints, redaction
-crates/nasaq-model-gateway/ streaming adapters, SSE, tool-call normalization
-crates/nasaq-policy/       allow/ask/deny rules, modes, command splitting
-crates/nasaq-tools/        built-in tools, workspace path confinement
-crates/nasaq-agent-runtime/ turn loop, approvals, system prompt
-providers/                 provider manifests (data, not code)
-docs/                      architecture plan, ADRs
-```
+The CLI stores keys in the OS keychain (Windows Credential Manager, Linux Secret Service) and works
+with OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, xAI, DeepSeek, Mistral, Ollama, LM Studio and
+any OpenAI-compatible endpoint. Modes: `plan` (read-only), `ask` (default; approve changes and
+commands), `auto` (within `.nasaq/policy.toml`).
 
 ## Develop
 
-```powershell
-cargo test --workspace
-$env:NASAQ_CONFIG = "$env:TEMP\nasaq-dev.json"   # use a throwaway config
+```bash
+cargo test --workspace          # all crates
+cargo xtask check               # repository rules (layers, brand tokens, generated status)
+cargo xtask status              # regenerate roadmap.md and hub data after editing status/*.yaml
+cd apps/hub && npm install && npm run web   # the owner hub in a browser
 ```
+
+Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).

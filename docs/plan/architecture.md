@@ -6,14 +6,16 @@
 
 | | |
 |---|---|
-| **Document status** | Architecture proposal v2.0 (supersedes the Rust + Tauri draft) |
+| **Document status** | Architecture proposal v2.1 (2026-12-20): platform direction. Build order: [`roadmap.md`](roadmap.md) |
 | **UI** | Flutter (Dart) for desktop; mobile/web companion later |
 | **Core** | Rust, reached from Flutter through FFI (`flutter_rust_bridge`) |
 | **Tool ecosystem** | Python and JavaScript/TypeScript as the main tool-library languages, using managed runtimes and a shared package cache |
 | **Interfaces** | `nasaq` CLI + NASAQ Desktop, both clients of one core |
-| **Platforms** | **Windows first**, then Linux and macOS through one platform abstraction layer |
+| **Platforms** | **Windows and Linux** now; macOS later, through one platform abstraction layer |
 | **Models** | Any major provider, set up by pasting an API key (OpenRouter, OpenAI, Anthropic, Google, and others), plus local models |
 | **Environments** | Development, Staging, Production |
+
+> **How to read this document (v2.1).** This is the long-term platform design. What to build *now* is set by [`pipeline.md`](pipeline.md) §16 (milestones M0–M7, from task intake to a ready environment) and tracked in [`roadmap.md`](roadmap.md). Execution topics here (agent runtime §12, multi-agent §18, inference §19, sandboxing §21, Phases 2–5 in §32) remain the direction but will be re-planned before they are built. Where this document and `pipeline.md` disagree, `pipeline.md` wins. Visual identity lives in [`../../brand/DESIGN-GUIDE.md`](../../brand/DESIGN-GUIDE.md).
 
 > **NASAQ (نَسَق)** means *order, harmony, a system arranged by a pattern*. The platform takes many models, agents, and tools and runs them as one coordinated, verifiable system.
 
@@ -79,7 +81,7 @@ NASAQ is an **engineering runtime**, not a chat window around an LLM. It has:
 - OS-native sandboxing, a permission engine, approvals, and audit.
 - Durable workflows, checkpoints, rewind, and multi-agent coordination.
 - Independent verification, observability, cost controls, and evaluation.
-- **Windows-first delivery**, with a platform abstraction layer and CI that keep Linux and macOS building and tested from day one.
+- **Windows and Linux delivery**, with a platform abstraction layer and CI that keep both building and tested on every change. macOS follows later through the same layer.
 
 ---
 
@@ -113,7 +115,7 @@ NASAQ is an **engineering runtime**, not a chat window around an LLM. It has:
 10. **Human control.** Risky actions need policy checks and, where configured, explicit approval.
 11. **Durable execution.** Work survives app closure, worker restarts, reboots, and provider outages.
 12. **Ecosystem leverage.** Use PyPI and npm instead of rebuilding tools. Isolate them instead of trusting them.
-13. **Windows is a first-class platform,** not a port. Cross-platform behavior comes from abstraction, not `#ifdef` sprawl.
+13. **Windows and Linux are first-class platforms,** not ports. Cross-platform behavior comes from abstraction, not `#ifdef` sprawl. macOS joins later the same way.
 14. **Measured improvement.** Models, prompts, routing, tools, and workflows are judged on repeatable benchmarks.
 15. **Local-first.** Core features work offline with local models and no cloud control plane.
 
@@ -325,12 +327,13 @@ Flutter makes this cheap: monitor runs, read diffs and reports, and **approve or
 
 ---
 
-# 7. Platform Strategy: Windows First, Cross-Platform by Design
+# 7. Platform Strategy: Windows and Linux First, Cross-Platform by Design
 
 ## 7.1 Strategy
 
-- **Ship Windows first** (Windows 10 22H2+ and Windows 11, x64; ARM64 in Phase 3).
-- **Keep Linux and macOS building and tested from the first commit.** CI runs the full Rust test suite and the platform conformance suite on all three operating systems. Only *packaging and polish* are deferred, not *compilation or correctness*.
+- **Ship Windows and Linux together** (Windows 10 22H2+ and Windows 11 x64; Ubuntu 22.04+/Debian 12+/Fedora 40+ x64). ARM64 for both comes later.
+- **Both are required in CI from the first commit.** Every pull request builds and tests on Windows and Linux; a change that breaks either does not merge.
+- **macOS is deferred.** Code stays portable (no Windows- or Linux-only assumptions outside `nasaq-platform`), but macOS backends, CI and packaging start in a later milestone.
 - All OS-specific code lives behind traits in **one crate, `nasaq-platform`**, with `windows/`, `linux/`, and `macos/` modules. No other crate may use `#[cfg(target_os)]` except through this layer (enforced by a lint and a CI grep check).
 
 ## 7.2 Platform Abstraction Layer (PAL)
@@ -375,9 +378,9 @@ Every trait has a **conformance test suite** (`tests/platform-conformance/`) tha
 | **Signing** | Authenticode for all binaries and the installer (EV or Azure Trusted Signing) |
 | **Updates** | Delta updates; daemon and UI updated atomically; rollback on failed health check |
 
-## 7.4 Linux and macOS readiness checklist (kept green in CI from Phase 1)
+## 7.4 Linux (now) and macOS (later) backends
 
-| Item | Linux | macOS |
+| Item | Linux (required now) | macOS (later) |
 |---|---|---|
 | PTY | `openpty` | `openpty` |
 | Sandbox | Landlock (5.13+) + seccomp-bpf, bubblewrap when available | Seatbelt profiles (`sandbox-exec`, deprecated but used by current coding agents; monitor), plus containers as the strong option |
@@ -392,11 +395,15 @@ Every trait has a **conformance test suite** (`tests/platform-conformance/`) tha
 
 | Job | Windows | Linux | macOS |
 |---|---|---|---|
-| Rust build + unit tests | ✅ required | ✅ required | ✅ required |
-| Platform conformance suite | ✅ required | ✅ required | ✅ required |
-| Flutter build + widget tests | ✅ required | ✅ required | ✅ required |
-| E2E agent scenarios | ✅ required | ✅ nightly | ✅ nightly |
-| Installer + signing | ✅ required | Phase 3 | Phase 3 |
+| Rust fmt, clippy, unit tests | ✅ required | ✅ required | later |
+| Layer rules check (`cargo xtask check`) | ✅ required | ✅ required | later |
+| Platform conformance suite | ✅ required | ✅ required | later |
+| Flutter build + widget tests | ✅ required | ✅ required | later |
+| E2E scenarios (mock model) | ✅ required | ✅ required | later |
+| Release binaries | ✅ | ✅ | later |
+| Installer + signing | M6 | M6 | later |
+
+Workflows live in `.github/workflows/`; the process is in [`../process/git-workflow.md`](../process/git-workflow.md) and [`../process/releases.md`](../process/releases.md).
 
 ---
 
@@ -1221,10 +1228,10 @@ Compare against leading coding agents **using the same models, repositories, per
 
 # 30. Distribution, Packaging, and Updates
 
-- **Windows (Phase 1):** per-user installer (no admin) + MSIX; Authenticode signing; `winget` manifest; portable ZIP for evaluation.
-- **Linux (Phase 3):** AppImage, `.deb`, `.rpm`; Flatpak later.
-- **macOS (Phase 3):** signed, notarized `.dmg`; Homebrew cask for the CLI.
-- **CLI-only builds:** standalone `nasaq` binaries for CI (all OSes, x64/ARM64).
+- **Now:** standalone `nasaq` CLI archives for Windows x64 (`.zip`) and Linux x64 (`.tar.gz`) attached to each GitHub Release with SHA-256 checksums (see [`../process/releases.md`](../process/releases.md)).
+- **Windows (with the desktop app):** per-user installer (no admin) + MSIX; Authenticode signing; `winget` manifest; portable ZIP.
+- **Linux (with the desktop app):** AppImage and `.deb` first, `.rpm` next; Flatpak later.
+- **macOS (later):** signed, notarized `.dmg`; Homebrew for the CLI.
 - **Updates:** signed update manifests; staged rollout channels (nightly, beta, stable); daemon and UI updated together; automatic rollback on failed post-update health check; tasks drain or checkpoint before a daemon restart.
 - **Runtimes and manifests** update independently of the app through signed channels.
 
@@ -1247,13 +1254,13 @@ Each phase ships a **usable, testable product** with measurable exit criteria. D
 
 ## Phase 1 — Core Runtime, Windows Desktop, and BYOK *(≈ 3–4 months)*
 
-**Goal:** a working model-independent coding agent on Windows, with CLI and Flutter desktop, connected to any major provider by API key.
+**Goal:** a working model-independent coding agent on Windows and Linux, with CLI and Flutter desktop, connected to any major provider by API key.
 
 **Week 0–3 spikes (de-risk first):** `flutter_rust_bridge` streaming terminal at 50 MB/s on Windows; ConPTY + Job Objects; named-pipe gRPC; uv-managed Python + pnpm store on a clean Windows VM with Defender on; AppContainer sandbox prototype.
 
 **Deliverables**
 
-- Rust workspace, `nasaq-platform` with **Windows backends** plus Linux/macOS backends compiling (PTY, IPC, secrets, process minimum).
+- Rust workspace, `nasaq-platform` with **Windows and Linux backends** (PTY, IPC, secrets, process minimum).
 - `nasaqd` daemon, gRPC API, event stream, autostart option.
 - Flutter desktop shell (Windows) with design system, Arabic/English, RTL.
 - `nasaq` CLI/TUI + headless `-p` mode with JSON event stream.
@@ -1268,7 +1275,7 @@ Each phase ships a **usable, testable product** with measurable exit criteria. D
 - Session persistence, resume, fork.
 - `NASAQ.md` (+ `AGENTS.md` / `CLAUDE.md` read compatibility).
 - Basic tracing, logs, `nasaq doctor`.
-- Signed Windows installer; CI green on Windows, Linux, macOS for core + conformance.
+- CI green on Windows and Linux for core + conformance; release archives for both.
 
 **Desktop UI:** onboarding (paste key), home, workspace layout, chat with streaming, file explorer, terminal, model selector, diff viewer with hunk accept/reject, activity feed, approval prompts, spend indicator.
 
@@ -1319,14 +1326,14 @@ Each phase ships a **usable, testable product** with measurable exit criteria. D
 - Inference tracing and cost dashboards (**Model Ops**).
 - Routing experiments and evaluation harness v1.
 - Communication budgets and loop/storm protection.
-- **Linux and macOS releases:** Landlock/seccomp and Seatbelt sandbox backends, packaging, signing/notarization; Windows ARM64.
+- **macOS release (deferred):** Seatbelt sandbox backend, packaging, signing/notarization; ARM64 builds for Windows and Linux.
 - WSL execution target on Windows.
 
 **Exit criteria**
 
 - Three agents on different providers (for example, one via OpenRouter, one native Anthropic, one local) complete a coordinated feature: they exchange structured artifacts, delegate, avoid duplicate ownership, and stay within cost and permission budgets.
 - Router reduces cost per successful task by a measured margin against a fixed-model baseline at equal or better success on the internal suite.
-- Identical E2E suite passes on Windows, Ubuntu LTS, and macOS (Apple Silicon).
+- Identical E2E suite passes on Windows and Ubuntu LTS (macOS when it is added).
 
 ## Phase 4 — Full Engineering Environment and Reliable Execution *(≈ 4 months)*
 

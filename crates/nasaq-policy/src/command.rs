@@ -44,7 +44,10 @@ pub fn split_command(cmd: &str) -> (Vec<String>, bool) {
                         || rest.starts_with("&2")
                         || ["$null", "/dev/null", "nul"].iter().any(|t| {
                             target.starts_with(t)
-                                && target[t.len()..].chars().next().is_none_or(|c| c.is_whitespace() || ";&|".contains(c))
+                                && target[t.len()..]
+                                    .chars()
+                                    .next()
+                                    .is_none_or(|c| c.is_whitespace() || ";&|".contains(c))
                         });
                     if !harmless {
                         complex = true;

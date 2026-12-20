@@ -1,0 +1,18 @@
+name: Bug
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "What you did, what you expected, what happened instead." }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, description: "Output of `nasaq --version`, or the commit." }
+  - type: dropdown
+    id: platform
+    attributes: { label: Platform, options: [Windows, Linux, Both] }
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes: { label: Output or logs, render: text, description: "Remove any keys or tokens first." }

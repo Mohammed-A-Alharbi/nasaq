@@ -209,11 +209,11 @@ pub fn connect(p: &ProviderConnection) -> Result<Connection<'static>> {
 
 fn key_from_env(m: &ProviderManifest) -> Result<String> {
     for var in &m.auth.env_vars {
-        if let Ok(v) = std::env::var(var) {
-            if !v.trim().is_empty() {
-                eprintln!("Using ${var}.");
-                return Ok(v.trim().to_string());
-            }
+        if let Ok(v) = std::env::var(var)
+            && !v.trim().is_empty()
+        {
+            eprintln!("Using ${var}.");
+            return Ok(v.trim().to_string());
         }
     }
     bail!("none of {:?} is set", m.auth.env_vars)

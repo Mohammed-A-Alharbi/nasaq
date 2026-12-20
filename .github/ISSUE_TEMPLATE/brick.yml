@@ -1,0 +1,19 @@
+name: Brick
+description: A unit of planned work from the roadmap
+labels: [brick]
+body:
+  - type: input
+    id: milestone
+    attributes: { label: Milestone and item, description: "e.g. M0 · nasaq-storage" }
+    validations: { required: true }
+  - type: textarea
+    id: deliverable
+    attributes: { label: Deliverable, description: "What exists when this is done." }
+    validations: { required: true }
+  - type: textarea
+    id: acceptance
+    attributes: { label: Acceptance checks, description: "How we know it works, on Windows and Linux." }
+    validations: { required: true }
+  - type: input
+    id: layer
+    attributes: { label: Layer, description: "L0–L8, from layers.toml" }

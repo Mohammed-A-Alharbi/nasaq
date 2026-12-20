@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures use fake keys built from repeated characters"
+paths = ['''crates/.*/src/.*tests?\.rs''', '''crates/nasaq-providers/src/lib\.rs''', '''crates/nasaq-secrets/src/lib\.rs''']

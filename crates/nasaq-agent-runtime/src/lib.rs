@@ -68,7 +68,9 @@ pub enum Approval {
     Once,
     /// Allow this and matching calls for the rest of the session.
     Always,
-    Deny { feedback: Option<String> },
+    Deny {
+        feedback: Option<String>,
+    },
 }
 
 /// The UI side of a run: shows events and answers approval requests.
@@ -255,7 +257,9 @@ impl<M: Model> Agent<M> {
                     Approval::Once => tool.execute(args, &self.ctx).await,
                     Approval::Deny { feedback } => ToolOutput::err(match feedback {
                         Some(f) => format!("The user declined this action and said: {f}"),
-                        None => "The user declined this action. Ask what they want instead, or try another approach.".into(),
+                        None => {
+                            "The user declined this action. Ask what they want instead, or try another approach.".into()
+                        }
                     }),
                 }
             }

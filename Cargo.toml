@@ -9,10 +9,11 @@ members = [
     "crates/nasaq-tools",
     "crates/nasaq-agent-runtime",
     "apps/cli",
+    "xtask",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0" # x-release-please-version
 edition = "2024"
 license = "UNLICENSED"
 publish = false
@@ -37,7 +38,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "io-st
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
 clap = { version = "4", features = ["derive"] }
-keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+# Linux: Secret Service over pure-Rust D-Bus (persists across reboots; no libdbus needed).
+keyring = { version = "3", features = ["windows-native", "apple-native", "async-secret-service", "async-io", "crypto-rust"] }
 rpassword = "7"
 dirs = "6"
 toml = "0.9"

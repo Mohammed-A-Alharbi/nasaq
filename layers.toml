@@ -1,0 +1,29 @@
+# Layer map (docs/plan/pipeline.md §3.1). Checked by `cargo xtask check` in CI.
+#
+# Rules:
+# 1. Every workspace crate is listed here with its layer.
+# 2. A crate may depend only on crates in its own layer or a lower one.
+# 3. `cfg(target_os ...)`, `cfg(windows)` and `cfg(unix)` appear only in crates
+#    listed in `platform_crates` (the platform abstraction layer).
+#
+# Layers: 0 kernel · 1 providers · 2 warsha/wasla · 3 intake · 4 planning
+#         5 assignment · 6 initialization · 7 execution · 8 presentation
+
+[crates]
+nasaq-domain = 0
+nasaq-secrets = 0
+nasaq-policy = 0
+nasaq-providers = 1
+nasaq-model-gateway = 1
+nasaq-tools = 7          # execution prototype; re-planned with L7
+nasaq-agent-runtime = 7  # execution prototype; becomes the role runner's base
+nasaq-cli = 8
+
+[rules]
+platform_crates = ["nasaq-platform"]
+
+# Known exceptions, each with the brick or issue that removes it.
+[[exception]]
+crate = "nasaq-tools"
+rule = "platform-cfg"
+reason = "shell_run picks PowerShell or bash; moves behind nasaq-platform ShellDiscovery in M0"

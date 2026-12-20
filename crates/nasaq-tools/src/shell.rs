@@ -96,11 +96,7 @@ impl Tool for Run {
             let timeout = args["timeout_secs"].as_u64().unwrap_or(DEFAULT_TIMEOUT).clamp(1, MAX_TIMEOUT);
 
             let mut cmd = command_for(script);
-            cmd.current_dir(&cwd)
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .kill_on_drop(true);
+            cmd.current_dir(&cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
             let child = match cmd.spawn() {
                 Ok(c) => c,
                 Err(e) => return ToolOutput::err(format!("could not start {}: {e}", shell_name())),
