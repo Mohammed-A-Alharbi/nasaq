@@ -1,6 +1,16 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: "Plan: you choose each role's model"
+    branch: docs/role-models
+    areas: [docs, L1, L5]
+    summary: >-
+      pipeline.md §15.1 and ADR 0009: every role (Al-Mukhattit, Al-Muwazzi, Al-Muassis and the execution
+      roles) has a model binding the owner sets and changes: a specific model or a route, globally, per
+      project or per request. Al-Muwazzi assigns brick models only from the owner's model pool, with
+      tiers mapped by [routes]; hard rules stay in code; bricks can be pinned by hand.
+
+  - date: 2026-12-20
     title: "Plan: reading sources with Qurra"
     branch: docs/source-readers
     areas: [docs, L3]

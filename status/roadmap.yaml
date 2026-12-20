@@ -55,6 +55,7 @@ milestones:
       - { title: "Structured output (JSON schema) in the gateway", status: todo }
       - { title: "Model registry: reachable models, prices, limits; route mapping (fast/balanced/smart)", status: in_progress, note: "Discovery and default model done; prices, limits, routes to do" }
       - { title: "Role runner: role config, model call, schema validation, retry", status: todo, note: "The agent loop prototype is the starting point" }
+      - { title: "Role model bindings: choose each role's model ([roles], [routes], [pool]); nasaq role / route commands and /role picker", status: todo, note: "pipeline.md §15.1, ADR 0009" }
       - { title: "Cost tracking per call", status: in_progress, note: "Token usage recorded; prices not yet applied" }
 
   - id: M2

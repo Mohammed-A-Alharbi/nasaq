@@ -8,7 +8,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
 | [M0 Kernel](#m0-kernel) | L0 | 7/17 |
-| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/8 |
+| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/9 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 0/8 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
@@ -72,6 +72,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ⚪ to do | Structured output (JSON schema) in the gateway |  |
 | 🟡 in progress | Model registry: reachable models, prices, limits; route mapping (fast/balanced/smart) | Discovery and default model done; prices, limits, routes to do |
 | ⚪ to do | Role runner: role config, model call, schema validation, retry | The agent loop prototype is the starting point |
+| ⚪ to do | Role model bindings: choose each role's model ([roles], [routes], [pool]); nasaq role / route commands and /role picker | pipeline.md §15.1, ADR 0009 |
 | 🟡 in progress | Cost tracking per call | Token usage recorded; prices not yet applied |
 
 ## M2 Al-Warsha, Hirfa, Wasla

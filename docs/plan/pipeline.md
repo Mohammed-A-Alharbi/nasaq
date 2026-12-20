@@ -71,7 +71,7 @@ Everything follows one metaphor: NASAQ is the system, MIMAR is the architecture 
 
 ## 2.1 Roles (agents)
 
-A role is a **versioned configuration**, not a model. Today a role may run on one model and tomorrow on another (§15).
+A role is a **versioned configuration**, not a model. You choose which model each role runs on, and can change it at any time (§15.1).
 
 | Brand name | Arabic | Meaning | Role | Stage |
 |---|---|---|---|---|
@@ -507,6 +507,8 @@ meta:
 | 1–3 | `fast` / `cheap` | Docs, renames, simple tests, config |
 | 4–6 | `balanced` | Ordinary feature code |
 | 7–10 | `smart` | Architecture, security, complex logic |
+
+Al-Muwazzi only picks from the **model pool**: models reachable with the user's keys, filtered by the user's `[pool]` setting, with tiers mapped by `[routes]` (§15.1). Bricks pinned by hand keep their model.
 
 Rules on top: high or critical risk never goes below `balanced`; bricks needing images use a vision-capable model; `local-only` projects use only local models; each assignment has a **fallback list** and an **escalation rule** (for example, "after 2 failed attempts, move one tier up").
 
@@ -1218,7 +1220,7 @@ States always carry an icon as well as a color, for accessibility.
 
 # 15. Agent Roles and Model Binding
 
-A branded role is a **configuration that points at a model route**. The route resolves to an actual model at run time, based on the keys the user has.
+A branded role is a **configuration that points at a model route** by default. The user can bind any role to a specific model instead (§15.1). Either way it resolves to an actual model at run time, based on the keys the user has.
 
 ```yaml
 # core-agents Hirfa: agents/mukhattit.yaml
@@ -1253,6 +1255,60 @@ Design notes:
 - **Every output is schema-checked.** A role that returns an invalid document gets the errors back and retries a limited number of times.
 - **Recorded on every artifact:** role version and resolved model, so results can be compared across models later.
 
+## 15.1 You choose each role's model
+
+Every role (Al-Mukhattit, Al-Muwazzi, Al-Muassis, and later Al-Munassiq, Al-Banna, Al-Mudaqqiq) has a
+**model binding** that the user sets and can change at any time. A binding is either a specific model or a
+route:
+
+```toml
+# config.toml (global)                     # .nasaq/project.toml can override any line
+[roles]
+mukhattit = "anthropic:claude-opus-5-5"     # a specific model: provider:model
+muwazzi   = "anthropic:claude-opus-5-5"
+muassis   = "route:balanced"               # or a route, resolved from the routes below
+# a role left out uses its default from core-agents (the table above)
+
+[roles.mukhattit.by_mode]                  # optional: a different model per planning mode
+lamha = "openrouter:google/gemini-3-flash"
+
+[routes]                                   # what the routes mean for this user
+fast     = "groq:llama-4-scout"
+balanced = "anthropic:claude-sonnet-5-5"
+smart    = "anthropic:claude-opus-5-5"
+
+[pool]                                     # models Al-Muwazzi may give to bricks
+allow = ["anthropic:*", "openrouter:deepseek/*", "ollama:*"]
+deny  = ["openrouter:*:free"]
+```
+
+Rules:
+
+- **Order of precedence:** the request (`--role-model muwazzi=…`) → the project → the global config → the
+  role's default route. The resolved model and where the choice came from are recorded on the artifact.
+- **Only models you can reach.** A binding must point at a model reachable with your keys (or a local
+  model). If it isn't, the role falls back along its fallback list and the run shows which model it used
+  and why; nothing switches silently.
+- **The role's model and the bricks' models are separate.** Al-Muwazzi running on Claude Opus *decides*
+  which model each brick in the MIMAR plan gets; it picks from the **pool**: models reachable with your
+  keys, filtered by `[pool]`. The difficulty tiers in §7.2 map to `[routes]`, and the hard rules stay in
+  code: capability needs (`vision`), `local-only`, budget caps, and the pool itself. The model may only
+  choose inside what the code allows.
+- **You can override any brick.** In MIMAR+ (canvas, plan view or `mimar-plus.yaml`) a brick's model can be
+  pinned by hand; Al-Muwazzi keeps the pin on later runs and only warns if it breaks a rule.
+- **Critics stay independent.** Where a role uses a critic (`shamil` mode, Al-Mudaqqiq), `different_model:
+  true` is checked against the resolved models, not the binding text.
+- **Changing a binding is a recorded event,** so the hub and canvas show "Al-Muwazzi: Sonnet → Opus, 20 Dec"
+  and old results stay comparable.
+
+**Where it's set:**
+
+| Front end | How |
+|---|---|
+| Terminal | `nasaq role list`, `nasaq role set muwazzi anthropic:claude-opus-5-5`, `nasaq role reset muwazzi`, `nasaq route set smart …`; `/role` opens a picker with the reachable models |
+| Desktop | Roles screen: one card per role with a model dropdown (reachable models only), its fallback, and cost so far |
+| Hub | The Roles page shows each role's current model |
+
 ---
 
 # 16. Build Plan up to Initialization
@@ -1281,6 +1337,7 @@ Each milestone ends with something usable, and each one only needs the milestone
 | Model gateway with streaming and structured output |
 | Model registry (reachable models, prices, limits, capabilities: `text`, `vision`, `embed`); route mapping |
 | Role runner: load a role config, call the model, validate output against a schema, retry |
+| Role model bindings (§15.1): `[roles]`, `[routes]`, `[pool]` in global and project config; `nasaq role` and `nasaq route` commands; `/role` picker; fallbacks recorded |
 | Cost tracking per call |
 
 **Exit:** paste a key, run a test role that returns schema-valid output, see its cost.
