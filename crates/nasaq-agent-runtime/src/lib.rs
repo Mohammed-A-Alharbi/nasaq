@@ -211,6 +211,7 @@ impl<M: Model> Agent<M> {
             }
 
             let mut results = Vec::with_capacity(calls.len());
+            let mut images = Vec::new();
             let mut repeated = false;
             for (id, name, args) in calls {
                 let signature = format!("{name}:{args}");
@@ -226,7 +227,10 @@ impl<M: Model> Agent<M> {
                     last_failure = None;
                 }
                 results.push(Part::ToolResult { call_id: id, content: out.content, is_error: out.is_error });
+                images.extend(out.images);
             }
+            // Pictures go after every result: providers want the results first.
+            results.append(&mut images);
             self.messages.push(Message { role: Role::User, parts: results });
             if repeated {
                 return Ok(StopReason::RepeatedFailure);

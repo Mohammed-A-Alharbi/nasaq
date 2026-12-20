@@ -4,9 +4,11 @@ members = [
     "crates/nasaq-domain",
     "crates/nasaq-storage",
     "crates/nasaq-events",
+    "crates/nasaq-projects",
     "crates/nasaq-providers",
     "crates/nasaq-secrets",
     "crates/nasaq-model-gateway",
+    "crates/nasaq-warsha",
     "crates/nasaq-policy",
     "crates/nasaq-tools",
     "crates/nasaq-agent-runtime",
@@ -24,9 +26,11 @@ publish = false
 nasaq-domain = { path = "crates/nasaq-domain" }
 nasaq-storage = { path = "crates/nasaq-storage" }
 nasaq-events = { path = "crates/nasaq-events" }
+nasaq-projects = { path = "crates/nasaq-projects" }
 nasaq-providers = { path = "crates/nasaq-providers" }
 nasaq-secrets = { path = "crates/nasaq-secrets" }
 nasaq-model-gateway = { path = "crates/nasaq-model-gateway" }
+nasaq-warsha = { path = "crates/nasaq-warsha" }
 nasaq-policy = { path = "crates/nasaq-policy" }
 nasaq-tools = { path = "crates/nasaq-tools" }
 nasaq-agent-runtime = { path = "crates/nasaq-agent-runtime" }
@@ -57,5 +61,6 @@ globset = "0.4"
 ignore = "0.4"
 dunce = "1"
 tempfile = "3"
+base64 = "0.22"
 # SQLite compiled in, so nothing has to be installed on Windows or Linux.
 rusqlite = { version = "0.44", features = ["bundled"] }

@@ -32,6 +32,10 @@ pub fn body(req: &ChatRequest) -> Value {
                         let input = if arguments.is_object() { arguments.clone() } else { json!({}) };
                         blocks.push(json!({ "type": "tool_use", "id": id, "name": name, "input": input }));
                     }
+                    Part::Image { media_type, data } => blocks.push(json!({
+                        "type": "image",
+                        "source": { "type": "base64", "media_type": media_type, "data": data },
+                    })),
                     _ => {}
                 }
             }
@@ -171,5 +175,26 @@ mod tests {
         let content = &b["messages"][0]["content"];
         assert_eq!(content[0]["type"], "tool_result");
         assert_eq!(content[1]["type"], "text");
+    }
+
+    #[test]
+    fn pictures_are_image_blocks_after_tool_results() {
+        let req = ChatRequest {
+            model: "m".into(),
+            max_tokens: 5,
+            tools: vec![],
+            messages: vec![Message {
+                role: Role::User,
+                parts: vec![
+                    Part::Image { media_type: "image/jpeg".into(), data: "BBBB".into() },
+                    Part::ToolResult { call_id: "t1".into(), content: "ok".into(), is_error: false },
+                ],
+            }],
+        };
+        let b = body(&req);
+        let blocks = b["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(blocks[0]["type"], "tool_result", "results first");
+        assert_eq!(blocks[1]["type"], "image");
+        assert_eq!(blocks[1]["source"]["media_type"], "image/jpeg");
     }
 }

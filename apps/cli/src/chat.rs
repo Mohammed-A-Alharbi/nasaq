@@ -12,7 +12,7 @@ use nasaq_agent_runtime::{
 use nasaq_domain::Subject;
 use nasaq_policy::{Mode, Policy, RuleKind};
 use nasaq_secrets::redact;
-use nasaq_tools::{ToolContext, render_todos, shell_name};
+use nasaq_tools::{ToolContext, render_todos, shell_name, skills_prompt};
 
 use crate::config::Config;
 use crate::provider::connect;
@@ -184,6 +184,9 @@ pub(crate) fn build_system(root: &Path, mode: Mode, opts: &ChatOpts) -> String {
         Some(own) => own.clone(),
         None => system_prompt(root, mode, shell_name()),
     };
+    if !opts.no_tools {
+        system.push_str(&skills_prompt(root));
+    }
     if let Some(extra) = &opts.append_system {
         system.push_str("\n\n");
         system.push_str(extra);

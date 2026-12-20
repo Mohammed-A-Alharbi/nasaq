@@ -7,9 +7,9 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Milestone | Layer | Progress |
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
-| [M0 Kernel](#m0-kernel) | L0 | 9/17 |
+| [M0 Kernel](#m0-kernel) | L0 | 10/17 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/9 |
-| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 0/8 |
+| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 1/10 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
@@ -44,9 +44,9 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | 🟡 in progress | nasaq-domain (entities, IDs, events types) | Chat and tool types exist; project, request and event types to add |
 | ✅ done | nasaq-storage (SQLite WAL, migrations, atomic files) | Per-component migrations with a backup before upgrades |
 | ✅ done | nasaq-events (append-only log, subscriptions) | Terminal app records requests, tool steps and approvals; nasaq events -f follows live |
-| ⚪ to do | nasaq-projects (project shell, project.toml, registry) |  |
+| ✅ done | nasaq-projects (project shell, project.toml, registry) | nasaq project new/list/add/remove --json |
 | ⚪ to do | nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell) | Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux |
-| ⚪ to do | nasaqd daemon with local IPC and event stream |  |
+| 🟡 in progress | nasaqd daemon with local IPC and event stream | First form: nasaq serve --stdio (docs/plan/engine-protocol.md), one engine per open project |
 | ⚪ to do | Stage trait and pipeline engine with a dummy stage |  |
 | ✅ done | Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts | Windows verified end to end; Linux in CI |
 | ✅ done | Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt | Driven in ConPTY on Windows; Linux terminal to check by hand |
@@ -82,7 +82,9 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions |  |
+| 🟡 in progress | hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions | nasaq-warsha loads skills from project, NASAQ_HIRAF and the library; skill_read; install copies hiraf/. Enable/disable/versions to do |
+| 🟡 in progress | Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web |  |
+| ✅ done | image_view tool: pictures to vision-capable models |  |
 | ⚪ to do | Importers: SKILL.md folders, MCP JSON configs |  |
 | ⚪ to do | Search index and capability summary |  |
 | ⚪ to do | Project pinning (hiraf.lock) |  |

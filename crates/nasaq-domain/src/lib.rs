@@ -17,9 +17,24 @@ pub enum Role {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Part {
-    Text { text: String },
-    ToolCall { id: String, name: String, arguments: Value },
-    ToolResult { call_id: String, content: String, is_error: bool },
+    Text {
+        text: String,
+    },
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: Value,
+    },
+    ToolResult {
+        call_id: String,
+        content: String,
+        is_error: bool,
+    },
+    /// A picture for the model to look at, base64-encoded (`image/png`, `image/jpeg`, …).
+    Image {
+        media_type: String,
+        data: String,
+    },
 }
 
 /// One message in the provider-independent conversation format.

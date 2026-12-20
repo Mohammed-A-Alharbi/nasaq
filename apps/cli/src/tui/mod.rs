@@ -97,6 +97,8 @@ pub fn tool_label(name: &str) -> &str {
         "search_grep" => "search",
         "shell_run" => "run",
         "todo_write" => "plan",
+        "image_view" => "view",
+        "skill_read" => "skill",
         other => other,
     }
 }

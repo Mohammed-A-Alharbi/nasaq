@@ -19,6 +19,8 @@ Each kind of information lives in exactly one place. Everything else links to it
 | Git, PRs, releases | [`docs/process/`](docs/process/) | |
 | Crate layers | [`layers.toml`](layers.toml) | Checked in CI |
 | Provider definitions | [`providers/*.yaml`](providers/) | Data, not code |
+| Built-in skills | [`hiraf/`](hiraf/) | Copied to the library by `scripts/install` |
+| Engine protocol for front ends | [`docs/plan/engine-protocol.md`](docs/plan/engine-protocol.md) | `nasaq serve --stdio` |
 
 ## 2. Repository map
 
@@ -28,6 +30,7 @@ apps/hub/            NASAQ Hub: owner workspace, plain HTML/CSS/JS + JSON data (
 apps/desktop/        Flutter desktop app over the same engine (M0, not yet created)
 crates/<name>/       Rust crates, one layer each (layers.toml)
 providers/           model provider manifests
+hiraf/               built-in Hiraf (skills): instructions and scripts NASAQ loads when a task needs them
 brand/               brand system 1.0: tokens, CSS, Flutter theme, icons, logos, fonts
 status/              roadmap.yaml, attention.yaml, log.yaml (source of truth for progress)
 docs/plan/           architecture.md, pipeline.md, mimar.md, roadmap.md (generated)

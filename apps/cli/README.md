@@ -121,11 +121,40 @@ and `sudo -n`, and gives you the command when a password is needed.
 | `--theme <T>` | `NASAQ_THEME` | `night` (dark terminals, default) or `day` (light terminals) |
 | `--color <WHEN>` | `NASAQ_COLOR` | `auto` (default), `always`, `never`. `NO_COLOR` also turns colour off |
 | | `NASAQ_CONFIG` | Use another config file (tests, separate profiles) |
-| | `NASAQ_DATA` | Use another data folder (conversations and events) |
+| | `NASAQ_DATA` | Use another data folder (conversations, events, projects, skills library) |
+| | `NASAQ_HIRAF` | Extra folders to load skills from (a path list, like `PATH`) |
 | | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
 
-Subcommands: `nasaq provider add | list | models | default | remove | catalog`, `nasaq sessions`,
-`nasaq events`, `nasaq doctor`.
+Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
+`nasaq project new | list | add | remove`, `nasaq sessions`, `nasaq skills`, `nasaq events`,
+`nasaq serve --stdio`, `nasaq doctor`.
+
+## Projects
+
+`nasaq project new "My Shop"` creates `~/NasaqProjects/my-shop` (`--path <dir>` for elsewhere) with a
+`.nasaq/` shell (`project.toml`, and a `.gitignore` for `.nasaq/local/`). `nasaq project add <folder>`
+registers a folder you already have; `list` shows them, `remove` forgets one and leaves the folder.
+Every command takes `--json`; the desktop app uses them. A project's id is the same key that names its
+database, so a folder you used with `nasaq` before registering it keeps its conversations and events.
+
+## Skills
+
+Skills are tested instructions and scripts for specific jobs (read PDFs and images, write Word files,
+GitHub, Supabase, Cloudflare, full-stack web apps). NASAQ sees each skill's name and description and
+loads the full skill with the `skill_read` tool only when a request needs it. They come from, in order:
+the project's `.nasaq/hiraf/`, folders in `NASAQ_HIRAF`, and the library
+(`%LOCALAPPDATA%\nasaq\warsha\hiraf\` or `~/.local/share/nasaq/warsha/hiraf/`), which
+`scripts/install` fills from the repository's [`hiraf/`](../../hiraf/) folder. `nasaq skills` lists what's
+available. The format is in [`hiraf/README.md`](../../hiraf/README.md).
+
+`image_view` lets the model look at a PNG, JPEG, GIF or WebP file in the project (up to 3.5 MB), for
+screenshots, photos, charts and rendered PDF pages. It needs a model that accepts images; the picture
+goes to the same provider as the rest of the conversation.
+
+## Engine for front ends
+
+`nasaq serve --stdio -C <folder>` runs the engine for a front end such as the desktop app, speaking JSON
+Lines on stdin/stdout. The protocol is in [`docs/plan/engine-protocol.md`](../../docs/plan/engine-protocol.md).
 
 ## Saved conversations and events
 
@@ -173,7 +202,8 @@ nasaq --allowed-tools "shell_run(cargo test*, cargo build*) fs_write(src/**)"
 nasaq --disallowed-tools "shell_run(npm publish*)" --skip-permissions
 ```
 
-- Tool names: `fs_read`, `fs_write`, `fs_edit`, `search_glob`, `search_grep`, `shell_run`, `todo_write`;
+- Tool names: `fs_read`, `fs_write`, `fs_edit`, `image_view`, `search_glob`, `search_grep`, `shell_run`,
+  `skill_read`, `todo_write`;
   globs work (`fs_*`), and `fs.write` means `fs_write`.
 - For `shell_*` tools, patterns match commands (`*` is a wildcard). A chained command (`a && b`) is
   allowed only if every part is; anything with `$(…)` or backticks never auto-runs.

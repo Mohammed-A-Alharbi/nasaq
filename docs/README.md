@@ -2,7 +2,7 @@
 
 | Folder | Contents |
 |---|---|
-| [plan/](plan/) | [roadmap.md](plan/roadmap.md) (generated), [pipeline.md](plan/pipeline.md) (current build plan), [mimar.md](plan/mimar.md) (delivery method), [architecture.md](plan/architecture.md) (long-term design) |
+| [plan/](plan/) | [roadmap.md](plan/roadmap.md) (generated), [pipeline.md](plan/pipeline.md) (current build plan), [mimar.md](plan/mimar.md) (delivery method), [engine-protocol.md](plan/engine-protocol.md) (front ends ↔ engine), [architecture.md](plan/architecture.md) (long-term design) |
 | [process/](process/) | [git-workflow.md](process/git-workflow.md), [releases.md](process/releases.md) |
 | [adr/](adr/) | Architecture decision records ([how to write one](adr/README.md)) |
 | [../brand/](../brand/) | [DESIGN-GUIDE.md](../brand/DESIGN-GUIDE.md), tokens, components, assets |

@@ -1393,10 +1393,12 @@ dependencies = [
  "nasaq-events",
  "nasaq-model-gateway",
  "nasaq-policy",
+ "nasaq-projects",
  "nasaq-providers",
  "nasaq-secrets",
  "nasaq-storage",
  "nasaq-tools",
+ "nasaq-warsha",
  "reqwest",
  "rpassword",
  "serde",
@@ -1453,6 +1455,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasaq-projects"
+version = "0.1.0"
+dependencies = [
+ "nasaq-storage",
+ "serde",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "nasaq-providers"
 version = "0.1.0"
 dependencies = [
@@ -1488,16 +1502,29 @@ dependencies = [
 name = "nasaq-tools"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "dunce",
  "futures-util",
  "globset",
  "ignore",
  "nasaq-domain",
+ "nasaq-warsha",
  "regex",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "nasaq-warsha"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "tempfile",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]

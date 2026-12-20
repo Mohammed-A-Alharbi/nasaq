@@ -4,8 +4,10 @@
 //! that escape it (via `..`, absolute paths or symlinks) are refused.
 
 mod fs;
+mod image;
 mod search;
 mod shell;
+mod skill;
 mod todo;
 
 use std::collections::{BTreeMap, HashSet};
@@ -17,6 +19,7 @@ use nasaq_domain::{Capability, Subject, ToolSpec, Value};
 use serde::{Deserialize, Serialize};
 
 pub use shell::shell_name;
+pub use skill::skills_prompt;
 pub use todo::{Todo, TodoStatus, render as render_todos};
 
 /// What a tool hands back to the model.
@@ -24,14 +27,16 @@ pub use todo::{Todo, TodoStatus, render as render_todos};
 pub struct ToolOutput {
     pub content: String,
     pub is_error: bool,
+    /// Pictures for the model to look at (`Part::Image`), sent after the tool results.
+    pub images: Vec<nasaq_domain::Part>,
 }
 
 impl ToolOutput {
     pub fn ok(content: impl Into<String>) -> Self {
-        Self { content: content.into(), is_error: false }
+        Self { content: content.into(), is_error: false, images: Vec::new() }
     }
     pub fn err(content: impl Into<String>) -> Self {
-        Self { content: content.into(), is_error: true }
+        Self { content: content.into(), is_error: true, images: Vec::new() }
     }
 }
 
@@ -163,9 +168,11 @@ impl ToolRegistry {
             Box::new(fs::Read),
             Box::new(fs::Write),
             Box::new(fs::Edit),
+            Box::new(image::View),
             Box::new(search::Glob),
             Box::new(search::Grep),
             Box::new(shell::Run),
+            Box::new(skill::Read),
             Box::new(todo::TodoWrite),
         ];
         Self { tools: list.into_iter().map(|t| (t.spec().name, t)).collect() }

@@ -3,3 +3,6 @@
 .env
 .env.*
 
+
+# Agent worktrees (Claude Code)
+.claude/worktrees/

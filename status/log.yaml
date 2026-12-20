@@ -1,6 +1,18 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Skills loader, image viewing, projects and the engine for the desktop
+    branch: feat/hiraf-skills
+    areas: [L0, L2, L7, L8, docs]
+    summary: >-
+      nasaq-warsha loads Hiraf skills from the project, NASAQ_HIRAF and the library on every use;
+      skill_read gives the agent a skill's full instructions; the system prompt lists names and
+      descriptions. image_view sends pictures to vision models (Anthropic and OpenAI formats).
+      nasaq-projects adds the project shell and registry with `nasaq project new/list/add/remove --json`.
+      `nasaq serve --stdio` runs the engine for front ends over JSON Lines (docs/plan/engine-protocol.md).
+      ADR 0010; hiraf/ added to the repository map.
+
+  - date: 2026-12-20
     title: Storage and the event log
     branch: feat/storage-events
     areas: [L0, L8]

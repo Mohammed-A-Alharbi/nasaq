@@ -19,7 +19,27 @@ pub fn body(req: &ChatRequest, quirks: &Quirks) -> Value {
                     }
                 }
                 let text = m.text();
-                if !text.is_empty() {
+                let images: Vec<Value> = m
+                    .parts
+                    .iter()
+                    .filter_map(|p| match p {
+                        Part::Image { media_type, data } => Some(json!({
+                            "type": "image_url",
+                            "image_url": { "url": format!("data:{media_type};base64,{data}") },
+                        })),
+                        _ => None,
+                    })
+                    .collect();
+                if !images.is_empty() && m.role == Role::User {
+                    // Tool messages can't carry pictures here, so they follow as a user message.
+                    let mut content = Vec::with_capacity(images.len() + 1);
+                    content.push(json!({
+                        "type": "text",
+                        "text": if text.is_empty() { "(pictures from the tool results above)".to_string() } else { text },
+                    }));
+                    content.extend(images);
+                    messages.push(json!({ "role": "user", "content": content }));
+                } else if !text.is_empty() {
                     messages.push(json!({ "role": role_str(m.role), "content": text }));
                 }
             }
@@ -181,5 +201,26 @@ mod tests {
         assert_eq!(msgs[2]["tool_call_id"], "c1");
         assert_eq!(b["tools"][0]["function"]["name"], "t");
         assert_eq!(b["max_tokens"], 5);
+    }
+
+    #[test]
+    fn pictures_follow_tool_results_as_a_user_message() {
+        let req = ChatRequest {
+            model: "m".into(),
+            max_tokens: 5,
+            tools: vec![],
+            messages: vec![Message {
+                role: Role::User,
+                parts: vec![
+                    Part::ToolResult { call_id: "c1".into(), content: "Attached a.png".into(), is_error: false },
+                    Part::Image { media_type: "image/png".into(), data: "AAAA".into() },
+                ],
+            }],
+        };
+        let b = body(&req, &Quirks::default());
+        let msgs = b["messages"].as_array().unwrap();
+        assert_eq!(msgs[0]["role"], "tool");
+        assert_eq!(msgs[1]["role"], "user");
+        assert_eq!(msgs[1]["content"][1]["image_url"]["url"], "data:image/png;base64,AAAA");
     }
 }

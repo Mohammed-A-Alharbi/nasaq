@@ -133,7 +133,7 @@ impl Tool for Run {
             let mut body = truncate_middle(&body, MAX_OUTPUT_CHARS);
             let code_str = code.map_or("killed".to_string(), |c| c.to_string());
             body.push_str(&format!("[exit code {code_str}, {secs:.1}s]"));
-            ToolOutput { content: body, is_error: code != Some(0) }
+            ToolOutput { content: body, is_error: code != Some(0), images: Vec::new() }
         })
     }
 }

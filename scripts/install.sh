@@ -9,6 +9,18 @@ command -v cargo >/dev/null || { echo "Rust is not installed. Install it from ht
 
 cargo install --path "$root/apps/cli" --locked --force
 
+# Skills (Hiraf): copy the repository's hiraf/ folder into the library NASAQ reads them from.
+if [ -d "$root/hiraf" ]; then
+  library="${NASAQ_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/nasaq}/warsha/hiraf"
+  mkdir -p "$library"
+  for d in "$root"/hiraf/*/; do
+    name="$(basename "$d")"
+    rm -rf "${library:?}/$name"
+    cp -R "$d" "$library/$name"
+  done
+  echo "Skills copied to $library"
+fi
+
 case ":$PATH:" in
   *":$HOME/.cargo/bin:"*) ;;
   *) echo "warning: ~/.cargo/bin is not on PATH; add it to your shell profile." >&2 ;;

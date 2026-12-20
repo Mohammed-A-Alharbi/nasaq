@@ -19,6 +19,20 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 cargo install --path (Join-Path $root 'apps\cli') --locked --force
 if ($LASTEXITCODE -ne 0) { throw 'cargo install failed' }
 
+# Skills (Hiraf): copy the repository's hiraf\ folder into the library NASAQ reads them from.
+$hiraf = Join-Path $root 'hiraf'
+if (Test-Path $hiraf) {
+    $data = if ($env:NASAQ_DATA) { $env:NASAQ_DATA } else { Join-Path $env:LOCALAPPDATA 'nasaq' }
+    $library = Join-Path $data 'warsha\hiraf'
+    New-Item -ItemType Directory -Force $library | Out-Null
+    Get-ChildItem $hiraf -Directory | ForEach-Object {
+        $target = Join-Path $library $_.Name
+        if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+        Copy-Item -Recurse $_.FullName $target
+    }
+    Write-Host "Skills copied to $library"
+}
+
 $bin = Join-Path $env:USERPROFILE '.cargo\bin'
 if (-not (($env:PATH -split ';') -contains $bin)) {
     Write-Warning "$bin is not on PATH. Add it, or open a new terminal after installing Rust."

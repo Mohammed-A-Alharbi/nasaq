@@ -28,9 +28,9 @@ milestones:
       - { title: "nasaq-domain (entities, IDs, events types)", status: in_progress, note: "Chat and tool types exist; project, request and event types to add" }
       - { title: "nasaq-storage (SQLite WAL, migrations, atomic files)", status: done, note: "Per-component migrations with a backup before upgrades" }
       - { title: "nasaq-events (append-only log, subscriptions)", status: done, note: "Terminal app records requests, tool steps and approvals; nasaq events -f follows live" }
-      - { title: "nasaq-projects (project shell, project.toml, registry)", status: todo }
+      - { title: "nasaq-projects (project shell, project.toml, registry)", status: done, note: "nasaq project new/list/add/remove --json" }
       - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: todo, note: "Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux" }
-      - { title: "nasaqd daemon with local IPC and event stream", status: todo }
+      - { title: "nasaqd daemon with local IPC and event stream", status: in_progress, note: "First form: nasaq serve --stdio (docs/plan/engine-protocol.md), one engine per open project" }
       - { title: "Stage trait and pipeline engine with a dummy stage", status: todo }
       - { title: "Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts", status: done, note: "Windows verified end to end; Linux in CI" }
       - { title: "Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
@@ -64,7 +64,9 @@ milestones:
     goal: One package format for skills, tools and MCP servers; connections with secrets in the keychain.
     exit: Install a Hirfa with a skill and an MCP server, connect a service, start the server with the secret injected; no secret in any file.
     items:
-      - { title: "hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions", status: todo }
+      - { title: "hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions", status: in_progress, note: "nasaq-warsha loads skills from project, NASAQ_HIRAF and the library; skill_read; install copies hiraf/. Enable/disable/versions to do" }
+      - { title: "Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web", status: in_progress }
+      - { title: "image_view tool: pictures to vision-capable models", status: done }
       - { title: "Importers: SKILL.md folders, MCP JSON configs", status: todo }
       - { title: "Search index and capability summary", status: todo }
       - { title: "Project pinning (hiraf.lock)", status: todo }

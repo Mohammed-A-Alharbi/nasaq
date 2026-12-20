@@ -4,6 +4,7 @@ mod chat;
 mod config;
 mod provider;
 mod record;
+mod serve;
 mod session;
 mod store;
 mod style;
@@ -61,7 +62,7 @@ struct Cli {
     #[arg(long)]
     no_session_persistence: bool,
     /// Folder to work in (default: the current folder).
-    #[arg(short = 'C', long = "cwd", value_name = "DIR")]
+    #[arg(short = 'C', long = "cwd", value_name = "DIR", global = true)]
     cwd: Option<PathBuf>,
     /// Configured provider to use (default: the default provider).
     #[arg(long, global = true, env = "NASAQ_PROVIDER")]
@@ -123,8 +124,19 @@ enum Command {
     /// Manage model providers (paste an API key to connect).
     #[command(subcommand)]
     Provider(ProviderCmd),
+    /// Run the engine for a front end such as the desktop app (docs/plan/engine-protocol.md).
+    Serve {
+        /// Speak JSON Lines on stdin/stdout (the only transport so far).
+        #[arg(long)]
+        stdio: bool,
+    },
+    /// Create, list and register projects (what the desktop app shows).
+    #[command(subcommand)]
+    Project(ProjectCmd),
     /// List the saved conversations for this folder (resume with `nasaq -r <ID>`).
     Sessions,
+    /// List the skills NASAQ can use here (from the project, NASAQ_HIRAF and the library).
+    Skills,
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -139,6 +151,36 @@ enum Command {
     },
     /// Check the local setup.
     Doctor,
+}
+
+#[derive(Subcommand)]
+enum ProjectCmd {
+    /// Create a project folder (default: ~/NasaqProjects/<name>) with its .nasaq/ shell.
+    New {
+        name: String,
+        /// Create it inside this folder instead.
+        #[arg(long, value_name = "DIR")]
+        path: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// List your projects, most recently opened first.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Register an existing folder as a project.
+    Add {
+        dir: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Forget a project (its folder is left alone).
+    Remove {
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -236,7 +278,15 @@ async fn run() -> Result<()> {
                 Ok(())
             }
         },
+        Some(Command::Serve { stdio }) => {
+            if !stdio {
+                bail!("`nasaq serve` needs --stdio (the only transport so far)");
+            }
+            serve::run(&http, opts).await
+        }
+        Some(Command::Project(cmd)) => project(cmd),
         Some(Command::Sessions) => sessions(),
+        Some(Command::Skills) => skills(),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
         None if cli.print => chat::headless(&http, headless_prompt(cli.prompt)?, opts).await,
@@ -371,6 +421,92 @@ fn events(last: usize, follow: bool, json: bool) -> Result<()> {
     }
 }
 
+fn project(cmd: ProjectCmd) -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let reg = store::registry()?;
+    let show = |pr: &nasaq_projects::Project| {
+        let path =
+            if pr.exists { paint(p().muted, &pr.path) } else { paint(p().danger, format!("{} (missing)", pr.path)) };
+        println!("{}  {}  {}", paint(p().primary, format!("{:<24}", pr.id)), pr.name, path);
+    };
+    match cmd {
+        ProjectCmd::New { name, path, json } => {
+            let parent = match path {
+                Some(p) => p,
+                None => store::default_projects_dir()?,
+            };
+            let pr = reg.create(&name, &parent)?;
+            if json {
+                println!("{}", serde_json::json!({ "project": pr }));
+            } else {
+                show(&pr);
+                println!("{}", paint(p().muted, format!("Start working in it: cd \"{}\" then nasaq", pr.path)));
+            }
+        }
+        ProjectCmd::List { json } => {
+            let list = reg.list()?;
+            if json {
+                println!("{}", serde_json::json!({ "projects": list }));
+            } else if list.is_empty() {
+                println!(
+                    "{}",
+                    paint(p().muted, "No projects yet: `nasaq project new <name>` or `nasaq project add <folder>`.")
+                );
+            } else {
+                list.iter().for_each(show);
+            }
+        }
+        ProjectCmd::Add { dir, json } => {
+            let pr = reg.add(&dir)?;
+            if json {
+                println!("{}", serde_json::json!({ "project": pr }));
+            } else {
+                show(&pr);
+            }
+        }
+        ProjectCmd::Remove { id, json } => {
+            let pr = reg.remove(&id)?;
+            if json {
+                println!("{}", serde_json::json!({ "removed": pr.id }));
+            } else {
+                println!("Forgot {} ({}); the folder is still there.", pr.name, pr.path);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn skills() -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let cat = nasaq_warsha::Catalog::discover(&std::env::current_dir()?);
+    if cat.skills.is_empty() {
+        println!(
+            "{}",
+            paint(
+                p().muted,
+                "No skills installed. `scripts/install` copies the repository's hiraf/ folder into the library:"
+            )
+        );
+    }
+    for s in &cat.skills {
+        println!(
+            "{}  {}",
+            paint(p().primary, format!("{:<16}", s.name)),
+            paint(p().muted, format!("{} · {}", s.hirfa, s.source.name()))
+        );
+        println!("  {}", s.description);
+    }
+    for problem in &cat.problems {
+        println!("{} {problem}", paint(p().warning, "skipped:"));
+    }
+    if let Some(lib) = nasaq_warsha::library_dir() {
+        println!("{}", paint(p().subtle, format!("library: {}", lib.display())));
+    }
+    Ok(())
+}
+
 fn doctor() -> Result<()> {
     use anstream::println;
     use style::{p, paint};
@@ -440,6 +576,10 @@ mod tests {
         assert!(parse(&["--no-session-persistence", "-p", "hi"]).no_session_persistence);
         assert!(Cli::try_parse_from(["nasaq", "-c", "-r", "x"]).is_err());
         assert!(matches!(parse(&["sessions"]).command, Some(Command::Sessions)));
+        assert!(matches!(
+            parse(&["project", "new", "My Shop", "--json"]).command,
+            Some(Command::Project(ProjectCmd::New { json: true, .. }))
+        ));
         assert!(matches!(
             parse(&["events", "-f", "-n", "5"]).command,
             Some(Command::Events { last: 5, follow: true, json: false })

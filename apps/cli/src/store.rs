@@ -2,14 +2,13 @@
 //! `<data dir>/nasaq/db/projects/<folder>-<hash>.sqlite` (pipeline.md §12.3), holding the folder's
 //! saved conversations and its event log. `NASAQ_DATA` replaces `<data dir>/nasaq`.
 //!
-//! The `<folder>-<hash>` key is the project id for folders that aren't registered projects yet.
+//! The `<folder>-<hash>` key is the project id (`nasaq-projects`), registered or not.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use nasaq_events::EventLog;
 use nasaq_storage::Db;
-use sha2::{Digest, Sha256};
 
 use crate::transcript;
 
@@ -21,15 +20,9 @@ pub fn data_dir() -> Result<PathBuf> {
     })
 }
 
-/// The project key for a folder: its name made safe, plus a short hash of the full path.
+/// The project key for a folder (also the project id once it's registered).
 pub fn project_key(cwd: &Path) -> String {
-    let text = cwd.to_string_lossy();
-    let hash: String = Sha256::digest(text.as_bytes()).iter().take(4).map(|b| format!("{b:02x}")).collect();
-    let name: String = cwd
-        .file_name()
-        .map(|n| n.to_string_lossy().chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect())
-        .unwrap_or_else(|| "root".into());
-    format!("{name}-{hash}")
+    nasaq_projects::folder_key(cwd)
 }
 
 /// The database file for a folder.
@@ -54,15 +47,13 @@ pub fn events(cwd: &Path) -> Result<EventLog> {
     Ok(EventLog::with(open(cwd)?)?)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The user's project registry, in `<data>/db/nasaq.sqlite`.
+pub fn registry() -> Result<nasaq_projects::Registry> {
+    let path = data_dir()?.join("db").join("nasaq.sqlite");
+    nasaq_projects::Registry::open(&path).with_context(|| format!("opening {}", path.display()))
+}
 
-    #[test]
-    fn keys_differ_by_path_and_are_safe_names() {
-        let a = project_key(Path::new("/home/me/My App"));
-        let b = project_key(Path::new("/srv/My App"));
-        assert_ne!(a, b);
-        assert!(a.starts_with("My_App-"), "{a}");
-    }
+/// Where new projects go by default: `~/NasaqProjects` (`%USERPROFILE%\NasaqProjects` on Windows).
+pub fn default_projects_dir() -> Result<PathBuf> {
+    Ok(dirs::home_dir().context("no home folder")?.join("NasaqProjects"))
 }
