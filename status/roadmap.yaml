@@ -37,7 +37,7 @@ milestones:
       - { title: "Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
       - { title: "Saved conversations: --continue, --resume, /resume, nasaq sessions", status: done, note: "JSON file per conversation for now; moves into nasaq-storage with M0" }
       - { title: "Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name", status: done, note: "ADR 0006 revision" }
-      - { title: "Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't", status: todo, note: "Windows Terminal shows Arabic reversed and unjoined" }
+      - { title: "Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't", status: done, note: "Checked in ConPTY on Windows; VTE and Konsole left to do it themselves" }
       - { title: "CLI: project new / list / open", status: todo }
       - { title: "Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme", status: todo }
       - { title: "Canvas C1: pan/zoom surface, static nodes and edges, minimap", status: todo }

@@ -1475,42 +1475,85 @@ async fn trust(app: &mut App) -> Result<bool> {
     let home = dirs::home_dir().is_some_and(|h| h == dir);
     let look = app.look;
     let pal = look.pal;
-    let body = vec![
+    let mut body = vec![
+        format!("{} {}", look.paint(pal.bold, home_short(&dir)), look.paint(pal.subtle, folder_summary(&dir))),
         String::new(),
-        look.paint(pal.bold, dir.display().to_string()),
-        String::new(),
-        "NASAQ can read, change and run code in this folder.".into(),
-        if home {
-            look.paint(pal.muted, "This is your home folder, so Yes lasts for this session only.")
-        } else {
-            look.paint(pal.muted, "Only trust folders whose code you trust.")
-        },
+        "NASAQ will read files, make changes and run commands here,".into(),
+        "always within the permission mode you choose.".into(),
     ];
-    let picker =
-        Picker::new(vec![Item::new("Yes, I trust this folder", "", "yes"), Item::new("No, exit", "", "no")], false);
+    if home {
+        body.push(look.paint(pal.muted, "This is your home folder: NASAQ won't remember it."));
+    }
+    let mut items = Vec::new();
+    if !home {
+        items.push(Item::new("Work here", "remember this folder", "yes"));
+    }
+    items.push(Item::new("Only this time", "ask again next time", "once"));
+    items.push(Item::new("Not here", "exit", "no"));
     app.pick = Some(Pick {
         kind: PickKind::Trust,
-        title: "Trust this folder?".into(),
-        warn: true,
+        title: "First time in this folder".into(),
+        warn: false,
         body,
-        picker,
-        hint: "↑↓ · enter to confirm · esc to exit",
+        picker: Picker::new(items, false),
+        hint: "↑↓ · enter to choose · esc to exit",
     });
     loop {
         app.draw();
         let Some(ev) = app.next_key().await else { return Ok(false) };
         match app.on_key(ev, false) {
             Act::Picked(PickKind::Trust, v) => {
-                if v == "yes" && !home {
+                if v == "yes" {
                     cfg.trusted_folders.push(dir.display().to_string());
                     cfg.save()?;
                 }
-                return Ok(v == "yes");
+                return Ok(v != "no");
             }
             Act::Quit => return Ok(false),
             _ => {}
         }
     }
+}
+
+/// What a folder looks like at a glance: `git · Rust, Node · 12 items`.
+fn folder_summary(dir: &std::path::Path) -> String {
+    const KINDS: &[(&str, &str)] = &[
+        ("Cargo.toml", "Rust"),
+        ("package.json", "Node"),
+        ("pubspec.yaml", "Flutter"),
+        ("pyproject.toml", "Python"),
+        ("requirements.txt", "Python"),
+        ("go.mod", "Go"),
+        ("pom.xml", "Java"),
+        ("build.gradle", "Gradle"),
+        ("Gemfile", "Ruby"),
+        ("composer.json", "PHP"),
+    ];
+    let Ok(rd) = std::fs::read_dir(dir) else { return String::new() };
+    let names: Vec<String> = rd.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut parts = Vec::new();
+    if names.iter().any(|n| n == ".git") {
+        parts.push("git".to_string());
+    }
+    let mut kinds: Vec<&str> = Vec::new();
+    for (file, kind) in KINDS {
+        if names.iter().any(|n| n == file) && !kinds.contains(kind) {
+            kinds.push(kind);
+        }
+    }
+    if names.iter().any(|n| n.ends_with(".sln") || n.ends_with(".csproj")) {
+        kinds.push(".NET");
+    }
+    if !kinds.is_empty() {
+        parts.push(kinds.join(", "));
+    }
+    let shown = names.iter().filter(|n| !n.starts_with('.')).count();
+    parts.push(match shown {
+        0 => "empty".into(),
+        1 => "1 item".into(),
+        n => format!("{n} items"),
+    });
+    parts.join(" · ")
 }
 
 /// Commands starting with `typed`, an exact match first (so `/mode` + Enter isn't `/model`).
@@ -1649,6 +1692,16 @@ mod tests {
         assert_eq!(names("/mode"), ["/mode", "/model"]);
         assert_eq!(names("/mo"), ["/model", "/mode"], "otherwise the listed order");
         assert_eq!(names("/x"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn folder_summary_names_what_it_finds() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(folder_summary(dir.path()), "empty");
+        std::fs::create_dir(dir.path().join(".git")).expect("git");
+        std::fs::write(dir.path().join("Cargo.toml"), "").expect("write");
+        std::fs::write(dir.path().join("package.json"), "").expect("write");
+        assert_eq!(folder_summary(dir.path()), "git · Rust, Node · 2 items");
     }
 
     #[test]

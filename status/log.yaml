@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Arabic in the terminal; first-visit question
+    branch: feat/cli-arabic-text
+    areas: [L8, docs]
+    summary: >-
+      Arabic answers, messages and input now read correctly in terminals that don't lay out Arabic
+      (Windows Terminal and most others): letters joined, rows reordered right to left, brackets
+      mirrored, paragraphs wrapped and aligned right, cursor following the reordering. GNOME Terminal
+      and Konsole are left alone; NASAQ_BIDI overrides. The trust question became "First time in this
+      folder" with a summary of the folder and work here / only this time / not here.
+
+  - date: 2026-12-20
     title: Terminal look of its own
     branch: feat/cli-own-look
     areas: [L8, docs]

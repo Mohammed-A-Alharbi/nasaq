@@ -15,6 +15,8 @@ use crossterm::{ExecutableCommand, QueueableCommand, cursor, terminal};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use unicode_width::UnicodeWidthChar;
 
+use super::bidi;
+
 /// Raw mode and terminal features for the session; restored on drop (and on panic).
 pub struct Term {
     enhanced: bool,
@@ -120,8 +122,16 @@ impl Live {
         let _ = out.queue(terminal::BeginSynchronizedUpdate);
         let _ = out.queue(cursor::Hide);
         let _ = self.erase(&mut out);
+        let rtl = bidi::enabled();
         for line in text.split('\n') {
-            let _ = write!(out, "{line}\r\n");
+            if rtl && bidi::has_rtl(line) {
+                // Wrap here, not in the terminal, so each row can be laid out right to left.
+                for row in bidi::display_rows(line, usable_width()) {
+                    let _ = write!(out, "{row}\r\n");
+                }
+            } else {
+                let _ = write!(out, "{line}\r\n");
+            }
         }
         let _ = self.paint(&mut out, frame);
         let _ = out.queue(terminal::EndSynchronizedUpdate);
@@ -148,16 +158,25 @@ impl Live {
     }
 
     fn paint(&mut self, out: &mut impl Write, frame: &Frame) -> io::Result<()> {
+        let rtl = bidi::enabled();
         for (i, line) in frame.lines.iter().enumerate() {
             if i > 0 {
                 write!(out, "\r\n")?;
             }
-            write!(out, "{line}")?;
+            if rtl && bidi::has_rtl(line) {
+                write!(out, "{}", bidi::visual_line(line))?;
+            } else {
+                write!(out, "{line}")?;
+            }
         }
         let last = frame.lines.len().saturating_sub(1);
         match frame.cursor {
             Some((row, col)) => {
                 let row = row.min(last);
+                let col = match frame.lines.get(row) {
+                    Some(line) if rtl && bidi::has_rtl(line) => bidi::visual_cursor(line, col),
+                    _ => col,
+                };
                 if last > row {
                     out.queue(cursor::MoveUp((last - row) as u16))?;
                 }

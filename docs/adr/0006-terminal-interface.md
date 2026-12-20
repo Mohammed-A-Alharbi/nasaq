@@ -47,3 +47,15 @@ right-to-left text.
 - Your messages have a primary bar (`▌`), answers start with the brand diamond (`◆`), and each tool is
   one checklist line: `✓ run   cargo test  12 passed  (+40 lines)`, `✗` in red when it failed.
 - The status bar's mode names are short (`ask`, `auto`, `plan`, `bypass`) with what they allow.
+
+## Revision: Arabic text and the first-visit question (2026-12-20)
+- Arabic in answers and input is laid out by NASAQ for terminals that don't: letters are replaced with
+  their joined presentation forms, each screen row is reordered with the Unicode bidirectional algorithm
+  (`unicode-bidi`), brackets are mirrored in right-to-left runs, and printed right-to-left paragraphs are
+  wrapped by NASAQ and aligned right. The cursor in the input box follows the reordering. Terminals that
+  do bidi themselves (VTE, Konsole, mlterm) are detected and left alone; `NASAQ_BIDI` overrides.
+  Alternatives: leave it to the terminal (unreadable on Windows), or a full text shaper such as
+  HarfBuzz (a C dependency, and terminals draw one glyph per cell anyway). Lam-alef is shown as two
+  joined letters rather than the ligature, so one character is always one cell.
+- The trust question is now "First time in this folder": the folder, what's in it, and three choices
+  (work here and remember, only this time, not here).

@@ -2,6 +2,7 @@
 //! with finished output scrolling up and a live region at the bottom (status word, input box,
 //! menus, status bar). Used when stdin and stderr are terminals; pipes get plain lines.
 
+pub mod bidi;
 pub mod buf;
 pub mod picker;
 pub mod term;

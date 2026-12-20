@@ -37,8 +37,9 @@ In a terminal, `nasaq` takes over the window it was started in (no new window an
 mode): it clears the screen and draws everything in the NASAQ brand colours. Output scrolls up as in
 any terminal; the bottom of the window is redrawn in place.
 
-- **Trust prompt**: the first time in a folder, NASAQ asks whether to trust it (Yes is remembered;
-  in your home folder it lasts for this session only).
+- **First time in a folder**: NASAQ shows the folder and what's in it (`git · Rust, Node · 12 items`)
+  and asks: *Work here* (remembered), *Only this time*, or *Not here*. Your home folder is never
+  remembered.
 - **Start screen**: the NASAQ mark beside `n a s a q`, the model and provider, the folder (`~` for
   home), and the version with the two keys to know (`/` for commands, Ctrl+Q to quit). The terminal
   shows only Latin text for the name: most terminals can't join or order Arabic letters.
@@ -53,6 +54,11 @@ any terminal; the bottom of the window is redrawn in place.
   and the key that matters now (`/ for commands`, or `ctrl+s to stop` while it works). Shift+Tab cycles
   ask → auto → plan, plus bypass if the session started with `--skip-permissions` or you chose it in `/mode`.
 - **Messages**: yours start with a bar (`▌`), answers with the brand diamond (`◆`).
+- **Arabic**: most terminals (Windows Terminal, kitty, Alacritty, WezTerm, xterm) show Arabic reversed
+  and unjoined, so NASAQ joins the letters, lays each line out right to left and aligns Arabic
+  paragraphs to the right. GNOME Terminal and Konsole do this themselves, so NASAQ leaves the text alone
+  there. `NASAQ_BIDI=on|off` overrides. Only the screen changes: copies and saved files keep the text
+  as written.
 - **Tool steps**: one line each, like a checklist: `✓ run   cargo test  12 passed  (+40 lines)`; `✗` in
   red when it failed (`--verbose` shows the whole output).
 - **Approvals and every other choice are menus**: ↑ ↓ (or a number) and Enter; Esc to cancel. Long
@@ -116,6 +122,7 @@ and `sudo -n`, and gives you the command when a password is needed.
 | `--color <WHEN>` | `NASAQ_COLOR` | `auto` (default), `always`, `never`. `NO_COLOR` also turns colour off |
 | | `NASAQ_CONFIG` | Use another config file (tests, separate profiles) |
 | | `NASAQ_DATA` | Use another data folder for saved conversations |
+| | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`, `nasaq sessions`,
 `nasaq doctor`.
