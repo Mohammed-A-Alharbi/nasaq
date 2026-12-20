@@ -43,6 +43,8 @@ class S {
   String get nameRequired => _('Give the project a name.', 'اكتب اسمًا للمشروع.');
   String get openProject => _('Open project', 'فتح المشروع');
   String get addFolder => _('Add folder', 'إضافة المجلد');
+  String get chooseFolder => _('Choose…', 'اختيار…');
+  String get useThisFolder => _('Use this folder', 'استخدام هذا المجلد');
   String get reload => _('Reload list', 'تحديث القائمة');
   String lastOpened(String when) => _('Opened $when', 'فُتح $when');
   String get neverOpened => _('Not opened yet', 'لم يُفتح بعد');
@@ -90,6 +92,7 @@ class S {
 
   // Rail
   String get chat => _('Chat', 'المحادثة');
+  String get board => _('Board', 'اللوحة');
   String get activity => _('Activity', 'النشاط');
   String get skills => _('Skills', 'المهارات');
   String get settings => _('Settings', 'الإعدادات');
@@ -209,9 +212,52 @@ class S {
 
   // Activity
   String get activityLead => _(
-    'Everything the engine recorded in this folder, oldest first.',
-    'كل ما سجّله المحرك في هذا المجلد، الأقدم أولًا.',
+    'Everything recorded in this folder, oldest first. New events appear as they happen.',
+    'كل ما سُجّل في هذا المجلد، الأقدم أولًا. تظهر الأحداث الجديدة فور وقوعها.',
   );
+  String get live => _('Live', 'مباشر');
+
+  // Board
+  String get boardLead => _(
+    'The pipeline for this project. Drag a stage to move it; scroll to zoom, drag the background to pan.',
+    'مسار العمل في هذا المشروع. اسحب مرحلة لتحريكها؛ مرّر للتكبير واسحب الخلفية للتنقل.',
+  );
+  String get runTestStage => _('Run test stage', 'تشغيل مرحلة الاختبار');
+  String get fitBoard => _('Fit to view', 'ملاءمة العرض');
+  String get noStages => _('The engine lists no stages yet.', 'لا يعرض المحرك أي مراحل بعد.');
+  String get notBuiltYet => _('Not built yet', 'لم تُبنَ بعد');
+  String get stageIdle => _('Not run yet', 'لم تُشغَّل بعد');
+  String get stageDone => _('Done', 'اكتملت');
+  String get stageNeedsInput => _('Needs input', 'تحتاج إلى مدخلات');
+  String get stageSentBack => _('Sent back', 'أُعيدت');
+  String stepOf(int step, int total) => _('Step $step of $total', 'الخطوة $step من $total');
+  String gateAfter(String gate) => _('Gate $gate after this stage', 'البوابة $gate بعد هذه المرحلة');
+  String get noGate => _('No gate', 'دون بوابة');
+  String get consumes => _('Consumes', 'تستهلك');
+  String get produces => _('Produces', 'تُنتج');
+  String get gate => _('Gate', 'البوابة');
+  String get nothing => _('Nothing', 'لا شيء');
+  String get lastRun => _('Last run', 'آخر تشغيل');
+  String get noRunYet => _('Not run since the app opened.', 'لم تُشغَّل منذ فتح التطبيق.');
+  String get artifacts => _('Artifacts', 'الملفات الناتجة');
+  String get questions => _('Questions', 'الأسئلة');
+  String runId(String id) => _('Run $id', 'التشغيل $id');
+  String get selectStageHint =>
+      _('Select a stage to see what it consumes and produces.', 'اختر مرحلة لترى ما تستهلكه وما تُنتجه.');
+  String get stageDetails => _('Stage', 'المرحلة');
+  String get minimapHint => _('Overview: click to move the view there', 'نظرة عامة: انقر لنقل العرض إلى هناك');
+
+  // In-app notices
+  String alertApproval(String tool, String subject) =>
+      _('NASAQ needs your approval: $tool $subject', 'ينتظر نسق موافقتك: $tool $subject');
+  String get alertRequestDone => _('Request finished', 'انتهى الطلب');
+  String get alertRequestStopped => _('Request stopped', 'أُوقف الطلب');
+  String alertRequestFailed(String? error) => error == null || error.isEmpty
+      ? _('Request failed', 'فشل الطلب')
+      : _('Request failed: $error', 'فشل الطلب: $error');
+  String alertStage(String title, String status) => '$title: $status';
+  String get openChat => _('Open chat', 'فتح المحادثة');
+  String get openBoard => _('Open board', 'فتح اللوحة');
   String get allKinds => _('All', 'الكل');
   String get noEvents =>
       _('No events yet. Start a request and its steps show up here.', 'لا أحداث بعد. ابدأ طلبًا وستظهر خطواته هنا.');

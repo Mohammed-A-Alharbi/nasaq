@@ -116,6 +116,7 @@ and `sudo -n`, and gives you the command when a password is needed.
 | `--max-tokens <N>` | | Output tokens per model call (default 8192) |
 | `--max-turns <N>` | | Model calls per request before stopping (default 50) |
 | `--no-tools` | | Plain chat; the model gets no tools |
+| `--no-command-guard` | `NASAQ_COMMAND_GUARD=off` | Turn off the Linux write guard for shell commands (see [Command guard](#command-guard)) |
 | `--output-format <F>` | | `text` (default), `json` (one result object at the end, with `-p`), `stream-json` (one event per line) |
 | `--verbose` | | Show tool output in full |
 | `--theme <T>` | `NASAQ_THEME` | `night` (dark terminals, default) or `day` (light terminals) |
@@ -126,7 +127,8 @@ and `sudo -n`, and gives you the command when a password is needed.
 | | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
-`nasaq project new | list | add | remove`, `nasaq sessions`, `nasaq skills`, `nasaq events`,
+`nasaq project new | list | add | open | remove`, `nasaq stage list | run`, `nasaq sessions`,
+`nasaq skills`, `nasaq events`,
 `nasaq serve --stdio`, `nasaq doctor`.
 
 ## Projects
@@ -134,6 +136,9 @@ Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
 `nasaq project new "My Shop"` creates `~/NasaqProjects/my-shop` (`--path <dir>` for elsewhere) with a
 `.nasaq/` shell (`project.toml`, and a `.gitignore` for `.nasaq/local/`). `nasaq project add <folder>`
 registers a folder you already have; `list` shows them, `remove` forgets one and leaves the folder.
+`nasaq project open <id or name>` starts a session in a project's folder, the same as `nasaq -C <folder>`
+(other options still apply: `nasaq project open shop --skip-permissions`); `--path` only prints the folder,
+for `cd (nasaq project open shop --path)` in PowerShell or `cd "$(nasaq project open shop --path)"` in bash.
 Every command takes `--json`; the desktop app uses them. A project's id is the same key that names its
 database, so a folder you used with `nasaq` before registering it keeps its conversations and events.
 
@@ -150,6 +155,22 @@ available. The format is in [`hiraf/README.md`](../../hiraf/README.md).
 `image_view` lets the model look at a PNG, JPEG, GIF or WebP file in the project (up to 3.5 MB), for
 screenshots, photos, charts and rendered PDF pages. It needs a model that accepts images; the picture
 goes to the same provider as the rest of the conversation.
+
+## Pipeline stages
+
+The pipeline turns a request into a ready project in stages (intake, plan, assign, init; pipeline.md
+§3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it. The
+real stages come in later milestones; the `dummy` test stage is there so the whole path can be tried now:
+
+```text
+nasaq stage run dummy                         # three steps, then writes .nasaq/local/runs/<run>/hello.yaml
+nasaq stage run dummy --input '{"steps":5,"delay_ms":200}'
+nasaq stage run dummy --input '{"ask":true}'  # ends with a question (needs input)
+nasaq stage run dummy --json                  # the same messages the desktop app receives
+```
+
+Each run is recorded in the folder's events, so `nasaq events -f` in a second terminal, and the desktop
+app's Board and Activity views, show it live, whichever process ran it.
 
 ## Engine for front ends
 
@@ -187,8 +208,35 @@ mode default**. Deny rules always win. The built-in deny rules block `.env` and 
 `.git/` internals, force-push and disk or system tools; `--disallowed-tools` and `[[deny]]` in
 `.nasaq/policy.toml` add to them.
 
-`bypass` has no sandbox yet (attention item A5): commands run with your user permissions. Use it in
-folders under Git or that you can restore.
+`bypass` has no sandbox: commands run on your machine with your user permissions, inside the light
+command guard below (owner decision A5). Use it in folders under Git or that you can restore.
+
+### Command guard
+
+Every `shell_run` command runs inside a light OS layer ([ADR 0011](../../docs/adr/0011-command-guard.md)):
+
+- **It stops with everything it started.** A timeout, a stop (Ctrl+C, or Stop in a front end) or the
+  command finishing also stops the programs it started, such as a dev server or a background `sleep`.
+  Windows uses a Job Object; Linux uses a process group (a program that detaches itself with `setsid`
+  is not followed).
+- **Linux only: writes stay in known places.** With Landlock (Linux 5.19 or later), a command may write
+  only below the project folder, the temp folder, `/dev`, and the tool folders in your home:
+  `~/.cache`, `~/.npm`, `~/.cargo`, `~/.rustup`, `~/.local`, `~/.pub-cache`, `~/.bun`, `~/.deno`,
+  `~/.gradle`, `~/.m2`, `~/.nuget`, `~/.config`. Reading is not restricted. When the kernel can't do
+  this, commands run unguarded and the first command's output says so. A home folder that doesn't
+  exist yet when the command starts can't be created by it.
+- **Windows has no write guard**, only the Job Object.
+
+`nasaq doctor` shows what the guard does on this machine. To let commands write anywhere you can, pass
+`--no-command-guard` or set `NASAQ_COMMAND_GUARD=off`:
+
+```powershell
+$env:NASAQ_COMMAND_GUARD = "off"; nasaq
+```
+
+```bash
+NASAQ_COMMAND_GUARD=off nasaq
+```
 
 When nobody can answer a prompt (piped input, CI), `ask` refuses what needs approval. Use
 `--allowed-tools`, `--permission-mode auto` or `--skip-permissions` there.

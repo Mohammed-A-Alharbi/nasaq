@@ -9,6 +9,9 @@
 // State lives in FAKE_NASAQ_HOME (default: <temp>/nasaq-fake). FAKE_NASAQ_DISCONNECTED=1 starts
 // without a provider so the onboarding shows. A message containing "fail" fails, "retry" retries,
 // "slow" streams slowly; any other message streams text, asks one approval and runs a fake tool.
+// Rules are read and written in the project folder (with starters and a simple policy check), the
+// board layout in .nasaq/canvas/layout.json, and `run_stage dummy` reports four steps; set
+// FAKE_NASAQ_STAGE_OUTCOME (done, needs_input, send_back, failed) to pick how it ends.
 
 import 'dart:async';
 import 'dart:convert';
@@ -115,6 +118,9 @@ class FakeServer {
     {'id': '7c01-a2b9', 'title': 'Explain the auth flow', 'updated_unix': _now() - 86400 * 2, 'requests': 5},
   ];
   final events = <Map<String, dynamic>>[];
+  bool subscribed = false;
+  String? stageRun;
+  int runs = 0;
   Completer<Map<String, dynamic>>? approval;
   bool stopRequested = false;
   bool alwaysAllowed = false;
@@ -126,14 +132,18 @@ class FakeServer {
 
   void emit(Map<String, dynamic> m) => stdout.writeln(jsonEncode(m));
 
-  void record(String kind, Map<String, dynamic> payload) => events.add({
-    'seq': events.length + 1,
-    'ts_ms': DateTime.now().millisecondsSinceEpoch,
-    'schema': 1,
-    'kind': kind,
-    'project': 'fake',
-    'payload': {...payload, 'conversation': conversation},
-  });
+  void record(String kind, Map<String, dynamic> payload) {
+    final e = {
+      'seq': events.length + 1,
+      'ts_ms': DateTime.now().millisecondsSinceEpoch,
+      'schema': 1,
+      'kind': kind,
+      'project': 'fake',
+      'payload': {...payload, 'conversation': conversation},
+    };
+    events.add(e);
+    if (subscribed) emit({'type': 'event', 'item': e});
+  }
 
   void state() => emit({
     'type': 'state',
@@ -182,7 +192,7 @@ class FakeServer {
   bool handle(Map<String, dynamic> c) {
     final req = c['req'];
     void ok() => emit({'type': 'ok', 'req': ?req});
-    void err(String m) => emit({'type': 'error', 'req': ?req, 'message': m});
+    void err(String m, [String code = 'failed']) => emit({'type': 'error', 'req': ?req, 'code': code, 'message': m});
     switch (c['cmd']) {
       case 'send':
         queue.add('${c['text']}');
@@ -284,12 +294,174 @@ class FakeServer {
           'req': ?req,
           'items': events.where((e) => (e['seq'] as int) > after).take(limit).toList(),
         });
+      case 'list_rules':
+        emit({
+          'type': 'rules',
+          'req': ?req,
+          'items': [
+            for (final (kind, name) in _ruleFiles)
+              {
+                'kind': kind,
+                'name': name,
+                'path': _rulePath(name),
+                'exists': File(_rulePath(name)).existsSync(),
+                'truncated': File(_rulePath(name)).existsSync() && File(_rulePath(name)).lengthSync() > 20000,
+              },
+          ],
+        });
+      case 'read_rule':
+        final name = '${c['name']}';
+        if (!_ruleFiles.any((r) => r.$2 == name)) {
+          err('$name is not a rule file');
+          break;
+        }
+        final f = File(_rulePath(name));
+        emit({
+          'type': 'rule',
+          'req': ?req,
+          'name': name,
+          'path': f.path,
+          'text': f.existsSync() ? f.readAsStringSync() : '',
+          'read_only': name == '.nasaq/project.toml',
+        });
+      case 'write_rule':
+        final name = '${c['name']}';
+        if (!_ruleFiles.any((r) => r.$2 == name)) {
+          err('$name is not a rule file');
+          break;
+        }
+        if (name == '.nasaq/project.toml') {
+          err('.nasaq/project.toml is managed by NASAQ');
+          break;
+        }
+        final create = c['create'] == true;
+        final text = create ? (_starters[name] ?? '') : '${c['text'] ?? ''}';
+        if (create && File(_rulePath(name)).existsSync()) {
+          err('$name already exists');
+          break;
+        }
+        if (name == '.nasaq/policy.toml') {
+          final problem = _checkPolicy(text);
+          if (problem != null) {
+            err(problem);
+            break;
+          }
+        }
+        _writeAtomic(_rulePath(name), text);
+        record('rule.written', {'name': name});
+        ok();
+      case 'check_policy':
+        final problem = _checkPolicy('${c['text'] ?? ''}');
+        if (problem == null) {
+          ok();
+        } else {
+          err(problem);
+        }
+      case 'subscribe_events':
+        final after = (c['after'] as num?)?.toInt() ?? events.length;
+        ok();
+        for (final e in events.where((e) => (e['seq'] as int) > after)) {
+          emit({'type': 'event', 'item': e});
+        }
+        subscribed = true;
+      case 'unsubscribe_events':
+        subscribed = false;
+        ok();
+      case 'list_stages':
+        emit({'type': 'stages', 'req': ?req, 'items': _stages});
+      case 'run_stage':
+        final stage = '${c['stage']}';
+        final known = _stages.where((s) => s['id'] == stage).firstOrNull;
+        if (known == null) {
+          err('unknown stage $stage');
+          break;
+        }
+        if (known['available'] != true) {
+          err('${known['title']} is not built yet');
+          break;
+        }
+        if (stageRun != null) {
+          err('a stage is already running', 'busy');
+          break;
+        }
+        final run = 'run-${++runs}';
+        stageRun = run;
+        emit({'type': 'ok', 'req': ?req, 'run': run});
+        _runStage(run, stage);
+      case 'get_layout':
+        final f = File('$cwd/.nasaq/canvas/layout.json');
+        Object? layout;
+        try {
+          layout = f.existsSync() ? jsonDecode(f.readAsStringSync()) : null;
+        } on FormatException {
+          layout = null;
+        }
+        emit({
+          'type': 'layout',
+          'req': ?req,
+          'layout':
+              layout ??
+              {
+                'schema': 1,
+                'nodes': {},
+                'viewport': {'x': 0, 'y': 0, 'zoom': 1},
+              },
+        });
+      case 'save_layout':
+        if (c['layout'] is! Map) {
+          err('layout must be an object');
+          break;
+        }
+        _writeAtomic('$cwd/.nasaq/canvas/layout.json', jsonEncode(c['layout']));
+        ok();
       case 'shutdown':
         return false;
       default:
         err('unknown command');
     }
     return true;
+  }
+
+  String _rulePath(String name) => '$cwd/$name';
+
+  void _writeAtomic(String path, String text) {
+    final f = File(path);
+    f.parent.createSync(recursive: true);
+    final tmp = File('$path.tmp')..writeAsStringSync(text, flush: true);
+    tmp.renameSync(path);
+  }
+
+  Future<void> _runStage(String run, String stage) async {
+    const steps = ['Reading the request', 'Checking the folder', 'Writing the artifact', 'Recording the run'];
+    final outcome = Platform.environment['FAKE_NASAQ_STAGE_OUTCOME'] ?? 'done';
+    emit({'type': 'stage_started', 'run': run, 'stage': stage});
+    record('stage.started', {'run': run, 'stage': stage});
+    for (var i = 0; i < steps.length; i++) {
+      await _pause(700);
+      emit({
+        'type': 'stage_progress',
+        'run': run,
+        'stage': stage,
+        'step': i + 1,
+        'total': steps.length,
+        'message': steps[i],
+      });
+      record('stage.progress', {'run': run, 'stage': stage, 'step': i + 1, 'total': steps.length});
+    }
+    await _pause(500);
+    final artifact = '.nasaq/runs/$run/dummy.json';
+    if (outcome == 'done') _writeAtomic('$cwd/$artifact', jsonEncode({'run': run, 'stage': stage, 'ok': true}));
+    emit({
+      'type': 'stage_finished',
+      'run': run,
+      'stage': stage,
+      'outcome': outcome,
+      'artifacts': outcome == 'done' ? [artifact] : [],
+      'questions': outcome == 'needs_input' ? ['Which folder should the test stage read?'] : [],
+      if (outcome == 'failed') 'error': 'dummy stage failed on purpose (FAKE_NASAQ_STAGE_OUTCOME)',
+    });
+    record('stage.finished', {'run': run, 'stage': stage, 'outcome': outcome});
+    stageRun = null;
   }
 
   Future<void> _drain() async {
@@ -448,6 +620,103 @@ class FakeServer {
     state();
   }
 }
+
+const _ruleFiles = [
+  ('instructions', 'NASAQ.md'),
+  ('instructions', 'AGENTS.md'),
+  ('instructions', 'CLAUDE.md'),
+  ('policy', '.nasaq/policy.toml'),
+  ('project', '.nasaq/project.toml'),
+];
+
+const _starters = {
+  'NASAQ.md': '''# Rules for NASAQ in this project
+
+NASAQ reads this file at the start of every request in this folder. Keep it short and specific.
+
+## What this project is
+-
+
+## How to work here
+- Build:
+- Test:
+- Style:
+
+## Never
+-
+''',
+  '.nasaq/policy.toml': '''# Permission rules for this project. Built-in rules always apply first.
+
+[defaults]
+mode = "ask"   # plan, ask, auto or bypass
+
+# [[allow]]
+# tool = "shell.run"
+# match = ["npm test*"]
+''',
+};
+
+/// A rough stand-in for the engine's policy check: known tables, `key = value` lines, a known mode.
+String? _checkPolicy(String text) {
+  final lines = text.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    final l = lines[i].split('#').first.trim();
+    if (l.isEmpty) continue;
+    if (l.startsWith('[')) {
+      if (!['[defaults]', '[[allow]]', '[[ask]]', '[[deny]]'].contains(l)) return 'line ${i + 1}: unknown table $l';
+      continue;
+    }
+    if (!l.contains('=')) return 'line ${i + 1}: expected key = value';
+    final (k, v) = (l.split('=').first.trim(), l.split('=').sublist(1).join('=').trim());
+    if (k == 'mode' && !['"plan"', '"ask"', '"auto"', '"bypass"'].contains(v)) {
+      return 'line ${i + 1}: mode must be "plan", "ask", "auto" or "bypass"';
+    }
+  }
+  return null;
+}
+
+const _stages = [
+  {
+    'id': 'dummy',
+    'title': 'Test stage',
+    'consumes': ['request'],
+    'produces': ['dummy.json'],
+    'gate': null,
+    'available': true,
+  },
+  {
+    'id': 'intake',
+    'title': 'Istilam (intake)',
+    'consumes': ['request', 'sources'],
+    'produces': ['request.yaml', 'snapshot'],
+    'gate': null,
+    'available': false,
+  },
+  {
+    'id': 'plan',
+    'title': 'Al-Mukhattit (plan)',
+    'consumes': ['request.yaml', 'snapshot'],
+    'produces': ['mimar.yaml'],
+    'gate': 'G1',
+    'available': false,
+  },
+  {
+    'id': 'assign',
+    'title': 'Al-Muwazzi (assign)',
+    'consumes': ['mimar.yaml'],
+    'produces': ['mimar-plus.yaml'],
+    'gate': 'G2',
+    'available': false,
+  },
+  {
+    'id': 'init',
+    'title': 'Al-Muassis (init)',
+    'consumes': ['mimar-plus.yaml'],
+    'produces': ['env.toml', 'env.lock'],
+    'gate': 'G3',
+    'available': false,
+  },
+];
 
 Future<void> main(List<String> args) async {
   if (args.isEmpty || args.contains('--help') && args.length == 1) {

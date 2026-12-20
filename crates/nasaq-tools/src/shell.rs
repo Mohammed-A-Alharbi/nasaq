@@ -1,14 +1,18 @@
-//! shell_run: PowerShell on Windows, bash (or sh) elsewhere.
-//!
-//! Sandboxing (Job Objects, restricted profile) wraps this in a later step;
-//! today it runs as the user, gated by the policy engine.
+//! shell_run: PowerShell on Windows, bash (or sh) elsewhere, under the command guard
+//! (`nasaq_platform::process`): the command and everything it starts are stopped together when it
+//! times out, when the request is stopped (this future is dropped), and when it finishes. On Linux
+//! the write guard keeps its writes inside the workspace, the temp folder and tool caches.
 
 use std::process::Stdio;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use nasaq_domain::{Capability, Subject, ToolSpec, Value};
+use nasaq_platform::process::{self, GuardedChild, WriteGuard, WriteGuardStatus};
+use nasaq_platform::shell::Shell;
 use serde_json::json;
+use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::{Tool, ToolContext, ToolOutput, arg_str, truncate_middle};
 
@@ -18,45 +22,37 @@ const MAX_OUTPUT_CHARS: usize = 30_000;
 
 pub struct Run;
 
+/// The name of the shell commands run in: `PowerShell`, `bash` or `sh`.
 pub fn shell_name() -> &'static str {
-    if cfg!(windows) { "PowerShell" } else { "bash" }
+    Shell::detect().name()
 }
 
-fn command_for(script: &str) -> tokio::process::Command {
-    #[cfg(windows)]
-    {
-        // UTF-8 output, and a real exit code for both native commands and cmdlets.
-        let wrapped = format!(
-            "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8\n\
-             {script}\n\
-             $__nasaq_ok = $?; $__nasaq_code = $LASTEXITCODE\n\
-             if ($__nasaq_code) {{ exit $__nasaq_code }} elseif (-not $__nasaq_ok) {{ exit 1 }}"
-        );
-        let mut c = tokio::process::Command::new("powershell.exe");
-        c.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &wrapped]);
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        c.creation_flags(CREATE_NO_WINDOW);
-        c
+/// Everything a pipe delivers until it closes.
+async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
+    let mut buf = Vec::new();
+    if let Some(mut p) = pipe {
+        let _ = p.read_to_end(&mut buf).await;
     }
-    #[cfg(not(windows))]
-    {
-        let sh = if std::path::Path::new("/bin/bash").exists() { "/bin/bash" } else { "/bin/sh" };
-        let mut c = tokio::process::Command::new(sh);
-        c.args(["-c", script]);
-        c
-    }
+    buf
 }
 
 impl Tool for Run {
     fn spec(&self) -> ToolSpec {
         let shell = shell_name();
+        let guard = if process::write_guard_support() == WriteGuardStatus::Enforced {
+            " Writes outside the workspace, the temp folder and per-user tool caches are refused \
+             unless the user turned the command guard off."
+        } else {
+            ""
+        };
         ToolSpec {
             name: "shell_run".into(),
             description: format!(
                 "Run a {shell} command in the workspace and return its output and exit code. \
                  Use it for builds, tests, git and other CLI tools; use the fs_* and search_* tools \
                  for reading, searching and editing files. Commands are non-interactive; \
-                 long-running servers will be stopped at the timeout."
+                 long-running servers will be stopped at the timeout, and anything a command \
+                 leaves running is stopped when it finishes.{guard}"
             ),
             input_schema: json!({
                 "type": "object",
@@ -95,29 +91,50 @@ impl Tool for Run {
             };
             let timeout = args["timeout_secs"].as_u64().unwrap_or(DEFAULT_TIMEOUT).clamp(1, MAX_TIMEOUT);
 
-            let mut cmd = command_for(script);
+            let shell = Shell::detect();
+            let mut cmd = shell.command(script);
             cmd.current_dir(&cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-            let child = match cmd.spawn() {
-                Ok(c) => c,
-                Err(e) => return ToolOutput::err(format!("could not start {}: {e}", shell_name())),
+            let guard = ctx.write_guard().then(|| WriteGuard::for_project(ctx.root()));
+            let GuardedChild { mut child, tree, write_guard } = match process::spawn(&mut cmd, guard.as_ref()) {
+                Ok(g) => g,
+                Err(e) => return ToolOutput::err(format!("could not start {}: {e}", shell.name())),
             };
+            let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
             let started = Instant::now();
-            let output = match tokio::time::timeout(Duration::from_secs(timeout), child.wait_with_output()).await {
-                Ok(Ok(o)) => o,
-                Ok(Err(e)) => return ToolOutput::err(format!("command failed to run: {e}")),
+            let run = async {
+                tokio::join!(
+                    async {
+                        let status = child.wait().await;
+                        // Stop whatever it left running, so its pipes close too.
+                        tree.kill();
+                        status
+                    },
+                    read_all(stdout),
+                    read_all(stderr),
+                )
+            };
+            let (status, stdout, stderr) = match tokio::time::timeout(Duration::from_secs(timeout), run).await {
+                Ok((Ok(status), out, err)) => (status, out, err),
+                Ok((Err(e), _, _)) => return ToolOutput::err(format!("command failed to run: {e}")),
                 Err(_) => {
+                    tree.kill();
                     return ToolOutput::err(format!(
-                        "timed out after {timeout}s and was stopped. For servers or watchers, run them \
-                         outside NASAQ for now; for slow builds, raise timeout_secs."
+                        "timed out after {timeout}s and was stopped, with everything it started. For servers \
+                         or watchers, run them outside NASAQ for now; for slow builds, raise timeout_secs."
                     ));
                 }
             };
             let secs = started.elapsed().as_secs_f32();
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let code = output.status.code();
+            let stdout = String::from_utf8_lossy(&stdout);
+            let stderr = String::from_utf8_lossy(&stderr);
+            let code = status.code();
 
             let mut body = String::new();
+            if let WriteGuardStatus::Unavailable(why) = &write_guard
+                && !ctx.guard_note_shown.swap(true, Ordering::Relaxed)
+            {
+                body.push_str(&format!("[note: the write guard is unavailable ({why}); commands run without it]\n"));
+            }
             if !stdout.trim().is_empty() {
                 body.push_str(stdout.trim_end());
                 body.push('\n');
@@ -140,6 +157,8 @@ impl Tool for Run {
 
 #[cfg(test)]
 mod tests {
+    use nasaq_platform::shell::ShellKind;
+
     use super::*;
 
     #[tokio::test]
@@ -156,12 +175,85 @@ mod tests {
         assert!(out.content.contains("[exit code 3"), "{}", out.content);
     }
 
+    fn powershell() -> bool {
+        Shell::detect().kind() == ShellKind::PowerShell
+    }
+
+    /// Starts a long-sleeping grandchild and writes its pid to `pid.txt`; `then` runs after.
+    fn grandchild(then_wait: bool) -> String {
+        if powershell() {
+            let start = "$p = Start-Process -FilePath ping.exe -ArgumentList '-n','300','127.0.0.1' -PassThru \
+                         -WindowStyle Hidden; Set-Content -Path pid.txt -Value $p.Id";
+            if then_wait { format!("{start}; Start-Sleep -Seconds 300") } else { start.to_string() }
+        } else {
+            let start = "sleep 300 & echo $! > pid.txt";
+            if then_wait { format!("{start}; wait") } else { start.to_string() }
+        }
+    }
+
+    /// The pid in `pid.txt`, once it has been written.
+    async fn read_pid(dir: &std::path::Path) -> u32 {
+        loop {
+            if let Ok(text) = std::fs::read_to_string(dir.join("pid.txt"))
+                && let Ok(pid) = text.trim().parse()
+            {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    async fn gone_soon(pid: u32) -> bool {
+        for _ in 0..100 {
+            if !process::is_running(pid) {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+
     #[tokio::test]
     async fn times_out() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ToolContext::new(dir.path()).unwrap();
-        let cmd = if cfg!(windows) { "Start-Sleep -Seconds 5" } else { "sleep 5" };
+        let cmd = if powershell() { "Start-Sleep -Seconds 5" } else { "sleep 5" };
         let out = Run.execute(json!({"command": cmd, "timeout_secs": 1}), &ctx).await;
         assert!(out.is_error && out.content.contains("timed out"));
+    }
+
+    #[tokio::test]
+    async fn timeout_stops_the_whole_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ToolContext::new(dir.path()).unwrap();
+        let out = Run.execute(json!({"command": grandchild(true), "timeout_secs": 5}), &ctx).await;
+        assert!(out.is_error && out.content.contains("timed out"), "{}", out.content);
+        let pid = read_pid(dir.path()).await;
+        assert!(gone_soon(pid).await, "grandchild {pid} survived the timeout");
+    }
+
+    #[tokio::test]
+    async fn leftovers_stop_when_the_command_finishes() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ToolContext::new(dir.path()).unwrap();
+        let started = Instant::now();
+        let out = Run.execute(json!({"command": grandchild(false), "timeout_secs": 60}), &ctx).await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(started.elapsed() < Duration::from_secs(30), "waited for the background process");
+        let pid = read_pid(dir.path()).await;
+        assert!(gone_soon(pid).await, "grandchild {pid} outlived its command");
+    }
+
+    #[tokio::test]
+    async fn stopping_the_request_stops_the_whole_tree() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ToolContext::new(dir.path()).unwrap();
+        let run = Run.execute(json!({"command": grandchild(true), "timeout_secs": 60}), &ctx);
+        // The agent stops a running tool by dropping its future (Ctrl+C, or a stop from a front end).
+        let pid = tokio::select! {
+            out = run => panic!("finished early: {}", out.content),
+            pid = read_pid(dir.path()) => pid,
+        };
+        assert!(gone_soon(pid).await, "grandchild {pid} survived the stop");
     }
 }

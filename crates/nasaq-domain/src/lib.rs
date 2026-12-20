@@ -159,4 +159,5 @@ pub struct ChatRequest {
 }
 
 pub mod event;
+pub mod stage;
 pub use event::{EVENT_SCHEMA, Event, NewEvent};

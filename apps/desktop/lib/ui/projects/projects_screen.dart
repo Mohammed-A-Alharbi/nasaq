@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../app.dart';
@@ -15,9 +16,18 @@ import '../widgets/markdown.dart';
 import '../widgets/nasaq_icon.dart';
 import '../workspace/workspace_screen.dart';
 
+/// Asks the OS for a folder; null when cancelled. [confirm] labels the dialog's button.
+typedef DirectoryPicker = Future<String?> Function(String confirm);
+
+/// The system folder dialog.
+Future<String?> systemDirectoryPicker(String confirm) => getDirectoryPath(confirmButtonText: confirm);
+
 /// Home: the registered projects, with Create project and Open folder.
 class ProjectsScreen extends StatefulWidget {
-  const ProjectsScreen({super.key});
+  const ProjectsScreen({super.key, this.pickDirectory = systemDirectoryPicker});
+
+  /// The folder dialog behind *Choose…*; tests replace it.
+  final DirectoryPicker pickDirectory;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -57,7 +67,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   void _toast(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _create() async {
-    final r = await showDialog<(String, String?)>(context: context, builder: (_) => const _CreateProjectDialog());
+    final r = await showDialog<(String, String?)>(
+      context: context,
+      builder: (_) => CreateProjectDialog(pickDirectory: widget.pickDirectory),
+    );
     if (r == null || !mounted) return;
     try {
       final p = await _model!.create(r.$1, path: r.$2);
@@ -68,7 +81,10 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   }
 
   Future<void> _addFolder() async {
-    final dir = await showDialog<String>(context: context, builder: (_) => const _OpenFolderDialog());
+    final dir = await showDialog<String>(
+      context: context,
+      builder: (_) => OpenFolderDialog(pickDirectory: widget.pickDirectory),
+    );
     if (dir == null || !mounted) return;
     try {
       final p = await _model!.add(dir);
@@ -368,15 +384,72 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-/// "Create project": a name and an optional folder.
-class _CreateProjectDialog extends StatefulWidget {
-  const _CreateProjectDialog();
+/// A folder path field (Mono, left to right) with *Choose…* for the system folder dialog.
+class FolderField extends StatelessWidget {
+  const FolderField({
+    super.key,
+    required this.controller,
+    required this.pickDirectory,
+    this.hint,
+    this.error,
+    this.autofocus = false,
+    this.onChanged,
+    this.onSubmitted,
+  });
+  final TextEditingController controller;
+  final DirectoryPicker pickDirectory;
+  final String? hint, error;
+  final bool autofocus;
+  final VoidCallback? onChanged;
+  final VoidCallback? onSubmitted;
+
+  Future<void> _choose(BuildContext context) async {
+    final dir = await pickDirectory(context.s.useThisFolder);
+    if (dir == null || dir.isEmpty) return;
+    controller.text = dir;
+    onChanged?.call();
+  }
 
   @override
-  State<_CreateProjectDialog> createState() => _CreateProjectDialogState();
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: TextField(
+            controller: controller,
+            autofocus: autofocus,
+            style: context.mono(),
+            decoration: InputDecoration(hintText: hint, errorText: error),
+            onChanged: (_) => onChanged?.call(),
+            onSubmitted: (_) => onSubmitted?.call(),
+          ),
+        ),
+      ),
+      const SizedBox(width: NasaqSpace.s2),
+      SizedBox(
+        height: 44,
+        child: OutlinedButton.icon(
+          onPressed: () => _choose(context),
+          icon: const NasaqIcon('folder', size: 16),
+          label: Text(context.s.chooseFolder),
+        ),
+      ),
+    ],
+  );
 }
 
-class _CreateProjectDialogState extends State<_CreateProjectDialog> {
+/// "Create project": a name and an optional folder.
+class CreateProjectDialog extends StatefulWidget {
+  const CreateProjectDialog({super.key, this.pickDirectory = systemDirectoryPicker});
+  final DirectoryPicker pickDirectory;
+
+  @override
+  State<CreateProjectDialog> createState() => _CreateProjectDialogState();
+}
+
+class _CreateProjectDialogState extends State<CreateProjectDialog> {
   final _name = TextEditingController();
   final _path = TextEditingController();
   String? _error;
@@ -424,16 +497,11 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
             const SizedBox(height: NasaqSpace.s4),
             Text(s.folderOptional, style: context.text.labelMedium),
             const SizedBox(height: NasaqSpace.s2),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: TextField(
-                controller: _path,
-                style: context.mono(),
-                decoration: InputDecoration(
-                  hintText: s.folderDefaultHint(slug(_name.text).isEmpty ? 'my-app' : slug(_name.text)),
-                ),
-                onSubmitted: (_) => _submit(),
-              ),
+            FolderField(
+              controller: _path,
+              pickDirectory: widget.pickDirectory,
+              hint: s.folderDefaultHint(slug(_name.text).isEmpty ? 'my-app' : slug(_name.text)),
+              onSubmitted: _submit,
             ),
           ],
         ),
@@ -446,15 +514,16 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
   }
 }
 
-/// "Open folder": a path, checked before it goes to `nasaq project add`.
-class _OpenFolderDialog extends StatefulWidget {
-  const _OpenFolderDialog();
+/// "Open folder": a path, typed or chosen, checked before it goes to `nasaq project add`.
+class OpenFolderDialog extends StatefulWidget {
+  const OpenFolderDialog({super.key, this.pickDirectory = systemDirectoryPicker});
+  final DirectoryPicker pickDirectory;
 
   @override
-  State<_OpenFolderDialog> createState() => _OpenFolderDialogState();
+  State<OpenFolderDialog> createState() => _OpenFolderDialogState();
 }
 
-class _OpenFolderDialogState extends State<_OpenFolderDialog> {
+class _OpenFolderDialogState extends State<OpenFolderDialog> {
   final _path = TextEditingController();
   String? _error;
 
@@ -491,19 +560,14 @@ class _OpenFolderDialogState extends State<_OpenFolderDialog> {
           children: [
             Text(s.folderPath, style: context.text.labelMedium),
             const SizedBox(height: NasaqSpace.s2),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: TextField(
-                controller: _path,
-                autofocus: true,
-                style: context.mono(),
-                decoration: InputDecoration(
-                  hintText: Platform.isWindows ? r'C:\Users\me\code\my-app' : '~/code/my-app',
-                  errorText: _error,
-                ),
-                onChanged: (_) => setState(() => _error = null),
-                onSubmitted: (_) => _submit(),
-              ),
+            FolderField(
+              controller: _path,
+              pickDirectory: widget.pickDirectory,
+              autofocus: true,
+              hint: Platform.isWindows ? r'C:\Users\me\code\my-app' : '~/code/my-app',
+              error: _error,
+              onChanged: () => setState(() => _error = null),
+              onSubmitted: _submit,
             ),
           ],
         ),

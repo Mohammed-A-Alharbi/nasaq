@@ -3,6 +3,8 @@
 mod attach;
 mod chat;
 mod config;
+mod daemon;
+mod project_api;
 mod provider;
 mod record;
 mod serve;
@@ -33,7 +35,8 @@ Examples:
   nasaq --allowed-tools \"shell_run(cargo test*) fs_write(src/**)\"
   nasaq provider add                      connect a model provider (paste a key)
 
-Environment: NASAQ_PROVIDER, NASAQ_MODEL, NASAQ_PERMISSION_MODE, NASAQ_THEME, NASAQ_COLOR, NO_COLOR";
+Environment: NASAQ_PROVIDER, NASAQ_MODEL, NASAQ_PERMISSION_MODE, NASAQ_THEME, NASAQ_COLOR, NO_COLOR,
+  NASAQ_COMMAND_GUARD=off (same as --no-command-guard)";
 
 #[derive(Parser)]
 #[command(
@@ -104,6 +107,11 @@ struct Cli {
     /// Plain chat: don't give the model any tools.
     #[arg(long)]
     no_tools: bool,
+    /// Let shell commands write outside the project, temp folder and tool caches (turns off the
+    /// Linux write guard; same as NASAQ_COMMAND_GUARD=off). Commands are still stopped together
+    /// with everything they start.
+    #[arg(long, global = true)]
+    no_command_guard: bool,
     /// text: readable · json: one result object at the end (-p) · stream-json: one event per line.
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     output_format: OutputFormat,
@@ -127,9 +135,19 @@ enum Command {
     Provider(ProviderCmd),
     /// Run the engine for a front end such as the desktop app (docs/plan/engine-protocol.md).
     Serve {
-        /// Speak JSON Lines on stdin/stdout (the only transport so far).
-        #[arg(long)]
+        /// Speak JSON Lines on stdin/stdout, for the folder this runs in (or -C).
+        #[arg(long, conflicts_with = "socket")]
         stdio: bool,
+        /// Run the engine service: listen on your local socket and run an engine for each
+        /// connection's folder (named pipe on Windows, Unix socket on Linux; only you can connect).
+        #[arg(long)]
+        socket: bool,
+        /// With --socket: only report whether the service is running.
+        #[arg(long, requires = "socket")]
+        status: bool,
+        /// With --socket: use this socket name instead of your default one (for tests).
+        #[arg(long, requires = "socket", hide = true, value_name = "NAME")]
+        socket_name: Option<String>,
     },
     /// Create, list and register projects (what the desktop app shows).
     #[command(subcommand)]
@@ -138,6 +156,9 @@ enum Command {
     Sessions,
     /// List the skills NASAQ can use here (from the project, NASAQ_HIRAF and the library).
     Skills,
+    /// List and run the pipeline's stages here (intake, plan, assign, init; a test stage for now).
+    #[command(subcommand)]
+    Stage(StageCmd),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -176,9 +197,38 @@ enum ProjectCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Start working in a project: opens a session in its folder (like `nasaq -C <folder>`).
+    Open {
+        /// Project ID, an unambiguous start of one, or its name.
+        id: String,
+        /// Only print the folder, e.g. for `cd (nasaq project open shop --path)`.
+        #[arg(long)]
+        path: bool,
+    },
     /// Forget a project (its folder is left alone).
     Remove {
         id: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum StageCmd {
+    /// List the stages in pipeline order, with what each reads and writes.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run a stage in this folder and show its progress. Its events go to this folder's log, so
+    /// `nasaq events -f` and the desktop board show it too.
+    Run {
+        /// Stage ID (see `nasaq stage list`); only `dummy` is built so far.
+        id: String,
+        /// The stage's input as a JSON object, e.g. '{"steps":5}'.
+        #[arg(long, value_name = "JSON")]
+        input: Option<String>,
+        /// One JSON message per line (the same messages `nasaq serve` sends).
         #[arg(long)]
         json: bool,
     },
@@ -246,6 +296,7 @@ async fn run() -> Result<()> {
         max_turns: cli.max_turns,
         mode,
         no_tools: cli.no_tools,
+        no_command_guard: cli.no_command_guard,
         format: cli.output_format,
         system_prompt: cli.system_prompt.clone(),
         append_system: cli.append_system_prompt.clone(),
@@ -279,13 +330,34 @@ async fn run() -> Result<()> {
                 Ok(())
             }
         },
-        Some(Command::Serve { stdio }) => {
-            if !stdio {
-                bail!("`nasaq serve` needs --stdio (the only transport so far)");
+        Some(Command::Serve { stdio: true, .. }) => serve::run(&http, opts).await,
+        Some(Command::Serve { socket: true, status, socket_name, .. }) => {
+            if status {
+                let s = daemon::status(socket_name.as_deref()).await?;
+                anstream::println!("{}", serde_json::to_string_pretty(&s)?);
+                if s["running"] != true {
+                    std::process::exit(1);
+                }
+                return Ok(());
             }
-            serve::run(&http, opts).await
+            let mut engine_args = Vec::new();
+            if cli.no_command_guard {
+                engine_args.push("--no-command-guard".to_string());
+            }
+            daemon::run(socket_name.as_deref(), engine_args).await
+        }
+        Some(Command::Serve { .. }) => bail!("`nasaq serve` needs --stdio or --socket"),
+        Some(Command::Project(ProjectCmd::Open { id, path })) => {
+            let pr = open_project(&id)?;
+            if path {
+                anstream::println!("{}", pr.path);
+                return Ok(());
+            }
+            std::env::set_current_dir(&pr.path).with_context(|| format!("can't work in {}", pr.path))?;
+            chat::interactive(&http, cli.prompt, opts).await
         }
         Some(Command::Project(cmd)) => project(cmd),
+        Some(Command::Stage(cmd)) => stage(cmd).await,
         Some(Command::Sessions) => sessions(),
         Some(Command::Skills) => skills(),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
@@ -364,6 +436,17 @@ fn event_text(ev: &nasaq_domain::Event) -> String {
         }
         "approval.decided" => format!("{} → {} · {}", s("tool"), s("decision").replace('_', " "), s("subject")),
         "request.retry" => format!("attempt {}, waiting {}s", n("attempt"), n("wait_secs")),
+        "stage.started" => format!("{} · {}", ev.body.stage.as_deref().unwrap_or(""), s("run")),
+        "stage.progress" => {
+            format!("{} [{}/{}] {}", ev.body.stage.as_deref().unwrap_or(""), n("step"), n("total"), s("message"))
+        }
+        "stage.finished" => {
+            let mut out = format!("{} · {}", ev.body.stage.as_deref().unwrap_or(""), s("outcome").replace('_', " "));
+            if let Some(e) = p.get("error").and_then(|v| v.as_str()) {
+                out.push_str(&format!(" · {e}"));
+            }
+            out
+        }
         _ => {
             let mut rest = p.clone();
             if let Some(map) = rest.as_object_mut() {
@@ -389,7 +472,7 @@ fn events(last: usize, follow: bool, json: bool) -> Result<()> {
             return;
         }
         let kind = &ev.body.kind;
-        let colour = if kind.starts_with("request.") { p().primary } else { p().muted };
+        let colour = if kind.starts_with("request.") || kind.starts_with("stage.") { p().primary } else { p().muted };
         println!(
             "{}  {:>9}  {}  {}",
             paint(p().subtle, format!("#{:<5}", ev.seq)),
@@ -466,6 +549,7 @@ fn project(cmd: ProjectCmd) -> Result<()> {
                 show(&pr);
             }
         }
+        ProjectCmd::Open { .. } => unreachable!("handled before, since it starts a session"),
         ProjectCmd::Remove { id, json } => {
             let pr = reg.remove(&id)?;
             if json {
@@ -476,6 +560,115 @@ fn project(cmd: ProjectCmd) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The project `id` names (an ID, the start of one, or a name), marked as just opened.
+fn open_project(id: &str) -> Result<nasaq_projects::Project> {
+    let reg = store::registry()?;
+    let pr = match reg.get(id) {
+        Ok(p) => p,
+        Err(e) => {
+            let named: Vec<_> = reg.list()?.into_iter().filter(|p| p.name.eq_ignore_ascii_case(id)).collect();
+            match <[_; 1]>::try_from(named) {
+                Ok([p]) => p,
+                Err(_) => return Err(e.into()),
+            }
+        }
+    };
+    if !pr.exists {
+        bail!("{} isn't there any more ({}); `nasaq project remove {}` forgets it", pr.name, pr.path, pr.id);
+    }
+    reg.touch(&pr.id)?;
+    Ok(pr)
+}
+
+async fn stage(cmd: StageCmd) -> Result<()> {
+    use anstream::println;
+    use nasaq_domain::stage::StageOutcome;
+    use nasaq_pipeline::{Pipeline, StageUpdate};
+    use style::{p, paint};
+    let pipeline = Pipeline::builtin();
+    match cmd {
+        StageCmd::List { json } => {
+            let list = pipeline.list();
+            if json {
+                println!("{}", serde_json::json!({ "stages": list }));
+                return Ok(());
+            }
+            for st in &list {
+                let gate = st.gate.as_ref().map(|g| format!(" → {} {}", g.id, g.title)).unwrap_or_default();
+                let state = if st.available { paint(p().success, "ready") } else { paint(p().subtle, "not built yet") };
+                println!("{}  {}  {state}", paint(p().primary, format!("{:<8}", st.id)), st.title);
+                println!(
+                    "{}",
+                    paint(
+                        p().muted,
+                        format!("          reads {} · writes {}{gate}", join(&st.consumes), join(&st.produces))
+                    )
+                );
+            }
+        }
+        StageCmd::Run { id, input, json } => {
+            let input: nasaq_domain::Value = match input {
+                Some(t) => serde_json::from_str(&t).context("--input must be a JSON object")?,
+                None => serde_json::json!({}),
+            };
+            if !input.is_object() {
+                bail!("--input must be a JSON object");
+            }
+            let root = std::env::current_dir()?;
+            let log = std::sync::Arc::new(std::sync::Mutex::new(store::events(&root)?));
+            let run = nasaq_pipeline::new_run_id();
+            let (_, outcome) = pipeline
+                .run(run, &id, input, &root, log, move |u| {
+                    if json {
+                        println!("{}", u.message());
+                        return;
+                    }
+                    match u {
+                        StageUpdate::Started { run, stage } => {
+                            println!("{} {}", paint(p().primary, format!("● {stage}")), paint(p().subtle, run))
+                        }
+                        StageUpdate::Progress { step, total, message, .. } => {
+                            println!("  {} {message}", paint(p().muted, format!("[{step}/{total}]")))
+                        }
+                        StageUpdate::Finished { .. } => {}
+                    }
+                })
+                .await?;
+            if !json {
+                match &outcome {
+                    StageOutcome::Done { artifacts } => {
+                        println!("{}", paint(p().success, "✓ done"));
+                        for a in artifacts {
+                            println!("  {} {}", paint(p().muted, format!("{}:", a.kind)), a.path);
+                        }
+                    }
+                    StageOutcome::NeedsInput { questions } => {
+                        println!("{}", paint(p().warning, "? needs your input"));
+                        for q in questions {
+                            println!("  {} {}", paint(p().muted, &q.id), q.text);
+                        }
+                    }
+                    StageOutcome::SendBack { to, reason } => {
+                        println!("{}", paint(p().warning, format!("↩ back to {to}: {reason}")))
+                    }
+                    StageOutcome::Failed { error } => println!("{}", paint(p().danger, format!("✗ {error}"))),
+                }
+            }
+            if let StageOutcome::Failed { error } = outcome {
+                if json {
+                    std::process::exit(1);
+                }
+                bail!("stage failed: {error}");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn join(items: &[String]) -> String {
+    if items.is_empty() { "nothing".into() } else { items.join(", ") }
 }
 
 fn skills() -> Result<()> {
@@ -508,6 +701,18 @@ fn skills() -> Result<()> {
     Ok(())
 }
 
+/// One line for `nasaq doctor` on what the command guard does here.
+fn command_guard_summary(support: nasaq_platform::process::WriteGuardStatus) -> String {
+    use nasaq_platform::process::{WriteGuardStatus, write_guard_disabled_by_env};
+    let tree = "commands stop with everything they start";
+    match support {
+        _ if write_guard_disabled_by_env() => format!("{tree}; write guard off (NASAQ_COMMAND_GUARD=off)"),
+        WriteGuardStatus::Enforced => format!("{tree}; writes limited to the project, temp and tool caches"),
+        WriteGuardStatus::Unavailable(why) => format!("{tree}; write guard unavailable: {why}"),
+        WriteGuardStatus::NotOnThisOs | WriteGuardStatus::Off => format!("{tree}; no write guard on this OS"),
+    }
+}
+
 fn doctor() -> Result<()> {
     use anstream::println;
     use style::{p, paint};
@@ -516,6 +721,7 @@ fn doctor() -> Result<()> {
     println!("workspace: {}", std::env::current_dir()?.display());
     println!("config: {}", config::Config::path()?.display());
     println!("project data: {}", store::db_path(&std::env::current_dir()?)?.display());
+    println!("command guard: {}", command_guard_summary(nasaq_platform::process::write_guard_support()));
     let cfg = config::Config::load()?;
     println!("providers: {}", cfg.providers.len());
     for prov in &cfg.providers {
@@ -557,6 +763,13 @@ mod tests {
         assert_eq!(parse(&["--mode", "plan"]).mode, Some(CliMode::Plan));
         assert_eq!(parse(&["--permission-mode", "bypass"]).mode, Some(CliMode::Bypass));
         assert!(Cli::try_parse_from(["nasaq", "--skip-permissions", "--permission-mode", "ask"]).is_err());
+    }
+
+    #[test]
+    fn no_command_guard_flag() {
+        assert!(!parse(&[]).no_command_guard);
+        assert!(parse(&["--no-command-guard"]).no_command_guard);
+        assert!(parse(&["serve", "--stdio", "--no-command-guard"]).no_command_guard);
     }
 
     #[test]

@@ -11,8 +11,10 @@
 
 [crates]
 nasaq-domain = 0
+nasaq-platform = 0
 nasaq-storage = 0
 nasaq-events = 0
+nasaq-pipeline = 0
 nasaq-projects = 0
 nasaq-secrets = 0
 nasaq-policy = 0
@@ -26,8 +28,3 @@ nasaq-cli = 8
 [rules]
 platform_crates = ["nasaq-platform"]
 
-# Known exceptions, each with the brick or issue that removes it.
-[[exception]]
-crate = "nasaq-tools"
-rule = "platform-cfg"
-reason = "shell_run picks PowerShell or bash; moves behind nasaq-platform ShellDiscovery in M0"

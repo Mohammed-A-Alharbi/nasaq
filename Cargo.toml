@@ -2,8 +2,10 @@
 resolver = "3"
 members = [
     "crates/nasaq-domain",
+    "crates/nasaq-platform",
     "crates/nasaq-storage",
     "crates/nasaq-events",
+    "crates/nasaq-pipeline",
     "crates/nasaq-projects",
     "crates/nasaq-providers",
     "crates/nasaq-secrets",
@@ -24,8 +26,10 @@ publish = false
 
 [workspace.dependencies]
 nasaq-domain = { path = "crates/nasaq-domain" }
+nasaq-platform = { path = "crates/nasaq-platform" }
 nasaq-storage = { path = "crates/nasaq-storage" }
 nasaq-events = { path = "crates/nasaq-events" }
+nasaq-pipeline = { path = "crates/nasaq-pipeline" }
 nasaq-projects = { path = "crates/nasaq-projects" }
 nasaq-providers = { path = "crates/nasaq-providers" }
 nasaq-secrets = { path = "crates/nasaq-secrets" }

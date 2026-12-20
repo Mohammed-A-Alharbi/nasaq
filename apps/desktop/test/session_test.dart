@@ -175,4 +175,193 @@ void main() {
     expect(s.status, EngineStatus.exited);
     expect(s.exit!.startError, 'not found');
   });
+
+  group('stages', () {
+    test('a run folds started, progress and finished into the stage', () async {
+      final (s, link) = await started();
+      final alerts = <WorkspaceAlert>[];
+      s.alerts.listen(alerts.add);
+      s.refreshStages();
+      await pumpEvents();
+      expect(s.stages!.map((x) => x.id), ['dummy', 'intake', 'plan']);
+
+      expect(await s.runStage('dummy'), isNull);
+      expect(link.sent.last.cmd, 'run_stage');
+      expect(link.sent.last.fields['stage'], 'dummy');
+      expect(s.stageRunning, isTrue, reason: 'the ok with run marks it running before stage_started');
+
+      link.emitJson({'type': 'stage_started', 'run': 'run-1', 'stage': 'dummy'});
+      link.emitJson({
+        'type': 'stage_progress',
+        'run': 'run-1',
+        'stage': 'dummy',
+        'step': 2,
+        'total': 4,
+        'message': 'x',
+      });
+      await pumpEvents();
+      final r = s.stageRuns['dummy']!;
+      expect((r.status, r.step, r.total, r.message), (StageStatus.running, 2, 4, 'x'));
+
+      link.emitJson({
+        'type': 'stage_finished',
+        'run': 'run-1',
+        'stage': 'dummy',
+        'outcome': 'done',
+        'artifacts': ['.nasaq/runs/run-1/dummy.json'],
+      });
+      await pumpEvents();
+      expect(s.stageRuns['dummy']!.status, StageStatus.done);
+      expect(s.stageRuns['dummy']!.artifacts, ['.nasaq/runs/run-1/dummy.json']);
+      expect(s.stageRunning, isFalse);
+      final a = alerts.whereType<StageAlert>().single;
+      expect((a.stage, a.title, a.status), ('dummy', 'Test stage', StageStatus.done));
+    });
+
+    test('outcomes map to statuses; a new run replaces the last one', () {
+      expect(stageStatusOf('done'), StageStatus.done);
+      expect(stageStatusOf('needs_input'), StageStatus.needsInput);
+      expect(stageStatusOf('send_back'), StageStatus.sendBack);
+      expect(stageStatusOf('failed'), StageStatus.failed);
+      expect(stageStatusOf('something new'), StageStatus.failed);
+    });
+
+    test('needs_input keeps its questions; a later run starts fresh', () async {
+      final (s, _) = await started();
+      s.apply(const StageFinished(run: 'r1', stage: 'dummy', outcome: 'needs_input', questions: ['Which folder?']));
+      expect(s.stageRuns['dummy']!.questions, ['Which folder?']);
+      s.apply(const StageStarted(run: 'r2', stage: 'dummy'));
+      expect(s.stageRuns['dummy']!.run, 'r2');
+      expect(s.stageRuns['dummy']!.questions, isEmpty);
+    });
+
+    test('run_stage errors are returned and shown', () async {
+      final (s, _) = await started();
+      final notices = <String>[];
+      s.notices.listen(notices.add);
+      expect(await s.runStage('plan'), 'plan is not built yet');
+      await pumpEvents();
+      expect(notices, ['plan is not built yet']);
+      expect(s.stageRuns, isEmpty);
+    });
+
+    test('the engine exiting fails a running stage', () async {
+      final (s, link) = await started();
+      s.apply(const StageStarted(run: 'r1', stage: 'dummy'));
+      link.crash(1, const []);
+      await pumpEvents();
+      expect(s.stageRuns['dummy']!.status, StageStatus.failed);
+      expect(s.stageRuns['dummy']!.error, 'The engine stopped.');
+    });
+  });
+
+  group('live events', () {
+    test('history with events, then subscribe_events after the last seq; pushed events append', () async {
+      final (s, link) = await started();
+      link.record('request.started');
+      link.record('tool.finished');
+      await s.watchEvents();
+      await pumpEvents();
+      final cmds = link.sent.map((c) => c.cmd).toList();
+      expect(cmds.sublist(cmds.indexOf('events')), ['events', 'subscribe_events']);
+      expect(link.sent.last.fields['after'], 2);
+      expect(s.eventsLive, isTrue);
+      expect(s.events.map((e) => e.seq), [1, 2]);
+
+      link.record('stage.started', {'stage': 'dummy'});
+      await pumpEvents();
+      expect(s.events.map((e) => e.kind).last, 'stage.started');
+
+      s.unwatchEvents();
+      expect(link.sent.last.cmd, 'unsubscribe_events');
+      expect(s.eventsLive, isFalse);
+      await pumpEvents();
+      link.record('tool.started');
+      await pumpEvents();
+      expect(s.events, hasLength(3), reason: 'nothing is pushed after unsubscribing');
+    });
+
+    test('long histories are fetched page by page', () async {
+      final (s, link) = await started();
+      for (var i = 0; i < 450; i++) {
+        link.record('tool.finished');
+      }
+      await s.watchEvents();
+      expect(link.sent.where((c) => c.cmd == 'events').map((c) => c.fields['after']), [0, 200, 400]);
+      expect(s.events, hasLength(450));
+    });
+
+    test('a restarted engine is subscribed again once ready; the old one is let go', () async {
+      final first = FakeLink();
+      final second = FakeLink();
+      final links = [first, second];
+      final s = WorkspaceSession(projectName: 'shop', projectPath: '/tmp/shop', connect: () async => links.removeAt(0));
+      await s.start();
+      first.emit(readyMessage());
+      await pumpEvents();
+      await s.watchEvents();
+      expect(s.eventsLive, isTrue);
+
+      await s.start();
+      expect(first.sent.last.cmd, 'unsubscribe_events');
+      expect(s.eventsLive, isFalse);
+      second.emit(readyMessage());
+      await pumpEvents();
+      await pumpEvents();
+      expect(second.sent.map((c) => c.cmd), containsAllInOrder(['events', 'subscribe_events']));
+      expect(s.eventsLive, isTrue);
+    });
+  });
+
+  group('layout', () {
+    test('moves are saved once, after a pause', () async {
+      final (s, link) = await started();
+      s.loadLayout();
+      await pumpEvents();
+      expect(s.layout, isNotNull);
+
+      s.moveNode('dummy', const NodePosition(100, 50));
+      s.moveNode('dummy', const NodePosition(120, 60));
+      s.setViewport(const CanvasViewport(x: -10, y: 0, zoom: 1.2));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(link.sent.where((c) => c.cmd == 'save_layout'), isEmpty);
+      await Future<void>.delayed(WorkspaceSession.layoutSaveDelay);
+      final saves = link.sent.where((c) => c.cmd == 'save_layout').toList();
+      expect(saves, hasLength(1));
+      final saved = CanvasLayout.fromJson((saves.single.fields['layout'] as Map).cast<String, dynamic>());
+      expect(saved.nodes['dummy'], const NodePosition(120, 60));
+      expect(saved.viewport.zoom, 1.2);
+    });
+
+    test('a layout reply does not undo a move waiting to be saved', () async {
+      final (s, link) = await started();
+      s.moveNode('dummy', const NodePosition(300, 40));
+      s.apply(const LayoutMessage(layout: CanvasLayout()));
+      expect(s.layout!.nodes['dummy'], const NodePosition(300, 40));
+      s.saveLayoutNow();
+      expect(link.sent.last.cmd, 'save_layout');
+      s.saveLayoutNow();
+      expect(link.sent.where((c) => c.cmd == 'save_layout'), hasLength(1), reason: 'nothing left to save');
+    });
+  });
+
+  group('rules', () {
+    test('read_rule returns the text; write_rule saves and refreshes the list', () async {
+      final (s, link) = await started();
+      link.files['NASAQ.md'] = '# Rules\n';
+      final (rule, err) = await s.readRule('NASAQ.md');
+      expect(err, isNull);
+      expect(rule!.text, '# Rules\n');
+      expect(await s.writeRule('NASAQ.md', text: '# New\n'), isNull);
+      expect(link.files['NASAQ.md'], '# New\n');
+      expect(link.sent.last.cmd, 'list_rules');
+    });
+
+    test('write_rule returns the policy problem', () async {
+      final (s, link) = await started();
+      link.policyProblem = (t) => 'line 2: unknown table [[alow]]';
+      expect(await s.writeRule('.nasaq/policy.toml', text: '[[alow]]'), 'line 2: unknown table [[alow]]');
+      expect(link.files, isEmpty);
+    });
+  });
 }

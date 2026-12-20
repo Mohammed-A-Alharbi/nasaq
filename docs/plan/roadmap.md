@@ -7,10 +7,10 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Milestone | Layer | Progress |
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
-| [M0 Kernel](#m0-kernel) | L0 | 12/19 |
+| [M0 Kernel](#m0-kernel) | L0 | 19/19 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/9 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 2/10 |
-| [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/10 |
+| [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 1/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
@@ -41,24 +41,24 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Status | Deliverable | Note |
 |---|---|---|
 | ✅ done | Rust workspace and crate layout |  |
-| 🟡 in progress | nasaq-domain (entities, IDs, events types) | Chat and tool types exist; project, request and event types to add |
+| ✅ done | nasaq-domain (entities, IDs, events types) | Chat, tool, event and stage types; the project record lives in nasaq-projects |
 | ✅ done | nasaq-storage (SQLite WAL, migrations, atomic files) | Per-component migrations with a backup before upgrades |
 | ✅ done | nasaq-events (append-only log, subscriptions) | Terminal app records requests, tool steps and approvals; nasaq events -f follows live |
 | ✅ done | nasaq-projects (project shell, project.toml, registry) | nasaq project new/list/add/remove --json |
-| ⚪ to do | nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell) | Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux |
-| 🟡 in progress | nasaqd daemon with local IPC and event stream | First form: nasaq serve --stdio (docs/plan/engine-protocol.md), one engine per open project |
-| ⚪ to do | Stage trait and pipeline engine with a dummy stage |  |
+| ✅ done | nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell) | Command guard (ADR 0011): Job Objects / process groups stop the whole tree, Landlock keeps writes in the project on Linux; secrets stay in nasaq-secrets (keyring picks the backend). Linux tests run in WSL |
+| ✅ done | nasaqd daemon with local IPC and event stream | nasaq serve --socket: per-user named pipe / Unix socket, an engine per connection's folder; subscribe_events streams every engine's events. The desktop still starts its own --stdio engines |
+| ✅ done | Stage trait and pipeline engine with a dummy stage | nasaq-pipeline; nasaq stage list/run; run_stage and stage_* messages; events stage.started/progress/finished |
 | ✅ done | Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts | Windows verified end to end; Linux in CI |
 | ✅ done | Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt | Driven in ConPTY on Windows; Linux terminal to check by hand |
 | ✅ done | Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q | Driven in ConPTY on Windows; Linux terminal to check by hand |
 | ✅ done | Saved conversations: --continue, --resume, /resume, nasaq sessions | In the folder's SQLite database since storage landed; 0.1 JSON files imported |
 | ✅ done | Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name | ADR 0006 revision |
 | ✅ done | Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't | Checked in ConPTY on Windows; VTE and Konsole left to do it themselves |
-| ⚪ to do | CLI: project new / list / open |  |
+| ✅ done | CLI: project new / list / open | Plus add and remove; open <id or name> starts a session there, --path prints the folder |
 | ✅ done | Flutter desktop shell (Windows + Linux), Arabic/English, brand theme | Over nasaq serve --stdio instead of FFI (ADR 0010); projects, chat with approvals, activity, skills, settings, onboarding. Windows exe verified against the real engine; Linux built in CI |
 | ✅ done | Desktop: attachments (drop, Ctrl+V files and images, long pastes as chips), resizable and collapsible sidebars, Rules view | Engine copies outside files into .nasaq/local/attachments/; list_rules and check_policy |
-| ⚪ to do | Desktop: canvas view, folder picker for projects, notifications |  |
-| ⚪ to do | Canvas C1: pan/zoom surface, static nodes and edges, minimap |  |
+| ✅ done | Desktop: canvas view, folder picker for projects, notifications | Board tab; Choose… folder buttons; in-app toasts for approvals and finished requests and stage runs; Activity is live (subscribe_events); Rules read and write through the engine |
+| ✅ done | Canvas C1: pan/zoom surface, static nodes and edges, minimap | Stages as nodes with live status, draggable, layout saved to .nasaq/canvas/layout.json through the engine |
 
 ## M1 Providers and role runner
 
@@ -103,7 +103,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Status | Deliverable | Note |
 |---|---|---|
 | ⚪ to do | Request model; human and agent submitters; `nasaq task` and desktop composer |  |
-| ⚪ to do | Project shell creation; default NasaqProjects folder |  |
+| ✅ done | Project shell creation; default NasaqProjects folder | Done early with nasaq-projects (M0) |
 | ⚪ to do | Source ingest, SRC index and digests |  |
 | ⚪ to do | Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in) | pipeline.md §5.5, ADR 0008 |
 | ⚪ to do | Qari for PDF: text layer per page (built in), OCR for pages without text |  |

@@ -12,12 +12,9 @@ use nasaq_storage::Db;
 
 use crate::transcript;
 
-/// NASAQ's data folder.
+/// NASAQ's data folder (`nasaq_platform::paths::data_dir`).
 pub fn data_dir() -> Result<PathBuf> {
-    Ok(match std::env::var_os("NASAQ_DATA") {
-        Some(d) => PathBuf::from(d),
-        None => dirs::data_local_dir().context("no user data directory")?.join("nasaq"),
-    })
+    Ok(nasaq_platform::paths::data_dir()?)
 }
 
 /// The project key for a folder (also the project id once it's registered).
@@ -55,5 +52,5 @@ pub fn registry() -> Result<nasaq_projects::Registry> {
 
 /// Where new projects go by default: `~/NasaqProjects` (`%USERPROFILE%\NasaqProjects` on Windows).
 pub fn default_projects_dir() -> Result<PathBuf> {
-    Ok(dirs::home_dir().context("no home folder")?.join("NasaqProjects"))
+    Ok(nasaq_platform::paths::default_projects_dir()?)
 }

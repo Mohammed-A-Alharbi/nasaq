@@ -128,11 +128,7 @@ pub struct Catalog {
 
 /// The library folder, `<data dir>/nasaq/warsha/hiraf`.
 pub fn library_dir() -> Option<PathBuf> {
-    let base = match std::env::var_os("NASAQ_DATA") {
-        Some(d) => PathBuf::from(d),
-        None => dirs::data_local_dir()?.join("nasaq"),
-    };
-    Some(base.join("warsha").join("hiraf"))
+    Some(nasaq_platform::paths::data_dir().ok()?.join("warsha").join("hiraf"))
 }
 
 /// The folders searched for `project_root`, in order.

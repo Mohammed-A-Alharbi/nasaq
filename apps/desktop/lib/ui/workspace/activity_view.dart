@@ -6,9 +6,11 @@ import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
 import '../../state/workspace_session.dart';
 import '../context.dart';
+import '../widgets/mark.dart';
 import 'page.dart';
 
-/// The event log, newest at the bottom, filtered by kind.
+/// The event log, newest at the bottom, filtered by kind. The workspace fetches the history with
+/// `events` and then keeps it live with `subscribe_events` while this view is open.
 class ActivityView extends StatefulWidget {
   const ActivityView({super.key, required this.session});
   final WorkspaceSession session;
@@ -30,6 +32,16 @@ class _ActivityViewState extends State<ActivityView> {
     return WorkspacePage(
       title: s.activity,
       lead: s.activityLead,
+      trailing: widget.session.eventsLive
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const LiveDot(size: 7),
+                const SizedBox(width: NasaqSpace.s1),
+                Text(s.live, style: context.text.labelMedium?.copyWith(color: t.textMuted)),
+              ],
+            )
+          : null,
       children: [
         Wrap(
           spacing: NasaqSpace.s2,

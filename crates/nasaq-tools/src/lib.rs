@@ -13,6 +13,7 @@ mod todo;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 use futures_util::future::BoxFuture;
 use nasaq_domain::{Capability, Subject, ToolSpec, Value};
@@ -47,11 +48,33 @@ pub struct ToolContext {
     /// files require a prior read.
     seen: Mutex<HashSet<PathBuf>>,
     pub todos: Mutex<Vec<Todo>>,
+    /// Run shell commands below the write guard (Linux; `nasaq_platform::process`).
+    write_guard: bool,
+    /// The note that the write guard is unavailable was shown this session.
+    guard_note_shown: AtomicBool,
 }
 
 impl ToolContext {
     pub fn new(root: impl AsRef<Path>) -> std::io::Result<Self> {
-        Ok(Self { root: dunce::canonicalize(root)?, seen: Mutex::new(HashSet::new()), todos: Mutex::new(Vec::new()) })
+        Ok(Self {
+            root: dunce::canonicalize(root)?,
+            seen: Mutex::new(HashSet::new()),
+            todos: Mutex::new(Vec::new()),
+            write_guard: !nasaq_platform::process::write_guard_disabled_by_env(),
+            guard_note_shown: AtomicBool::new(false),
+        })
+    }
+
+    /// Turn the command write guard off when `on` is false (`--no-command-guard`). It is on
+    /// unless `NASAQ_COMMAND_GUARD=off`.
+    pub fn with_write_guard(mut self, on: bool) -> Self {
+        self.write_guard &= on;
+        self
+    }
+
+    /// Whether shell commands run below the write guard.
+    pub fn write_guard(&self) -> bool {
+        self.write_guard
     }
 
     pub fn root(&self) -> &Path {
@@ -201,8 +224,8 @@ mod tests {
         assert!(ctx.resolve("src/../new.rs").is_ok());
         assert!(ctx.resolve("../escape.txt").is_err());
         assert!(ctx.resolve("src/../../escape.txt").is_err());
-        let outside = if cfg!(windows) { "C:\\Windows\\win.ini" } else { "/etc/passwd" };
-        assert!(ctx.resolve(outside).is_err());
+        let outside = dir.path().parent().unwrap().join("outside.txt");
+        assert!(ctx.resolve(&outside.to_string_lossy()).is_err());
         assert_eq!(ctx.display(&ctx.resolve("src/a.rs").unwrap()), "src/a.rs");
     }
 

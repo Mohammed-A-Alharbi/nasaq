@@ -60,11 +60,14 @@ impl Tool for Glob {
                 Ok(p) => p,
                 Err(o) => return o,
             };
-            let matcher =
-                match GlobBuilder::new(pattern).literal_separator(true).case_insensitive(cfg!(windows)).build() {
-                    Ok(g) => g.compile_matcher(),
-                    Err(e) => return ToolOutput::err(format!("bad glob: {e}")),
-                };
+            let matcher = match GlobBuilder::new(pattern)
+                .literal_separator(true)
+                .case_insensitive(nasaq_platform::paths::case_insensitive())
+                .build()
+            {
+                Ok(g) => g.compile_matcher(),
+                Err(e) => return ToolOutput::err(format!("bad glob: {e}")),
+            };
             let (base, w) = match walker(ctx, &args) {
                 Ok(v) => v,
                 Err(o) => return o,
@@ -134,10 +137,12 @@ impl Tool for Grep {
                 Err(e) => return ToolOutput::err(format!("bad regex: {e}")),
             };
             let file_glob = match args.get("glob").and_then(Value::as_str) {
-                Some(g) => match GlobBuilder::new(g).case_insensitive(cfg!(windows)).build() {
-                    Ok(g) => Some(g.compile_matcher()),
-                    Err(e) => return ToolOutput::err(format!("bad glob: {e}")),
-                },
+                Some(g) => {
+                    match GlobBuilder::new(g).case_insensitive(nasaq_platform::paths::case_insensitive()).build() {
+                        Ok(g) => Some(g.compile_matcher()),
+                        Err(e) => return ToolOutput::err(format!("bad glob: {e}")),
+                    }
+                }
                 None => None,
             };
             let (base, w) = match walker(ctx, &args) {

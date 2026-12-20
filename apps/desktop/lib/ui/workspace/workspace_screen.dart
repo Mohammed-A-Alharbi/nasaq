@@ -17,6 +17,7 @@ import '../widgets/mark.dart';
 import '../widgets/markdown.dart';
 import '../widgets/nasaq_icon.dart';
 import 'activity_view.dart';
+import 'board_view.dart';
 import 'chat_view.dart';
 import 'composer.dart';
 import 'engine_down.dart';
@@ -28,7 +29,7 @@ import 'skills_view.dart';
 import 'top_bar.dart';
 
 /// The workspace's left-rail destinations.
-enum WorkspaceTab { chat, activity, skills, rules, settings }
+enum WorkspaceTab { chat, board, activity, skills, rules, settings }
 
 /// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session.
 class WorkspaceScreen extends StatefulWidget {
@@ -61,8 +62,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   /// Sidebar sizes live in the app settings; tests without them use these defaults.
   late final AppSettings _layout = _settings ?? AppSettings();
   bool get inspectorOpen => _layout.inspectorOpen;
-  Timer? _poll;
   StreamSubscription<String>? _notices;
+  StreamSubscription<WorkspaceAlert>? _alerts;
+
+  /// The alert toast on screen, and the tab its action opens.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _alertToast;
+  WorkspaceTab? _alertTarget;
+  bool _alertIsApproval = false;
   late final AppLifecycleListener _lifecycle;
   AppSettings? _settings;
 
@@ -72,6 +78,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _notices = session.notices.listen((m) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
     });
+    _alerts = session.alerts.listen(_onAlert);
+    session.addListener(_closeAnsweredApproval);
     _lifecycle = AppLifecycleListener(
       onExitRequested: () async {
         session.dispose();
@@ -90,8 +98,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   @override
   void dispose() {
-    _poll?.cancel();
+    session.removeListener(_closeAnsweredApproval);
     _notices?.cancel();
+    _alerts?.cancel();
     _lifecycle.dispose();
     composerFocus.dispose();
     draft.dispose();
@@ -100,13 +109,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   void _select(WorkspaceTab t) {
+    final was = tab;
     setState(() => tab = t);
-    _poll?.cancel();
-    _poll = null;
+    if (t == _alertTarget) _closeAlertToast();
+    if (was == WorkspaceTab.activity && t != WorkspaceTab.activity) session.unwatchEvents();
+    if (was == WorkspaceTab.board && t != WorkspaceTab.board) session.saveLayoutNow();
     switch (t) {
+      case WorkspaceTab.board:
+        session.refreshStages();
+        session.loadLayout();
       case WorkspaceTab.activity:
-        session.pollEvents();
-        _poll = Timer.periodic(const Duration(seconds: 1), (_) => session.pollEvents());
+        if (was != WorkspaceTab.activity) session.watchEvents();
       case WorkspaceTab.skills:
         session.refreshSkills();
       case WorkspaceTab.rules:
@@ -116,6 +129,81 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       case WorkspaceTab.chat:
         session.refreshConversations();
     }
+  }
+
+  /// A toast for an approval or a finished request or stage run, when its tab isn't showing.
+  void _onAlert(WorkspaceAlert a) {
+    if (!mounted) return;
+    final s = context.s;
+    final t = context.tokens;
+    final (target, text, lasting, tone) = switch (a) {
+      ApprovalAlert(:final tool, :final subject) => (
+        WorkspaceTab.chat,
+        s.alertApproval(tool, subject),
+        true,
+        t.warning,
+      ),
+      RequestAlert(outcome: 'completed') => (WorkspaceTab.chat, s.alertRequestDone, false, t.success),
+      RequestAlert(outcome: 'stopped') => (WorkspaceTab.chat, s.alertRequestStopped, false, t.textMuted),
+      RequestAlert(:final error) => (WorkspaceTab.chat, s.alertRequestFailed(error), true, t.danger),
+      StageAlert(:final title, :final status) => (
+        WorkspaceTab.board,
+        s.alertStage(title, stageStatusLabel(s, status)),
+        status != StageStatus.done,
+        status == StageStatus.done
+            ? t.success
+            : status == StageStatus.failed
+            ? t.danger
+            : t.warning,
+      ),
+    };
+    if (tab == target || session.needsOnboarding) return;
+    final messenger = ScaffoldMessenger.of(context);
+    // The newest alert replaces older toasts, so it is the one on screen.
+    messenger.clearSnackBars();
+    final c = messenger.showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: tone, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: NasaqSpace.s3),
+            Expanded(child: Text(text, maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
+        persist: lasting,
+        duration: const Duration(seconds: 5),
+        showCloseIcon: lasting,
+        action: SnackBarAction(
+          label: target == WorkspaceTab.board ? s.openBoard : s.openChat,
+          onPressed: () => _select(target),
+        ),
+      ),
+    );
+    _alertToast = c;
+    _alertTarget = target;
+    _alertIsApproval = a is ApprovalAlert;
+    c.closed.then((_) {
+      if (_alertToast != c) return;
+      _alertToast = null;
+      _alertTarget = null;
+    });
+  }
+
+  void _closeAlertToast() {
+    final c = _alertToast;
+    if (c == null) return;
+    _alertToast = null;
+    _alertTarget = null;
+    c.close();
+  }
+
+  /// An approval answered (or gone with the engine) takes its toast with it.
+  void _closeAnsweredApproval() {
+    if (_alertToast != null && _alertIsApproval && session.pendingApproval == null) _closeAlertToast();
   }
 
   void _focusComposer() {
@@ -184,13 +272,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 ],
               )
             : Onboarding(session: session),
+      WorkspaceTab.board => BoardView(session: session, onStageSelected: () => _layout.inspectorOpen = true),
       WorkspaceTab.activity => ActivityView(session: session),
       WorkspaceTab.skills => SkillsView(session: session),
       WorkspaceTab.rules => RulesView(session: session),
       WorkspaceTab.settings => SettingsView(session: session),
     };
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final showInspector = inspectorOpen && tab == WorkspaceTab.chat && !session.needsOnboarding;
+    final showInspector =
+        inspectorOpen && (tab == WorkspaceTab.chat || tab == WorkspaceTab.board) && !session.needsOnboarding;
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -220,7 +310,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             onDrag: (dx) => _layout.inspectorWidth = _layout.inspectorWidth + (rtl ? dx : -dx),
             onReset: () => _layout.inspectorWidth = AppSettings.defaultInspectorWidth,
           ),
-          Inspector(session: session, width: _layout.inspectorWidth, onClose: () => _layout.inspectorOpen = false),
+          if (tab == WorkspaceTab.board)
+            StageInspector(
+              session: session,
+              width: _layout.inspectorWidth,
+              onClose: () => _layout.inspectorOpen = false,
+            )
+          else
+            Inspector(session: session, width: _layout.inspectorWidth, onClose: () => _layout.inspectorOpen = false),
         ],
       ],
     );
@@ -353,6 +450,7 @@ class _Rail extends StatelessWidget {
     final t = context.tokens;
     final items = [
       (WorkspaceTab.chat, 'agent', s.chat),
+      (WorkspaceTab.board, 'route', s.board),
       (WorkspaceTab.activity, 'runs', s.activity),
       (WorkspaceTab.skills, 'sparkle', s.skills),
       (WorkspaceTab.rules, 'shield', s.rules),

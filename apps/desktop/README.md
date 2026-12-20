@@ -6,11 +6,16 @@ as the terminal app ([`apps/cli`](../cli/README.md)): for each open project it s
 [`docs/plan/engine-protocol.md`](../../docs/plan/engine-protocol.md). Projects come from the one-shot
 `nasaq project list | new | add | remove --json` commands.
 
+The app is only UI over the engine (engine-protocol.md, "Logic lives in the engine"): every read or
+write of project data — rule files, the board layout, events, stage runs — goes through a protocol
+command, so the engine's tests cover it. The app adds layout and input handling.
+
 ## What it does
 
 - **Projects** (home): every registered folder with its path and when it was last opened; missing
   folders are greyed out. *Create project* (name, optional folder; default `~/NasaqProjects/<slug>`),
-  *Open folder* (a path, checked before it is added), *Remove from list* (the folder is not touched).
+  *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
+  system folder dialog (`file_selector`), and typing or pasting a path still works, *Remove from list* (the folder is not touched).
 - **Workspace**, one engine per project:
   - Top bar: the mark (back to projects), project name, permission mode badge (bypass in the danger
     colour, with a confirmation), model menu, and the state: *Idle*, *Working* (the live dot),
@@ -33,11 +38,25 @@ as the terminal app ([`apps/cli`](../cli/README.md)): for each open project it s
   - **Sidebars**: the left one (sections and recent conversations) collapses to icons; both it and
     the inspector on the right are resized by dragging their edge (double-click resets). Sizes are
     remembered.
+  - **Board** (Al-Lawha, first form): the pipeline stages from `list_stages` as nodes on a pan-and-zoom
+    canvas, joined in order; stages not built yet are dimmed and say *Not built yet*. Each node shows
+    its status live from `stage_started` / `stage_progress` / `stage_finished`: not run yet, running
+    (the live dot, step N of M and the progress message), done ✓, failed ✗, needs input, sent back.
+    *Run test stage* sends `run_stage` with `dummy` (one run at a time). Drag nodes to arrange them;
+    positions and the view come from `get_layout` and are saved with `save_layout` 0.6 s after the
+    last move. A minimap in the corner shows the visible part (click to move there); *Fit to view*.
+    Selecting a node shows what it consumes and produces, its gate and its last run (outcome, error,
+    questions, artifacts) in the inspector. The canvas stays left to right; labels follow the language.
   - **Rules**: the project's instructions (`NASAQ.md`, plus `AGENTS.md` / `CLAUDE.md` when present),
-    its permission rules (`.nasaq/policy.toml`) and the project file. Create `NASAQ.md` or the
-    permission rules from a starter, edit and save them here; permission rules are checked by the
-    engine before they're saved.
-  - **Activity**: the folder's event log (`events`, polled every second while open), filter by kind.
+    its permission rules (`.nasaq/policy.toml`) and the project file, read with `read_rule` and saved
+    with `write_rule`. *Create* asks the engine for its starter (`write_rule` with `create: true`).
+    The engine checks permission rules when saving; a problem shows under the editor.
+  - **Activity**: the folder's event log, live: the history comes from `events`, then
+    `subscribe_events` pushes each new event (from this app, a terminal session or a stage run) until
+    the view closes (`unsubscribe_events`); after an engine restart it subscribes again. Filter by kind.
+  - **Notices**: on a tab other than the one it concerns, an approval, a finished request or a finished
+    stage run shows a toast with *Open chat* / *Open board*. Successes close after 5 s; approvals and
+    failures stay until dismissed, and an approval's toast goes when it is answered.
   - **Skills**: what `list_skills` returns.
   - **Settings**: providers and *Connect provider* (the key field is masked; the engine keeps the key
     in the OS keychain), model, permission mode with what each one means, theme (Night, Day, System),
@@ -51,8 +70,8 @@ as the terminal app ([`apps/cli`](../cli/README.md)): for each open project it s
   spacing come from the brand theme; the fonts (IBM Plex Sans Arabic, IBM Plex Mono, SIL OFL) and
   icons are bundled.
 
-Not yet: a folder picker on the Projects screen (folders are typed or pasted, then checked), the canvas
-(pipeline.md §14), notifications and toasts beyond the basic snackbar, macOS.
+Not yet: the rest of the canvas (pipeline.md §14: request, source and plan nodes, gates), OS
+notifications, macOS.
 
 ## How it finds the engine
 
@@ -88,7 +107,10 @@ flutter run -d linux
 
 `tool/fake_engine.dart` speaks the same protocol with canned answers: it streams text, keeps a task
 list, asks one approval, runs fake tools (one fails), lists conversations, providers, models, skills
-and events, and implements `project list | new | add | remove`. A message containing `fail` fails,
+and events, pushes events after `subscribe_events`, lists stages and runs `dummy` in four steps
+(`FAKE_NASAQ_STAGE_OUTCOME` = `done`, `needs_input`, `send_back` or `failed` picks the ending), reads
+and writes rule files in the project folder (with starters and a rough policy check) and the layout
+in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
 `retry` shows a retry, `slow` streams slowly. Projects it creates live in `FAKE_NASAQ_HOME`
 (default: the temp folder); `FAKE_NASAQ_DISCONNECTED=1` starts without a provider to show onboarding.
 
@@ -114,9 +136,12 @@ flutter test
 ```
 
 Tests cover parsing and encoding every protocol message, the session reducer (streaming, tools,
-todos, approvals, queueing, history, events, errors, engine exit), engine lookup, the Markdown
-subset, and the workspace with a fake engine stream (a full request with an approval, Arabic
-right-to-left, onboarding, engine exit, keyboard shortcuts).
+todos, approvals, queueing, history, events, live events and resubscribing, stage runs, debounced
+layout saves, rules, errors, engine exit), engine lookup, the Markdown subset, and the workspace with
+a fake engine (`test/fake_link.dart` answers the board, rules and event commands like the engine): a
+full request with an approval, Arabic right-to-left, onboarding, engine exit, keyboard shortcuts, the
+Board (nodes from `stages`, *Run test stage*, live status, dragging saves the layout, details, Arabic,
+Day), Rules through `read_rule` / `write_rule`, live Activity, notices and the folder picker.
 
 ## Build
 
@@ -144,8 +169,8 @@ lib/
   state/                  settings.dart, projects_model.dart, workspace_session.dart (the reducer),
                           chat_items.dart
   l10n/strings.dart       English and Arabic side by side
-  ui/                     projects/, workspace/ (top bar, chat, composer, inspector, activity,
-                          skills, settings, onboarding, engine down), widgets/ (mark and live dot,
+  ui/                     projects/, workspace/ (top bar, chat, composer, inspector, board,
+                          activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets
 tool/                     fake_engine.dart, drive_main.dart
@@ -158,8 +183,12 @@ test/                     unit and widget tests
   buttons at the end; a *Projects* title, *Create project* (Tea Green on Night, Pine on Day) beside
   *Open folder*; one card per project with a folder tile, the name, the path in Mono and
   "Opened 2 h ago".
-- **Workspace**: a 200-wide rail (Chat, Activity, Skills, Settings) on the start side, the
+- **Workspace**: a 200-wide rail (Chat, Board, Activity, Skills, Rules, Settings) on the start side, the
   conversation in the middle with the composer at the bottom, and the inspector (380 wide,
-  collapsible) on the end side showing the selected tool step's output on Pitch Black.
+  collapsible) on the end side showing the selected tool step's output on Pitch Black, or on the
+  Board the selected stage.
+- **Board**: the canvas on `sunken` with a dot grid, stage cards (`surface`, `focus` outline when
+  selected, gate as an `info` pill), curved edges with arrowheads, the minimap at the bottom end and
+  one primary action, *Run test stage*.
   In Arabic the rail moves to the right and the inspector to the left; code, paths and tool output
   stay left to right.

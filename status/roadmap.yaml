@@ -25,24 +25,24 @@ milestones:
     exit: Create a project from CLI and desktop; events from a dummy stage appear live in both.
     items:
       - { title: "Rust workspace and crate layout", status: done }
-      - { title: "nasaq-domain (entities, IDs, events types)", status: in_progress, note: "Chat and tool types exist; project, request and event types to add" }
+      - { title: "nasaq-domain (entities, IDs, events types)", status: done, note: "Chat, tool, event and stage types; the project record lives in nasaq-projects" }
       - { title: "nasaq-storage (SQLite WAL, migrations, atomic files)", status: done, note: "Per-component migrations with a backup before upgrades" }
       - { title: "nasaq-events (append-only log, subscriptions)", status: done, note: "Terminal app records requests, tool steps and approvals; nasaq events -f follows live" }
       - { title: "nasaq-projects (project shell, project.toml, registry)", status: done, note: "nasaq project new/list/add/remove --json" }
-      - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: todo, note: "Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux" }
-      - { title: "nasaqd daemon with local IPC and event stream", status: in_progress, note: "First form: nasaq serve --stdio (docs/plan/engine-protocol.md), one engine per open project" }
-      - { title: "Stage trait and pipeline engine with a dummy stage", status: todo }
+      - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: done, note: "Command guard (ADR 0011): Job Objects / process groups stop the whole tree, Landlock keeps writes in the project on Linux; secrets stay in nasaq-secrets (keyring picks the backend). Linux tests run in WSL" }
+      - { title: "nasaqd daemon with local IPC and event stream", status: done, note: "nasaq serve --socket: per-user named pipe / Unix socket, an engine per connection's folder; subscribe_events streams every engine's events. The desktop still starts its own --stdio engines" }
+      - { title: "Stage trait and pipeline engine with a dummy stage", status: done, note: "nasaq-pipeline; nasaq stage list/run; run_stage and stage_* messages; events stage.started/progress/finished" }
       - { title: "Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts", status: done, note: "Windows verified end to end; Linux in CI" }
       - { title: "Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
       - { title: "Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
       - { title: "Saved conversations: --continue, --resume, /resume, nasaq sessions", status: done, note: "In the folder's SQLite database since storage landed; 0.1 JSON files imported" }
       - { title: "Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name", status: done, note: "ADR 0006 revision" }
       - { title: "Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't", status: done, note: "Checked in ConPTY on Windows; VTE and Konsole left to do it themselves" }
-      - { title: "CLI: project new / list / open", status: todo }
+      - { title: "CLI: project new / list / open", status: done, note: "Plus add and remove; open <id or name> starts a session there, --path prints the folder" }
       - { title: "Flutter desktop shell (Windows + Linux), Arabic/English, brand theme", status: done, note: "Over nasaq serve --stdio instead of FFI (ADR 0010); projects, chat with approvals, activity, skills, settings, onboarding. Windows exe verified against the real engine; Linux built in CI" }
       - { title: "Desktop: attachments (drop, Ctrl+V files and images, long pastes as chips), resizable and collapsible sidebars, Rules view", status: done, note: "Engine copies outside files into .nasaq/local/attachments/; list_rules and check_policy" }
-      - { title: "Desktop: canvas view, folder picker for projects, notifications", status: todo }
-      - { title: "Canvas C1: pan/zoom surface, static nodes and edges, minimap", status: todo }
+      - { title: "Desktop: canvas view, folder picker for projects, notifications", status: done, note: "Board tab; Choose… folder buttons; in-app toasts for approvals and finished requests and stage runs; Activity is live (subscribe_events); Rules read and write through the engine" }
+      - { title: "Canvas C1: pan/zoom surface, static nodes and edges, minimap", status: done, note: "Stages as nodes with live status, draggable, layout saved to .nasaq/canvas/layout.json through the engine" }
 
   - id: M1
     title: Providers and role runner
@@ -84,7 +84,7 @@ milestones:
     exit: Drop a task with a PDF and a theme file; request and source nodes appear with digests and requirements.
     items:
       - { title: "Request model; human and agent submitters; `nasaq task` and desktop composer", status: todo }
-      - { title: "Project shell creation; default NasaqProjects folder", status: todo }
+      - { title: "Project shell creation; default NasaqProjects folder", status: done, note: "Done early with nasaq-projects (M0)" }
       - { title: "Source ingest, SRC index and digests", status: todo }
       - { title: "Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in)", status: todo, note: "pipeline.md §5.5, ADR 0008" }
       - { title: "Qari for PDF: text layer per page (built in), OCR for pages without text", status: todo }

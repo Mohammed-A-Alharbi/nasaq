@@ -1475,7 +1475,7 @@ async fn trust(app: &mut App) -> Result<bool> {
     if cfg.is_trusted(&dir) {
         return Ok(true);
     }
-    let home = dirs::home_dir().is_some_and(|h| h == dir);
+    let home = nasaq_platform::paths::home_dir().is_ok_and(|h| h == dir);
     let look = app.look;
     let pal = look.pal;
     let mut body = vec![
@@ -1568,7 +1568,7 @@ fn matching_commands(typed: &str) -> Vec<(&'static str, &'static str)> {
 
 /// `path` with the home folder shown as `~`.
 fn home_short(path: &std::path::Path) -> String {
-    match dirs::home_dir().and_then(|h| path.strip_prefix(h).ok().map(|r| r.to_path_buf())) {
+    match nasaq_platform::paths::home_dir().ok().and_then(|h| path.strip_prefix(h).ok().map(|r| r.to_path_buf())) {
         Some(rest) if rest.as_os_str().is_empty() => "~".into(),
         Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
         None => path.display().to_string(),
@@ -1709,7 +1709,7 @@ mod tests {
 
     #[test]
     fn home_folder_is_shortened() {
-        let home = dirs::home_dir().expect("home");
+        let home = nasaq_platform::paths::home_dir().expect("home");
         assert_eq!(home_short(&home), "~");
         let inside = home.join("code").join("app");
         assert_eq!(home_short(&inside), format!("~{0}code{0}app", std::path::MAIN_SEPARATOR));

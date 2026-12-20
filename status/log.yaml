@@ -1,6 +1,21 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: M0 kernel finished
+    branch: feat/m0-kernel
+    areas: [L0, L8, docs]
+    summary: >-
+      nasaq-pipeline: the Stage contract, the planned stages (listed, not built yet) and a dummy test
+      stage whose runs are recorded as stage.* events. nasaq-platform: paths, shell choice, the
+      command guard (a stopped or timed-out command takes its whole process tree with it; Landlock
+      keeps writes in the project on Linux; --no-command-guard) and local sockets. `nasaq serve
+      --socket` is the first nasaqd: an engine per connection's folder over a per-user pipe or socket.
+      CLI: `nasaq stage list | run`, `nasaq project open`. The engine now owns rule files
+      (read_rule / write_rule with starters and the policy check), the canvas layout and live events
+      (subscribe_events), so the desktop app only draws: its new Board shows the stages live with a
+      minimap, Activity is live, folders can be picked, and toasts point to approvals and finished runs.
+      tests/serve_project.rs drives the real binary through all of it.
+  - date: 2026-12-20
     title: Desktop attachments, sidebars and the Rules view
     branch: feat/desktop-attachments-panels
     areas: [L8, docs]

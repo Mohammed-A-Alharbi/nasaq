@@ -41,11 +41,7 @@ fn schema_version() -> u32 {
 
 impl Config {
     pub fn path() -> Result<PathBuf> {
-        if let Ok(p) = std::env::var("NASAQ_CONFIG") {
-            return Ok(PathBuf::from(p));
-        }
-        let base = dirs::config_dir().context("no user config directory")?;
-        Ok(base.join("nasaq").join("config.json"))
+        Ok(nasaq_platform::paths::config_file()?)
     }
 
     pub fn load() -> Result<Self> {

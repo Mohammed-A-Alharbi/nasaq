@@ -98,15 +98,8 @@ pub fn note(items: &[Attached]) -> String {
 
 /// Creates the attachments folder, keeping `.nasaq/local/` out of git.
 fn prepare(root: &Path) -> Result<PathBuf> {
-    let local = root.join(".nasaq").join("local");
-    let dir = root.join(DIR);
-    std::fs::create_dir_all(&dir).with_context(|| format!("couldn't create {}", dir.display()))?;
-    let ignore = local.join(".gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, "# Local to this computer: never committed.\n*\n")
-            .with_context(|| format!("couldn't write {}", ignore.display()))?;
-    }
-    Ok(dir)
+    nasaq_storage::local_dir(root, "attachments")
+        .with_context(|| format!("couldn't create {}", root.join(DIR).display()))
 }
 
 /// `dir/name`, or `dir/stem-2.ext` and so on when taken. The name loses any folder part.

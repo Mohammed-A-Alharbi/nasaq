@@ -26,3 +26,4 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 | [0008](0008-source-readers.md) | Reading sources with Qurra: local first, capabilities not models | accepted |
 | [0009](0009-role-model-bindings.md) | The owner chooses each role's model | accepted |
 | [0010](0010-hiraf-folder-and-engine-protocol.md) | Built-in skills in `hiraf/`; front ends talk to `nasaq serve` | accepted |
+| [0011](0011-command-guard.md) | Command guard: Job Objects and process groups, plus Landlock on Linux | accepted |

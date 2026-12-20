@@ -27,6 +27,23 @@ int _int(Map<String, dynamic> j, String k) {
 
 bool _bool(Map<String, dynamic> j, String k) => j[k] == true;
 
+double _double(Map<String, dynamic> j, String k, [double fallback = 0]) {
+  final v = j[k];
+  if (v is num && v.isFinite) return v.toDouble();
+  if (v is String) return double.tryParse(v) ?? fallback;
+  return fallback;
+}
+
+/// A list of strings; objects in it give their `text` (or `question`, `path`) field.
+List<String> _strings(Map<String, dynamic> j, String k) {
+  final v = j[k];
+  if (v is! List) return const [];
+  return [
+    for (final e in v)
+      if (e is Map) (e['text'] ?? e['question'] ?? e['path'] ?? '').toString() else if (e != null) e.toString(),
+  ];
+}
+
 List<Map<String, dynamic>> _objects(Map<String, dynamic> j, String k) {
   final v = j[k];
   if (v is! List) return const [];
@@ -109,7 +126,41 @@ sealed class EngineMessage {
         req: _optStr(j, 'req'),
         items: [for (final e in _objects(j, 'items')) EventRecord.fromJson(e)],
       ),
-      'ok' => OkMessage(_optStr(j, 'req')),
+      'event' => EventMessage(
+        j['item'] is Map ? EventRecord.fromJson((j['item'] as Map).cast<String, dynamic>()) : EventRecord.empty,
+      ),
+      'stages' => StagesMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final s in _objects(j, 'items')) StageInfo.fromJson(s)],
+      ),
+      'stage_started' => StageStarted(run: _str(j, 'run'), stage: _str(j, 'stage')),
+      'stage_progress' => StageProgress(
+        run: _str(j, 'run'),
+        stage: _str(j, 'stage'),
+        step: _int(j, 'step'),
+        total: _int(j, 'total'),
+        message: _str(j, 'message'),
+      ),
+      'stage_finished' => StageFinished(
+        run: _str(j, 'run'),
+        stage: _str(j, 'stage'),
+        outcome: _str(j, 'outcome', 'done'),
+        artifacts: _strings(j, 'artifacts'),
+        questions: _strings(j, 'questions'),
+        error: _optStr(j, 'error'),
+      ),
+      'rule' => RuleMessage(
+        req: _optStr(j, 'req'),
+        name: _str(j, 'name'),
+        path: _str(j, 'path'),
+        text: _str(j, 'text'),
+        readOnly: _bool(j, 'read_only'),
+      ),
+      'layout' => LayoutMessage(
+        req: _optStr(j, 'req'),
+        layout: CanvasLayout.fromJson(j['layout'] is Map ? (j['layout'] as Map).cast<String, dynamic>() : const {}),
+      ),
+      'ok' => OkMessage(_optStr(j, 'req'), run: _optStr(j, 'run')),
       'error' => ErrorMessage(
         req: _optStr(j, 'req'),
         code: _str(j, 'code', 'failed'),
@@ -355,7 +406,6 @@ final class SkillInfo {
   final String name, hirfa, description, source;
 }
 
-/// Reply to `list_skills`.
 /// One of the project's rule files: `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, read by the
 /// agent), `policy` (permission rules) or `project` (the project file).
 final class RuleFile {
@@ -388,6 +438,7 @@ final class RulesMessage extends EngineMessage {
   final List<RuleFile> items;
 }
 
+/// Reply to `list_skills`.
 final class SkillsMessage extends EngineMessage {
   const SkillsMessage({this.req, required this.items});
   @override
@@ -409,6 +460,9 @@ final class EventRecord {
   final String kind;
   final String? request;
   final Map<String, dynamic> payload;
+
+  /// A placeholder for an `event` message without an item; seq 0 is never shown.
+  static const empty = EventRecord(seq: 0, tsMs: 0, kind: '', payload: {});
 }
 
 /// Reply to `events`.
@@ -419,11 +473,183 @@ final class EventsMessage extends EngineMessage {
   final List<EventRecord> items;
 }
 
-/// A command without a list reply succeeded.
-final class OkMessage extends EngineMessage {
-  const OkMessage(this.req);
+/// One new event, pushed after `subscribe_events`.
+final class EventMessage extends EngineMessage {
+  const EventMessage(this.item);
+  final EventRecord item;
+}
+
+/// A pipeline stage the engine knows, built or not.
+final class StageInfo {
+  const StageInfo({
+    required this.id,
+    required this.title,
+    this.consumes = const [],
+    this.produces = const [],
+    this.gate,
+    required this.available,
+  });
+  factory StageInfo.fromJson(Map<String, dynamic> j) => StageInfo(
+    id: _str(j, 'id'),
+    title: _str(j, 'title'),
+    consumes: _strings(j, 'consumes'),
+    produces: _strings(j, 'produces'),
+    gate: _optStr(j, 'gate'),
+    available: _bool(j, 'available'),
+  );
+  final String id, title;
+  final List<String> consumes, produces;
+
+  /// The human gate after this stage (`G1`…), if any.
+  final String? gate;
+
+  /// False for stages not built yet.
+  final bool available;
+}
+
+/// Reply to `list_stages`, in pipeline order.
+final class StagesMessage extends EngineMessage {
+  const StagesMessage({this.req, required this.items});
   @override
   final String? req;
+  final List<StageInfo> items;
+}
+
+/// A stage run begins.
+final class StageStarted extends EngineMessage {
+  const StageStarted({required this.run, required this.stage});
+  final String run, stage;
+}
+
+/// A stage reports progress: [step] of [total].
+final class StageProgress extends EngineMessage {
+  const StageProgress({
+    required this.run,
+    required this.stage,
+    required this.step,
+    required this.total,
+    required this.message,
+  });
+  final String run, stage, message;
+  final int step, total;
+}
+
+/// A stage run ends.
+final class StageFinished extends EngineMessage {
+  const StageFinished({
+    required this.run,
+    required this.stage,
+    required this.outcome,
+    this.artifacts = const [],
+    this.questions = const [],
+    this.error,
+  });
+  final String run, stage;
+
+  /// `done`, `needs_input`, `send_back` or `failed`.
+  final String outcome;
+
+  /// Paths relative to the project.
+  final List<String> artifacts;
+
+  /// What the stage asks, for `needs_input`.
+  final List<String> questions;
+  final String? error;
+}
+
+/// Reply to `read_rule`: one rule file's text.
+final class RuleMessage extends EngineMessage {
+  const RuleMessage({this.req, required this.name, required this.path, required this.text, required this.readOnly});
+  @override
+  final String? req;
+  final String name, path;
+
+  /// Empty when the file doesn't exist.
+  final String text;
+
+  /// True for files the engine manages (`.nasaq/project.toml`).
+  final bool readOnly;
+}
+
+/// A node's place on the canvas, in canvas units.
+final class NodePosition {
+  const NodePosition(this.x, this.y);
+  final double x, y;
+
+  @override
+  bool operator ==(Object other) => other is NodePosition && other.x == x && other.y == y;
+  @override
+  int get hashCode => Object.hash(x, y);
+}
+
+/// What part of the canvas is shown: the canvas origin is drawn at ([x], [y]) on screen, scaled by [zoom].
+final class CanvasViewport {
+  const CanvasViewport({this.x = 0, this.y = 0, this.zoom = 1});
+  final double x, y, zoom;
+
+  @override
+  bool operator ==(Object other) => other is CanvasViewport && other.x == x && other.y == y && other.zoom == zoom;
+  @override
+  int get hashCode => Object.hash(x, y, zoom);
+}
+
+/// The canvas layout stored in `.nasaq/canvas/layout.json`: node positions and the viewport.
+final class CanvasLayout {
+  const CanvasLayout({this.schema = 1, this.nodes = const {}, this.viewport = const CanvasViewport()});
+  factory CanvasLayout.fromJson(Map<String, dynamic> j) {
+    final nodes = j['nodes'] is Map ? (j['nodes'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+    final v = j['viewport'] is Map ? (j['viewport'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+    final zoom = _double(v, 'zoom', 1);
+    return CanvasLayout(
+      schema: j.containsKey('schema') ? _int(j, 'schema') : 1,
+      nodes: {
+        for (final e in nodes.entries)
+          if (e.value is Map)
+            e.key: NodePosition(
+              _double((e.value as Map).cast<String, dynamic>(), 'x'),
+              _double((e.value as Map).cast<String, dynamic>(), 'y'),
+            ),
+      },
+      viewport: CanvasViewport(x: _double(v, 'x'), y: _double(v, 'y'), zoom: zoom > 0 ? zoom : 1),
+    );
+  }
+
+  final int schema;
+  final Map<String, NodePosition> nodes;
+  final CanvasViewport viewport;
+
+  /// This layout with [id] at [p].
+  CanvasLayout withNode(String id, NodePosition p) =>
+      CanvasLayout(schema: schema, nodes: {...nodes, id: p}, viewport: viewport);
+
+  /// This layout with another viewport.
+  CanvasLayout withViewport(CanvasViewport v) => CanvasLayout(schema: schema, nodes: nodes, viewport: v);
+
+  Map<String, Object?> toJson() => {
+    'schema': schema,
+    'nodes': {
+      for (final e in nodes.entries) e.key: {'x': e.value.x, 'y': e.value.y},
+    },
+    'viewport': {'x': viewport.x, 'y': viewport.y, 'zoom': viewport.zoom},
+  };
+}
+
+/// Reply to `get_layout`.
+final class LayoutMessage extends EngineMessage {
+  const LayoutMessage({this.req, required this.layout});
+  @override
+  final String? req;
+  final CanvasLayout layout;
+}
+
+/// A command without a list reply succeeded.
+final class OkMessage extends EngineMessage {
+  const OkMessage(this.req, {this.run});
+  @override
+  final String? req;
+
+  /// The stage run id, in the reply to `run_stage`.
+  final String? run;
 }
 
 /// A command failed; the engine keeps running.
@@ -507,8 +733,32 @@ final class EngineCommand {
   /// Ask for the project's rule files.
   factory EngineCommand.listRules() => const EngineCommand('list_rules');
 
-  /// Check permission rules (TOML) before saving them; `ok` or an `error`.
-  factory EngineCommand.checkPolicy(String text) => EngineCommand('check_policy', {'text': text});
+  /// Read one rule file (a `name` from `rules`) → `rule`.
+  factory EngineCommand.readRule(String name) => EngineCommand('read_rule', {'name': name});
+
+  /// Write a rule file; the engine checks permission rules first. With [create], the engine writes
+  /// its starter instead of [text].
+  factory EngineCommand.writeRule(String name, {String text = '', bool create = false}) =>
+      EngineCommand('write_rule', {'name': name, if (create) 'create': true else 'text': text});
+
+  /// Push each new event (`event`) until [EngineCommand.unsubscribeEvents]; [after] replays from a seq.
+  factory EngineCommand.subscribeEvents({int? after}) => EngineCommand('subscribe_events', {'after': ?after});
+
+  /// Stop pushing events.
+  factory EngineCommand.unsubscribeEvents() => const EngineCommand('unsubscribe_events');
+
+  /// Ask for the pipeline stages → `stages`.
+  factory EngineCommand.listStages() => const EngineCommand('list_stages');
+
+  /// Run a stage (`dummy` for now) → `ok` with `run`, then `stage_*` messages.
+  factory EngineCommand.runStage(String stage, {Map<String, Object?>? input}) =>
+      EngineCommand('run_stage', {'stage': stage, 'input': ?input});
+
+  /// Ask for the canvas layout → `layout`.
+  factory EngineCommand.getLayout() => const EngineCommand('get_layout');
+
+  /// Save the canvas layout.
+  factory EngineCommand.saveLayout(CanvasLayout layout) => EngineCommand('save_layout', {'layout': layout.toJson()});
 
   /// Ask for events after [after].
   factory EngineCommand.events({int after = 0, int limit = 200}) =>

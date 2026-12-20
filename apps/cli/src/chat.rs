@@ -78,6 +78,8 @@ pub struct ChatOpts {
     pub append_system: Option<String>,
     pub mode: Option<CliMode>,
     pub no_tools: bool,
+    /// Run shell commands without the Linux write guard (`--no-command-guard`).
+    pub no_command_guard: bool,
     pub rules: Rules,
     pub verbose: bool,
     pub resume: Resume,
@@ -236,7 +238,12 @@ pub(crate) fn open_with(
     };
     let transcript = Transcript::new(&root, &prov.name, &cfg.model);
     let rec = Recorder::open(&root, opts.persist);
-    let agent = Agent::new(GatewayModel { http: http.clone(), conn }, cfg, policy, ToolContext::new(&root)?);
+    let agent = Agent::new(
+        GatewayModel { http: http.clone(), conn },
+        cfg,
+        policy,
+        ToolContext::new(&root)?.with_write_guard(!opts.no_command_guard),
+    );
     Ok(Session {
         agent,
         provider_name: prov.name.clone(),

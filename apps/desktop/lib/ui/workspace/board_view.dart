@@ -1,0 +1,737 @@
+import 'dart:math' as math;
+import 'dart:ui' show PointMode;
+
+import 'package:flutter/material.dart';
+
+import '../../brand/nasaq_theme.dart';
+import '../../engine/protocol.dart';
+import '../../state/workspace_session.dart';
+import '../../l10n/strings.dart';
+import '../context.dart';
+import '../widgets/mark.dart';
+import '../widgets/markdown.dart' show directionOf;
+import '../widgets/nasaq_icon.dart';
+import 'inspector.dart';
+
+/// The size of a stage node on the board, in canvas units.
+const stageNodeSize = Size(240, 124);
+
+/// The stage the board's primary action runs.
+const testStage = 'dummy';
+
+const _gapX = 304.0;
+const _minZoom = 0.25, _maxZoom = 2.5;
+
+/// Where a stage sits when the layout has no position for it: in a row, in pipeline order.
+NodePosition defaultNodePosition(int index) => NodePosition(64 + index * _gapX, 120);
+
+/// The label for a node's status.
+String stageStatusLabel(S s, StageStatus status) => switch (status) {
+  StageStatus.idle => s.stageIdle,
+  StageStatus.running => s.running,
+  StageStatus.done => s.stageDone,
+  StageStatus.needsInput => s.stageNeedsInput,
+  StageStatus.sendBack => s.stageSentBack,
+  StageStatus.failed => s.outcomeFailed,
+};
+
+/// Al-Lawha, first form: the pipeline stages from `list_stages` as nodes on a pan-and-zoom canvas,
+/// joined in order, with live status from `stage_*` messages and a minimap. Positions and the view
+/// are loaded with `get_layout` and saved with `save_layout`. The canvas is left to right like code;
+/// its labels follow the app's language.
+class BoardView extends StatefulWidget {
+  const BoardView({super.key, required this.session, this.onStageSelected});
+  final WorkspaceSession session;
+
+  /// Called after a node is selected, so the workspace can open the inspector.
+  final VoidCallback? onStageSelected;
+
+  @override
+  State<BoardView> createState() => _BoardViewState();
+}
+
+class _BoardViewState extends State<BoardView> {
+  final _tc = TransformationController();
+  bool _viewportApplied = false;
+  Size _viewSize = Size.zero;
+
+  /// The node being dragged and where it is now; saved to the session when the drag ends.
+  String? _dragId;
+  Offset _dragPos = Offset.zero;
+
+  WorkspaceSession get session => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    _tc.addListener(_onViewport);
+  }
+
+  @override
+  void dispose() {
+    _tc.removeListener(_onViewport);
+    _tc.dispose();
+    super.dispose();
+  }
+
+  void _onViewport() {
+    final m = _tc.value;
+    final tr = m.getTranslation();
+    session.setViewport(CanvasViewport(x: tr.x, y: tr.y, zoom: m.getMaxScaleOnAxis()));
+  }
+
+  static Matrix4 _matrix(double x, double y, double zoom) =>
+      Matrix4.diagonal3Values(zoom, zoom, 1)..setTranslationRaw(x, y, 0);
+
+  /// Shows the saved viewport once, when the layout first arrives.
+  void _applyViewportOnce() {
+    final layout = session.layout;
+    if (_viewportApplied || layout == null) return;
+    _viewportApplied = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final v = layout.viewport;
+      _tc.value = _matrix(v.x, v.y, v.zoom.clamp(_minZoom, _maxZoom));
+    });
+  }
+
+  Offset _positionOf(String id, int index) {
+    if (_dragId == id) return _dragPos;
+    final p = session.layout?.nodes[id] ?? defaultNodePosition(index);
+    return Offset(p.x, p.y);
+  }
+
+  List<Rect> _rects(List<StageInfo> stages) => [
+    for (var i = 0; i < stages.length; i++) _positionOf(stages[i].id, i) & stageNodeSize,
+  ];
+
+  StageStatus _status(StageInfo st) => session.stageRuns[st.id]?.status ?? StageStatus.idle;
+
+  void _fit(List<Rect> rects) {
+    if (rects.isEmpty || _viewSize.isEmpty) return;
+    final b = rects.reduce((a, r) => a.expandToInclude(r)).inflate(48);
+    final zoom = math
+        .min(math.min(_viewSize.width / b.width, _viewSize.height / b.height), 1.2)
+        .clamp(_minZoom, _maxZoom);
+    final x = (_viewSize.width - b.width * zoom) / 2 - b.left * zoom;
+    final y = (_viewSize.height - b.height * zoom) / 2 - b.top * zoom;
+    _tc.value = _matrix(x, y, zoom);
+  }
+
+  /// Centres the view on canvas point [p].
+  void _centreOn(Offset p) {
+    final zoom = _tc.value.getMaxScaleOnAxis();
+    _tc.value = _matrix(_viewSize.width / 2 - p.dx * zoom, _viewSize.height / 2 - p.dy * zoom, zoom);
+  }
+
+  Future<void> _runTest() async {
+    await session.runStage(testStage);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final stages = session.stages;
+    _applyViewportOnce();
+    final test = stages?.where((st) => st.id == testStage).firstOrNull;
+    final canRun = stages != null && (test == null || test.available) && !session.stageRunning;
+    final rects = stages == null ? const <Rect>[] : _rects(stages);
+    return Padding(
+      padding: const EdgeInsets.all(NasaqSpace.s6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.board, style: context.text.displaySmall),
+                    const SizedBox(height: NasaqSpace.s1),
+                    Text(s.boardLead, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: NasaqSpace.s4),
+              TextButton(onPressed: rects.isEmpty ? null : () => _fit(rects), child: Text(s.fitBoard)),
+              const SizedBox(width: NasaqSpace.s2),
+              FilledButton.icon(
+                onPressed: canRun ? _runTest : null,
+                icon: NasaqIcon('play', size: 16, color: canRun ? context.colors.onPrimary : t.textSubtle),
+                label: Text(s.runTestStage),
+              ),
+            ],
+          ),
+          const SizedBox(height: NasaqSpace.s4),
+          Expanded(
+            child: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: t.sunken,
+                borderRadius: BorderRadius.circular(NasaqRadius.lg),
+                border: Border.all(color: t.border),
+              ),
+              child: stages == null
+                  ? const Center(child: NasaqMark(size: 40, loading: true))
+                  : stages.isEmpty
+                  ? Center(
+                      child: Text(s.noStages, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
+                    )
+                  : _canvas(context, stages, rects),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _canvas(BuildContext context, List<StageInfo> stages, List<Rect> rects) {
+    final t = context.tokens;
+    final bounds = rects.reduce((a, r) => a.expandToInclude(r));
+    final size = Size(math.max(2400, bounds.right + 800), math.max(1400, bounds.bottom + 600));
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          _viewSize = constraints.biggest;
+          return Stack(
+            children: [
+              Positioned.fill(
+                child: InteractiveViewer(
+                  key: const ValueKey('board-canvas'),
+                  transformationController: _tc,
+                  constrained: false,
+                  boundaryMargin: const EdgeInsets.all(double.infinity),
+                  minScale: _minZoom,
+                  maxScale: _maxZoom,
+                  child: SizedBox.fromSize(
+                    size: size,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => session.selectStage(null),
+                            child: CustomPaint(
+                              painter: _EdgePainter(
+                                rects: rects,
+                                available: [for (final st in stages) st.available],
+                                grid: t.border,
+                                edge: t.borderStrong,
+                                dim: t.border,
+                              ),
+                            ),
+                          ),
+                        ),
+                        for (var i = 0; i < stages.length; i++)
+                          Positioned(left: rects[i].left, top: rects[i].top, child: _node(stages[i], rects[i].topLeft)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              PositionedDirectional(
+                end: NasaqSpace.s4,
+                bottom: NasaqSpace.s4,
+                child: _Minimap(
+                  controller: _tc,
+                  rects: rects,
+                  selected: [for (final st in stages) st.id == session.selectedStage],
+                  viewSize: _viewSize,
+                  onJump: _centreOn,
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _node(StageInfo st, Offset at) {
+    return GestureDetector(
+      key: ValueKey('stage-${st.id}'),
+      onTap: () {
+        session.selectStage(st.id);
+        widget.onStageSelected?.call();
+      },
+      onPanStart: (_) => setState(() {
+        _dragId = st.id;
+        _dragPos = at;
+      }),
+      onPanUpdate: (d) => setState(() {
+        final p = _dragPos + d.delta;
+        _dragPos = Offset(math.max(0, p.dx), math.max(0, p.dy));
+      }),
+      onPanEnd: (_) => _endDrag(),
+      onPanCancel: _endDrag,
+      child: MouseRegion(
+        cursor: _dragId == st.id ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: StageNode(
+          stage: st,
+          status: _status(st),
+          run: session.stageRuns[st.id],
+          selected: session.selectedStage == st.id,
+        ),
+      ),
+    );
+  }
+
+  void _endDrag() {
+    final id = _dragId;
+    if (id == null) return;
+    session.moveNode(id, NodePosition(_dragPos.dx.roundToDouble(), _dragPos.dy.roundToDouble()));
+    setState(() => _dragId = null);
+  }
+}
+
+/// One stage on the board: title, id, gate, status and progress.
+class StageNode extends StatelessWidget {
+  const StageNode({super.key, required this.stage, required this.status, this.run, this.selected = false});
+  final StageInfo stage;
+  final StageStatus status;
+  final StageRun? run;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final dir = Directionality.of(context);
+    final appDir = s.isArabic ? TextDirection.rtl : TextDirection.ltr;
+    final r = run;
+    final progress = status == StageStatus.running && r != null && r.total > 0;
+    final node = Container(
+      width: stageNodeSize.width,
+      height: stageNodeSize.height,
+      padding: const EdgeInsets.all(NasaqSpace.s3),
+      decoration: BoxDecoration(
+        color: selected ? t.raised : t.surface,
+        borderRadius: BorderRadius.circular(NasaqRadius.md),
+        border: Border.all(color: selected ? t.focus : t.borderStrong, width: selected ? 2 : 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  stage.title.isEmpty ? stage.id : stage.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textDirection: directionOf(stage.title, appDir),
+                  style: context.text.titleSmall,
+                ),
+              ),
+              if (stage.gate != null) ...[const SizedBox(width: NasaqSpace.s2), GateChip(stage.gate!)],
+            ],
+          ),
+          Text(stage.id, style: context.mono(color: t.textSubtle, size: 11), maxLines: 1),
+          const Spacer(),
+          Directionality(
+            textDirection: appDir,
+            child: Row(
+              children: [
+                StageStatusIcon(status: stage.available ? status : null),
+                const SizedBox(width: NasaqSpace.s2),
+                Expanded(
+                  child: Text(
+                    stage.available ? stageStatusLabel(s, status) : s.notBuiltYet,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.labelMedium?.copyWith(color: _statusColor(t, stage.available ? status : null)),
+                  ),
+                ),
+                if (progress)
+                  Text(s.stepOf(r.step, r.total), style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+              ],
+            ),
+          ),
+          if (progress) ...[
+            const SizedBox(height: NasaqSpace.s1),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(NasaqRadius.pill),
+              child: LinearProgressIndicator(
+                value: (r.step / r.total).clamp(0, 1).toDouble(),
+                minHeight: 4,
+                color: t.dot,
+                backgroundColor: t.sunken,
+              ),
+            ),
+            if (r.message.isNotEmpty)
+              Text(
+                r.message,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textDirection: directionOf(r.message, dir),
+                style: context.text.bodySmall?.copyWith(color: t.textMuted, fontSize: 11),
+              ),
+          ],
+        ],
+      ),
+    );
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: stage.title,
+      child: stage.available ? node : Opacity(opacity: 0.5, child: node),
+    );
+  }
+}
+
+Color _statusColor(NasaqTokens t, StageStatus? status) => switch (status) {
+  null || StageStatus.idle => t.textMuted,
+  StageStatus.running => t.text,
+  StageStatus.done => t.success,
+  StageStatus.needsInput || StageStatus.sendBack => t.warning,
+  StageStatus.failed => t.danger,
+};
+
+/// The status mark of a stage: the live dot while it runs, ✓ done, ✗ failed, ? needs input;
+/// a lock for a stage not built yet ([status] null).
+class StageStatusIcon extends StatelessWidget {
+  const StageStatusIcon({super.key, required this.status});
+  final StageStatus? status;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final c = _statusColor(t, status);
+    return SizedBox.square(
+      dimension: 16,
+      child: Center(
+        child: switch (status) {
+          null => NasaqIcon('lock', size: 14, color: c),
+          StageStatus.idle => Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: t.textSubtle, width: 1.5),
+            ),
+          ),
+          StageStatus.running => const LiveDot(size: 7),
+          StageStatus.done => NasaqIcon('check', size: 16, color: c),
+          StageStatus.failed => NasaqIcon('close', size: 16, color: c),
+          StageStatus.needsInput => NasaqIcon('help', size: 16, color: c),
+          StageStatus.sendBack => NasaqIcon('warning', size: 16, color: c),
+        },
+      ),
+    );
+  }
+}
+
+/// A gate id (`G1`…) as a small pill.
+class GateChip extends StatelessWidget {
+  const GateChip(this.gate, {super.key});
+  final String gate;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2, vertical: 1),
+      decoration: BoxDecoration(color: t.infoSoft, borderRadius: BorderRadius.circular(NasaqRadius.pill)),
+      child: Text(
+        gate,
+        style: context.mono(color: t.info, size: 11, weight: FontWeight.w500),
+      ),
+    );
+  }
+}
+
+/// Edges between consecutive stages over a dot grid.
+class _EdgePainter extends CustomPainter {
+  _EdgePainter({
+    required this.rects,
+    required this.available,
+    required this.grid,
+    required this.edge,
+    required this.dim,
+  });
+  final List<Rect> rects;
+  final List<bool> available;
+  final Color grid, edge, dim;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dots = Paint()
+      ..color = grid
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    const step = 32.0;
+    canvas.drawPoints(PointMode.points, [
+      for (var x = step; x < size.width; x += step)
+        for (var y = step; y < size.height; y += step) Offset(x, y),
+    ], dots);
+    for (var i = 0; i + 1 < rects.length; i++) {
+      final a = rects[i].centerRight, b = rects[i + 1].centerLeft;
+      final on = available[i] && available[i + 1];
+      final paint = Paint()
+        ..color = on ? edge : dim
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = on ? 2 : 1.5
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final bend = math.max(48.0, (b.dx - a.dx).abs() / 2);
+      final path = Path()
+        ..moveTo(a.dx, a.dy)
+        ..cubicTo(a.dx + bend, a.dy, b.dx - bend, b.dy, b.dx, b.dy);
+      canvas.drawPath(path, paint);
+      canvas.drawPath(
+        Path()
+          ..moveTo(b.dx - 8, b.dy - 5)
+          ..lineTo(b.dx, b.dy)
+          ..lineTo(b.dx - 8, b.dy + 5),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_EdgePainter old) =>
+      old.rects.length != rects.length ||
+      [for (var i = 0; i < rects.length; i++) old.rects[i] != rects[i]].any((x) => x) ||
+      old.grid != grid ||
+      old.edge != edge;
+}
+
+/// The board in small, with the visible part outlined; click or drag to move the view.
+class _Minimap extends StatelessWidget {
+  const _Minimap({
+    required this.controller,
+    required this.rects,
+    required this.selected,
+    required this.viewSize,
+    required this.onJump,
+  });
+  final TransformationController controller;
+  final List<Rect> rects;
+  final List<bool> selected;
+  final Size viewSize;
+  final ValueChanged<Offset> onJump;
+
+  static const size = Size(200, 120);
+
+  Rect _world() => rects.reduce((a, r) => a.expandToInclude(r)).inflate(120);
+
+  Offset _toCanvas(Offset local) {
+    final w = _world();
+    final scale = math.min(size.width / w.width, size.height / w.height);
+    final pad = Offset((size.width - w.width * scale) / 2, (size.height - w.height * scale) / 2);
+    return (local - pad) / scale + w.topLeft;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    return Tooltip(
+      message: context.s.minimapHint,
+      waitDuration: const Duration(seconds: 1),
+      child: Container(
+        key: const ValueKey('board-minimap'),
+        width: size.width,
+        height: size.height,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: t.raised,
+          borderRadius: BorderRadius.circular(NasaqRadius.md),
+          border: Border.all(color: t.border),
+        ),
+        child: GestureDetector(
+          onTapDown: (d) => onJump(_toCanvas(d.localPosition)),
+          onPanUpdate: (d) => onJump(_toCanvas(d.localPosition)),
+          child: AnimatedBuilder(
+            animation: controller,
+            builder: (context, _) => CustomPaint(
+              size: size,
+              painter: _MinimapPainter(
+                world: _world(),
+                rects: rects,
+                selected: selected,
+                matrix: controller.value,
+                viewSize: viewSize,
+                node: t.borderStrong,
+                nodeSelected: t.focus,
+                view: t.focus,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MinimapPainter extends CustomPainter {
+  _MinimapPainter({
+    required this.world,
+    required this.rects,
+    required this.selected,
+    required this.matrix,
+    required this.viewSize,
+    required this.node,
+    required this.nodeSelected,
+    required this.view,
+  });
+  final Rect world;
+  final List<Rect> rects;
+  final List<bool> selected;
+  final Matrix4 matrix;
+  final Size viewSize;
+  final Color node, nodeSelected, view;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = math.min(size.width / world.width, size.height / world.height);
+    final pad = Offset((size.width - world.width * scale) / 2, (size.height - world.height * scale) / 2);
+    Rect map(Rect r) => Rect.fromLTWH(
+      pad.dx + (r.left - world.left) * scale,
+      pad.dy + (r.top - world.top) * scale,
+      r.width * scale,
+      r.height * scale,
+    );
+    for (var i = 0; i < rects.length; i++) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(map(rects[i]), const Radius.circular(2)),
+        Paint()..color = selected[i] ? nodeSelected : node,
+      );
+    }
+    final zoom = matrix.getMaxScaleOnAxis();
+    final tr = matrix.getTranslation();
+    if (zoom <= 0 || viewSize.isEmpty) return;
+    final visible = Rect.fromLTWH(-tr.x / zoom, -tr.y / zoom, viewSize.width / zoom, viewSize.height / zoom);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(map(visible), const Radius.circular(3)),
+      Paint()
+        ..color = view
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MinimapPainter old) => true;
+}
+
+/// The selected stage in the inspector: what it consumes and produces, its gate and its last run.
+class StageInspector extends StatelessWidget {
+  const StageInspector({super.key, required this.session, required this.onClose, this.width = 380});
+  final WorkspaceSession session;
+  final VoidCallback onClose;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final id = session.selectedStage;
+    final st = id == null ? null : session.stages?.where((x) => x.id == id).firstOrNull;
+    if (st == null) return InspectorPanel(onClose: onClose, width: width, child: InspectorHint(s.selectStageHint));
+    final run = session.stageRuns[st.id];
+    final status = run?.status ?? StageStatus.idle;
+    Widget label(String text) => Padding(
+      padding: const EdgeInsets.only(top: NasaqSpace.s4, bottom: NasaqSpace.s2),
+      child: Text(text, style: context.text.labelMedium),
+    );
+    Widget monoList(List<String> items) => items.isEmpty
+        ? Text(s.nothing, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
+        : Wrap(
+            spacing: NasaqSpace.s2,
+            runSpacing: NasaqSpace.s2,
+            children: [
+              for (final i in items)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: t.sunken,
+                    borderRadius: BorderRadius.circular(NasaqRadius.xs),
+                    border: Border.all(color: t.border),
+                  ),
+                  child: MonoText(i, size: 12),
+                ),
+            ],
+          );
+    return InspectorPanel(
+      onClose: onClose,
+      width: width,
+      child: ListView(
+        padding: const EdgeInsets.all(NasaqSpace.s4),
+        children: [
+          Text(s.stageDetails, style: context.text.labelSmall?.copyWith(color: t.textSubtle)),
+          const SizedBox(height: NasaqSpace.s1),
+          Text(st.title.isEmpty ? st.id : st.title, style: context.text.titleMedium),
+          MonoText(st.id, color: t.textMuted, size: 12),
+          const SizedBox(height: NasaqSpace.s3),
+          Row(
+            children: [
+              StageStatusIcon(status: st.available ? status : null),
+              const SizedBox(width: NasaqSpace.s2),
+              Text(
+                st.available ? stageStatusLabel(s, status) : s.notBuiltYet,
+                style: context.text.labelMedium?.copyWith(color: _statusColor(t, st.available ? status : null)),
+              ),
+            ],
+          ),
+          label(s.consumes),
+          monoList(st.consumes),
+          label(s.produces),
+          monoList(st.produces),
+          label(s.gate),
+          if (st.gate == null)
+            Text(s.noGate, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
+          else
+            Row(
+              children: [
+                GateChip(st.gate!),
+                const SizedBox(width: NasaqSpace.s2),
+                Expanded(child: Text(s.gateAfter(st.gate!), style: context.text.bodySmall)),
+              ],
+            ),
+          label(s.lastRun),
+          if (run == null)
+            Text(s.noRunYet, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
+          else ...[
+            Row(
+              children: [
+                Expanded(child: MonoText(s.runId(run.run), color: t.textMuted, size: 12)),
+                if (run.finishedAt != null)
+                  Text(
+                    s.duration(run.finishedAt!.difference(run.startedAt)),
+                    style: context.text.bodySmall?.copyWith(color: t.textMuted),
+                  ),
+              ],
+            ),
+            if (run.status == StageStatus.running && run.total > 0) ...[
+              const SizedBox(height: NasaqSpace.s2),
+              Text(
+                run.message.isEmpty
+                    ? s.stepOf(run.step, run.total)
+                    : '${s.stepOf(run.step, run.total)} · ${run.message}',
+                style: context.text.bodySmall,
+              ),
+            ],
+            if (run.error != null && run.error!.isNotEmpty) ...[
+              const SizedBox(height: NasaqSpace.s2),
+              TerminalOutput(run.error!),
+            ],
+            if (run.questions.isNotEmpty) ...[
+              label(s.questions),
+              for (final q in run.questions)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: NasaqSpace.s1),
+                  child: Text('• $q', style: context.text.bodySmall?.copyWith(color: t.text)),
+                ),
+            ],
+            label(s.artifacts),
+            monoList(run.artifacts),
+          ],
+        ],
+      ),
+    );
+  }
+}

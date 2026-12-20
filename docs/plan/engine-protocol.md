@@ -9,9 +9,24 @@ desktop app ──stdin (commands)──► nasaq serve --stdio -C <project fold
             ◄─stdout (messages)──
 ```
 
-This is the first form of `nasaqd` (pipeline.md §3.4): the same engine as the terminal app, so a
-feature added to the engine shows up in both. Later the same messages travel over a named pipe
-(Windows) or a Unix socket (Linux) to a long-running daemon.
+This is the same engine as the terminal app, so a feature added to the engine shows up in both.
+
+## The engine service: `nasaq serve --socket`
+
+`nasaq serve --socket` is the first form of `nasaqd` (pipeline.md §3.4): one long-running service per
+user, listening on a local socket only that user can reach: `\\.\pipe\nasaq-<user>-nasaqd` on Windows,
+`$XDG_RUNTIME_DIR/nasaq/nasaqd.sock` on Linux (else a 0700 folder in the temp dir). A connection's
+first line chooses:
+
+| First line | Then |
+|---|---|
+| `{"cmd":"open","dir":"<folder>"}` | The connection is an engine for that folder: the same messages and commands as `--stdio`, starting with `ready`. Closing the connection ends that engine |
+| `{"cmd":"ping"}` | `{"type":"pong","protocol","version","pid"}`, then the connection closes |
+
+`nasaq serve --socket --status` reports whether the service is running (exit code 1 when it isn't).
+Every engine records into its folder's event log, so `subscribe_events` shows work from any engine,
+service or terminal, in that folder. The desktop app still starts `--stdio` engines itself; moving it
+to the service is a later step.
 
 ## Rules
 
@@ -53,7 +68,14 @@ feature added to the engine shows up in both. Later the same messages travel ove
 | `providers` | `req`, `items`: `[{"name","kind","default_model","is_default"}]` | Reply to `list_providers` |
 | `models` | `req`, `provider`, `items`: `["id", …]` | Reply to `list_models` |
 | `skills` | `req`, `items`: `[{"name","hirfa","description","source"}]` | Reply to `list_skills` |
-| `rules` | `req`, `items`: `[{"kind","name","path","exists","truncated"}]`; `kind` is `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, all read when present), `policy` (`.nasaq/policy.toml`) or `project` (`.nasaq/project.toml`); `truncated`: longer than the agent reads | Reply to `list_rules` |
+| `event` | `item`: one event record, as in `events` | After `subscribe_events`, for each new event in the folder's log, whoever wrote it (this engine, a terminal session, a stage run in another process); in `seq` order |
+| `stages` | `req`, `items`: `[{"id","title","consumes":[…],"produces":[…],"gate","available"}]` in pipeline order; `gate` is `null` or a gate id (`G1`…); `available` is false for stages not built yet | Reply to `list_stages` |
+| `stage_started` | `run`, `stage` | A stage run begins |
+| `stage_progress` | `run`, `stage`, `step`, `total`, `message` | A stage reports progress |
+| `stage_finished` | `run`, `stage`, `outcome` (`done`, `needs_input`, `send_back`, `failed`), `artifacts` (paths relative to the project), `questions` (for `needs_input`), `error` (for `failed`) | A stage run ends |
+| `rule` | `req`, `name`, `path`, `text` (empty when the file doesn't exist), `read_only` (true for `.nasaq/project.toml`) | Reply to `read_rule` |
+| `layout` | `req`, `layout`: `{"schema":1,"nodes":{"<id>":{"x","y"}},"viewport":{"x","y","zoom"}}` | Reply to `get_layout`: the canvas layout from `.nasaq/canvas/layout.json` (defaults when missing) |
+| `rules` | `req`, `items`: `[{"kind","name","path","exists","truncated","starter"}]`; `starter`: `write_rule` can create it from a starter; `kind` is `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, all read when present), `policy` (`.nasaq/policy.toml`) or `project` (`.nasaq/project.toml`); `truncated`: longer than the agent reads | Reply to `list_rules` |
 | `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events`; a finished request's events are in the log before its `request_finished` is sent |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed |
@@ -75,9 +97,24 @@ feature added to the engine shows up in both. Later the same messages travel ove
 | `add_provider` | `key`, `provider` (optional; detected from the key), `model` (optional) | Saves the key in the OS keychain, checks it → `ok` + `state`, or `error` |
 | `list_skills` | | → `skills` |
 | `list_rules` | | → `rules` (also while busy) |
-| `check_policy` | `text` | → `ok`, or `error` with what's wrong in these permission rules (also while busy). Front ends check before saving `policy.toml` |
+| `check_policy` | `text` | → `ok`, or `error` with what's wrong in these permission rules (also while busy) |
+| `read_rule` | `name` (a `name` from `rules`) | → `rule` (also while busy) |
+| `write_rule` | `name` (a `name` from `rules`, not `.nasaq/project.toml`), `text`; `create: true` writes the starter instead of `text` | → `ok`, or `error`. Permission rules are checked first; the file is written atomically (also while busy). Front ends never write rule files themselves |
+| `subscribe_events` | `after` (optional `seq`; default: only new events) | → `ok`, then `event` messages until `unsubscribe_events` (also while busy) |
+| `unsubscribe_events` | | → `ok` |
+| `list_stages` | | → `stages` (also while busy) |
+| `run_stage` | `stage` (an available stage id; `dummy` for now), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
+| `get_layout` | | → `layout` (also while busy) |
+| `save_layout` | `layout` | → `ok`; written atomically to `.nasaq/canvas/layout.json` (also while busy) |
 | `events` | `after` (seq, default 0), `limit` (default 200) | → `events` |
 | `shutdown` | | Saves and exits |
+
+## Logic lives in the engine
+
+Everything a front end shows comes from these messages, and everything it changes goes through
+these commands: it never reads or writes project files itself (rules, layout, attachments) and holds
+no project logic. So the engine's tests, run with `cargo test` against `nasaq serve --stdio`, cover
+what both front ends do; a front end adds only layout and input handling.
 
 ## Example
 

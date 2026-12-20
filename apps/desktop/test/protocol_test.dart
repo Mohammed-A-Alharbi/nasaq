@@ -102,6 +102,73 @@ void main() {
       expect(EngineMessage.parseLine('{"type":"canvas_node","x":1}'), isA<UnknownMessage>());
     });
 
+    test('event: one record pushed after subscribe_events', () {
+      final e = EngineMessage.parseLine(
+        '{"type":"event","item":{"seq":42,"ts_ms":9,"kind":"stage.finished","payload":{"outcome":"done"}}}',
+      ) as EventMessage;
+      expect((e.item.seq, e.item.kind, e.item.payload['outcome']), (42, 'stage.finished', 'done'));
+      expect((EngineMessage.parseLine('{"type":"event"}') as EventMessage).item.seq, 0);
+    });
+
+    test('stages in pipeline order, with gate and availability', () {
+      final m = EngineMessage.parseLine(
+        '{"type":"stages","req":"d1","items":['
+        '{"id":"dummy","title":"Test stage","consumes":["request"],"produces":["dummy.json"],"gate":null,"available":true},'
+        '{"id":"plan","title":"Plan","consumes":["request.yaml"],"produces":["mimar.yaml"],"gate":"G1","available":false}]}',
+      ) as StagesMessage;
+      expect(m.req, 'd1');
+      expect(m.items.map((s) => s.id), ['dummy', 'plan']);
+      expect(m.items.first.gate, isNull);
+      expect(m.items.first.available, isTrue);
+      expect(m.items.last.gate, 'G1');
+      expect(m.items.last.available, isFalse);
+      expect(m.items.last.produces, ['mimar.yaml']);
+    });
+
+    test('stage_started, stage_progress, stage_finished', () {
+      final s = EngineMessage.parseLine('{"type":"stage_started","run":"r1","stage":"dummy"}') as StageStarted;
+      expect((s.run, s.stage), ('r1', 'dummy'));
+      final p = EngineMessage.parseLine(
+        '{"type":"stage_progress","run":"r1","stage":"dummy","step":2,"total":4,"message":"Checking"}',
+      ) as StageProgress;
+      expect((p.step, p.total, p.message), (2, 4, 'Checking'));
+      final f = EngineMessage.parseLine(
+        '{"type":"stage_finished","run":"r1","stage":"dummy","outcome":"needs_input","artifacts":[".nasaq/runs/r1/a.json"],"questions":["Which folder?",{"text":"Which branch?"}]}',
+      ) as StageFinished;
+      expect(f.outcome, 'needs_input');
+      expect(f.artifacts, ['.nasaq/runs/r1/a.json']);
+      expect(f.questions, ['Which folder?', 'Which branch?']);
+      expect(f.error, isNull);
+      final failed = EngineMessage.parseLine(
+        '{"type":"stage_finished","run":"r2","stage":"dummy","outcome":"failed","error":"boom"}',
+      ) as StageFinished;
+      expect(failed.error, 'boom');
+      expect(failed.artifacts, isEmpty);
+    });
+
+    test('rule and layout replies', () {
+      final r = EngineMessage.parseLine(
+        '{"type":"rule","req":"d2","name":".nasaq/project.toml","path":"/p/.nasaq/project.toml","text":"id = 1\\n","read_only":true}',
+      ) as RuleMessage;
+      expect((r.req, r.name, r.text, r.readOnly), ('d2', '.nasaq/project.toml', 'id = 1\n', true));
+      final l = EngineMessage.parseLine(
+        '{"type":"layout","req":"d3","layout":{"schema":1,"nodes":{"dummy":{"x":10,"y":20.5}},"viewport":{"x":-5,"y":3,"zoom":0.8}}}',
+      ) as LayoutMessage;
+      expect(l.req, 'd3');
+      expect(l.layout.nodes['dummy'], const NodePosition(10, 20.5));
+      expect(l.layout.viewport, const CanvasViewport(x: -5, y: 3, zoom: 0.8));
+      final empty = (EngineMessage.parseLine('{"type":"layout","layout":{}}') as LayoutMessage).layout;
+      expect(empty.schema, 1);
+      expect(empty.nodes, isEmpty);
+      expect(empty.viewport.zoom, 1.0);
+    });
+
+    test('ok carries the stage run id', () {
+      final ok = EngineMessage.parseLine('{"type":"ok","req":"d4","run":"r7"}') as OkMessage;
+      expect((ok.req, ok.run), ('d4', 'r7'));
+      expect((EngineMessage.parseLine('{"type":"ok"}') as OkMessage).run, isNull);
+    });
+
     test('bad lines throw FormatException', () {
       expect(() => EngineMessage.parseLine('not json'), throwsFormatException);
       expect(() => EngineMessage.parseLine('[1]'), throwsFormatException);
@@ -148,6 +215,53 @@ void main() {
         'id': 'a1',
         'decision': 'deny',
       });
+    });
+
+    test('rules, live events, stages and layout', () {
+      expect(j(EngineCommand.readRule('NASAQ.md')), {'cmd': 'read_rule', 'name': 'NASAQ.md'});
+      expect(j(EngineCommand.writeRule('NASAQ.md', text: '# Rules')), {
+        'cmd': 'write_rule',
+        'name': 'NASAQ.md',
+        'text': '# Rules',
+      });
+      expect(j(EngineCommand.writeRule('.nasaq/policy.toml', create: true)), {
+        'cmd': 'write_rule',
+        'name': '.nasaq/policy.toml',
+        'create': true,
+      });
+      expect(j(EngineCommand.subscribeEvents()), {'cmd': 'subscribe_events'});
+      expect(j(EngineCommand.subscribeEvents(after: 12)), {'cmd': 'subscribe_events', 'after': 12});
+      expect(j(EngineCommand.unsubscribeEvents()), {'cmd': 'unsubscribe_events'});
+      expect(j(EngineCommand.listStages()), {'cmd': 'list_stages'});
+      expect(j(EngineCommand.runStage('dummy'), req: 'd5'), {'cmd': 'run_stage', 'stage': 'dummy', 'req': 'd5'});
+      expect(j(EngineCommand.runStage('dummy', input: {'n': 1})), {
+        'cmd': 'run_stage',
+        'stage': 'dummy',
+        'input': {'n': 1},
+      });
+      expect(j(EngineCommand.getLayout()), {'cmd': 'get_layout'});
+    });
+
+    test('save_layout carries the whole layout and reads back the same', () {
+      const layout = CanvasLayout(
+        nodes: {'dummy': NodePosition(64, 120), 'plan': NodePosition(400, 80)},
+        viewport: CanvasViewport(x: -12, y: 4, zoom: 1.5),
+      );
+      final sent = j(EngineCommand.saveLayout(layout));
+      expect(sent, {
+        'cmd': 'save_layout',
+        'layout': {
+          'schema': 1,
+          'nodes': {
+            'dummy': {'x': 64.0, 'y': 120.0},
+            'plan': {'x': 400.0, 'y': 80.0},
+          },
+          'viewport': {'x': -12.0, 'y': 4.0, 'zoom': 1.5},
+        },
+      });
+      final back = CanvasLayout.fromJson((sent['layout'] as Map).cast<String, dynamic>());
+      expect(back.nodes, layout.nodes);
+      expect(back.viewport, layout.viewport);
     });
 
     test('one line each', () {

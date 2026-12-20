@@ -12,10 +12,12 @@ path = "src/main.rs"
 
 [dependencies]
 nasaq-domain.workspace = true
+nasaq-platform.workspace = true
 nasaq-warsha.workspace = true
 nasaq-storage.workspace = true
 base64.workspace = true
 nasaq-events.workspace = true
+nasaq-pipeline.workspace = true
 nasaq-projects.workspace = true
 nasaq-providers.workspace = true
 nasaq-secrets.workspace = true
@@ -37,7 +39,6 @@ arboard.workspace = true
 unicode-width.workspace = true
 unicode-bidi.workspace = true
 rpassword.workspace = true
-dirs.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]

@@ -19,6 +19,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::chat::{ChatOpts, Session, build_system, open_for, open_with, run_turn, wanted_transcript};
 use crate::config::Config;
+use crate::project_api::Live;
 use crate::{provider, store, transcript};
 
 /// Protocol version announced in `ready`.
@@ -177,6 +178,8 @@ struct Engine<'a> {
     queue: VecDeque<String>,
     pending: Pending,
     next_id: Arc<AtomicU64>,
+    /// Rules, layout, stages and live events for this folder.
+    live: Arc<Live>,
 }
 
 enum Flow {
@@ -285,7 +288,13 @@ impl Engine<'_> {
         Ok(json!({ "type": "providers", "items": items }))
     }
 
-    /// Commands that only read, so they work while a request runs. `None`: not one of them.
+    /// Commands that work while a request runs: the project commands, then those that only
+    /// read. `None`: not one of them.
+    fn anytime(live: &Live, cmd: &Value) -> Option<Result<Value>> {
+        live.handle(cmd).or_else(|| Self::read_only(cmd))
+    }
+
+    /// Commands that only read. `None`: not one of them.
     fn read_only(cmd: &Value) -> Option<Result<Value>> {
         let cwd = || std::env::current_dir().map_err(anyhow::Error::from);
         Some(match cmd["cmd"].as_str()? {
@@ -296,10 +305,6 @@ impl Engine<'_> {
                     .collect();
                 json!({ "type": "conversations", "items": items })
             }),
-            "list_rules" => cwd().map(|d| json!({ "type": "rules", "items": rules(&d) })),
-            "check_policy" => nasaq_policy::Policy::from_toml(cmd["text"].as_str().unwrap_or(""), None)
-                .map(|_| json!({ "type": "ok" }))
-                .map_err(|e| anyhow!("{e}")),
             "list_skills" => cwd().map(|d| {
                 let cat = nasaq_warsha::Catalog::discover(&d);
                 let items: Vec<Value> = cat
@@ -321,8 +326,9 @@ impl Engine<'_> {
     /// Handle one command while idle.
     async fn handle(&mut self, cmd: Value) -> Flow {
         let req = cmd.get("req").cloned().unwrap_or(Value::Null);
-        if let Some(reply) = Self::read_only(&cmd) {
+        if let Some(reply) = Self::anytime(&self.live, &cmd) {
             match reply {
+                Ok(Value::Null) => {}
                 Ok(v) => emit(with_req(v, &req)),
                 Err(e) => emit_error(&req, "failed", format!("{e:#}")),
             }
@@ -423,6 +429,7 @@ impl Engine<'_> {
 
 /// Run one request, answering approvals and `stop` while it works.
 async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedReceiver<Value>) -> Flow {
+    let live = eng.live.clone();
     let Some(s) = eng.s.as_mut() else { return Flow::Go };
     let started = Instant::now();
     let before = s.agent.usage;
@@ -440,8 +447,9 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
                 cmd = rx.recv() => {
                     let Some(cmd) = cmd else { flow = Flow::Exit; break None };
                     let req = cmd.get("req").cloned().unwrap_or(Value::Null);
-                    if let Some(reply) = Engine::read_only(&cmd) {
+                    if let Some(reply) = Engine::anytime(&live, &cmd) {
                         match reply {
+                            Ok(Value::Null) => {}
                             Ok(v) => emit(with_req(v, &req)),
                             Err(e) => emit_error(&req, "failed", format!("{e:#}")),
                         }
@@ -515,24 +523,6 @@ fn request_text(cmd: &Value) -> Result<String> {
     Ok(format!("{text}{}", crate::attach::note(&files)))
 }
 
-/// The project's rule files: instructions the agent reads, the permission rules, and the project file.
-fn rules(root: &std::path::Path) -> Vec<Value> {
-    let mut items = Vec::new();
-    for name in nasaq_agent_runtime::PROJECT_FILES {
-        let path = root.join(name);
-        let chars = std::fs::read_to_string(&path).map(|t| t.chars().count()).ok();
-        items.push(json!({
-            "kind": "instructions", "name": name, "path": path, "exists": chars.is_some(),
-            "truncated": chars.is_some_and(|c| c > nasaq_agent_runtime::MAX_PROJECT_CHARS),
-        }));
-    }
-    for (kind, name) in [("policy", ".nasaq/policy.toml"), ("project", ".nasaq/project.toml")] {
-        let path = root.join(name);
-        items.push(json!({ "kind": kind, "name": name, "path": path, "exists": path.is_file(), "truncated": false }));
-    }
-    items
-}
-
 /// Serve the protocol until stdin closes or `shutdown` arrives.
 pub async fn run(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
     let cwd = std::env::current_dir()?;
@@ -561,6 +551,7 @@ pub async fn run(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
         queue: VecDeque::new(),
         pending: Arc::new(Mutex::new(HashMap::new())),
         next_id: Arc::new(AtomicU64::new(0)),
+        live: Arc::new(Live::new(cwd.clone(), emit)),
     };
     emit(eng.ready());
     // Read commands only after `ready`, so every message (bad lines included) follows it; lines
@@ -642,22 +633,5 @@ mod tests {
         assert!(resolve(&pending, &json!({ "id": "a1", "decision": "maybe" })).is_err());
         resolve(&pending, &json!({ "id": "a1", "decision": "deny", "feedback": " use tabs " })).expect("resolve");
         assert_eq!(rx.try_recv().expect("answer"), Approval::Deny { feedback: Some("use tabs".into()) });
-    }
-
-    #[test]
-    fn rules_list_instructions_policy_and_project_file() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("NASAQ.md"), "x".repeat(nasaq_agent_runtime::MAX_PROJECT_CHARS + 1)).unwrap();
-        std::fs::create_dir(dir.path().join(".nasaq")).unwrap();
-        std::fs::write(dir.path().join(".nasaq/policy.toml"), "[defaults]\nmode = \"ask\"\n").unwrap();
-        let items = rules(dir.path());
-        let names: Vec<_> = items.iter().map(|r| r["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["NASAQ.md", "AGENTS.md", "CLAUDE.md", ".nasaq/policy.toml", ".nasaq/project.toml"]);
-        assert_eq!(items[0]["exists"], true);
-        assert_eq!(items[0]["truncated"], true, "longer than the agent reads");
-        assert_eq!(items[1]["exists"], false);
-        assert_eq!(items[3]["kind"], "policy");
-        assert_eq!(items[3]["exists"], true);
-        assert_eq!(items[4]["exists"], false);
     }
 }

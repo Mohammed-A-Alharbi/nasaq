@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
@@ -19,6 +20,56 @@ const cycleModes = ['ask', 'auto', 'plan'];
 String nextMode(String mode) {
   final i = cycleModes.indexOf(mode);
   return cycleModes[(i + 1) % cycleModes.length];
+}
+
+/// What a stage node shows.
+enum StageStatus { idle, running, done, needsInput, sendBack, failed }
+
+/// The status a `stage_finished` outcome stands for.
+StageStatus stageStatusOf(String outcome) => switch (outcome) {
+  'done' => StageStatus.done,
+  'needs_input' => StageStatus.needsInput,
+  'send_back' => StageStatus.sendBack,
+  _ => StageStatus.failed,
+};
+
+/// The latest run of one stage, folded from `stage_started`, `stage_progress` and `stage_finished`.
+class StageRun {
+  StageRun({required this.run, required this.stage, DateTime? startedAt}) : startedAt = startedAt ?? DateTime.now();
+  final String run, stage;
+  final DateTime startedAt;
+  StageStatus status = StageStatus.running;
+  int step = 0, total = 0;
+  String message = '';
+  List<String> artifacts = const [], questions = const [];
+  String? error;
+  DateTime? finishedAt;
+}
+
+/// Something that happened while the owner may be looking at another tab.
+sealed class WorkspaceAlert {
+  const WorkspaceAlert();
+}
+
+/// The engine waits for an approval.
+final class ApprovalAlert extends WorkspaceAlert {
+  const ApprovalAlert(this.tool, this.subject);
+  final String tool, subject;
+}
+
+/// A chat request ended.
+final class RequestAlert extends WorkspaceAlert {
+  const RequestAlert(this.outcome, this.error);
+  final String outcome;
+  final String? error;
+}
+
+/// A stage run ended.
+final class StageAlert extends WorkspaceAlert {
+  const StageAlert(this.stage, this.title, this.status, this.error);
+  final String stage, title;
+  final StageStatus status;
+  final String? error;
 }
 
 /// One open project: its engine, conversation and lists. Messages go through [apply].
@@ -81,7 +132,28 @@ class WorkspaceSession extends ChangeNotifier {
   List<RuleFile>? rules;
   final events = <EventRecord>[];
   int _lastSeq = 0;
-  bool _eventsInFlight = false;
+
+  /// Whether a view wants live events, and whether the current engine is pushing them.
+  bool _wantLive = false, _live = false;
+
+  /// Whether `event` messages are arriving from the current engine.
+  bool get eventsLive => _live;
+
+  /// The pipeline stages from `list_stages`, in order.
+  List<StageInfo>? stages;
+
+  /// The latest run of each stage, by stage id.
+  final stageRuns = <String, StageRun>{};
+
+  /// The stage selected on the board.
+  String? selectedStage;
+
+  /// The board layout from `get_layout`, with the owner's unsaved moves.
+  CanvasLayout? layout;
+  Timer? _layoutSave;
+
+  /// How long the board waits after the last move before `save_layout`.
+  static const layoutSaveDelay = Duration(milliseconds: 600);
 
   /// The tool step shown in the inspector.
   ToolItem? selectedTool;
@@ -90,6 +162,11 @@ class WorkspaceSession extends ChangeNotifier {
 
   /// Errors to show as toasts.
   Stream<String> get notices => _notices.stream;
+
+  final _alerts = StreamController<WorkspaceAlert>.broadcast();
+
+  /// Approvals and finished requests and stage runs, for toasts on other tabs.
+  Stream<WorkspaceAlert> get alerts => _alerts.stream;
 
   /// The approval the engine is waiting for, if any.
   ApprovalItem? get pendingApproval {
@@ -109,6 +186,9 @@ class WorkspaceSession extends ChangeNotifier {
 
   /// Starts (or restarts) the engine.
   Future<void> start() async {
+    if (_live) _link?.send(EngineCommand.unsubscribeEvents());
+    _live = false;
+    _failRunningStages('The engine restarted.');
     await _detach();
     status = EngineStatus.starting;
     exit = null;
@@ -126,6 +206,8 @@ class WorkspaceSession extends ChangeNotifier {
         status = EngineStatus.exited;
         exit = e;
         busy = false;
+        _live = false;
+        _failRunningStages('The engine stopped.');
         _notify();
       });
     } on EngineStartFailure catch (e) {
@@ -150,11 +232,37 @@ class WorkspaceSession extends ChangeNotifier {
       case ReadyMessage():
         refreshConversations();
         if (items.isNotEmpty && wasConversation != null) _link?.send(EngineCommand.resume(wasConversation));
+        if (_wantLive) _goLive();
+      case ApprovalMessage():
+        _alert(ApprovalAlert(m.tool, m.subject));
       case RequestFinished():
         refreshConversations();
-        pollEvents();
+        _alert(RequestAlert(m.outcome, m.error));
+      case StageFinished():
+        final title = stages?.where((s) => s.id == m.stage).firstOrNull?.title ?? m.stage;
+        _alert(StageAlert(m.stage, title.isEmpty ? m.stage : title, stageStatusOf(m.outcome), m.error));
       default:
     }
+  }
+
+  void _alert(WorkspaceAlert a) {
+    if (!_disposed) _alerts.add(a);
+  }
+
+  void _failRunningStages(String why) {
+    for (final r in stageRuns.values) {
+      if (r.status != StageStatus.running) continue;
+      r
+        ..status = StageStatus.failed
+        ..error = why
+        ..finishedAt = DateTime.now();
+    }
+  }
+
+  StageRun _runFor(String run, String stage) {
+    final r = stageRuns[stage];
+    if (r != null && r.run == run) return r;
+    return stageRuns[stage] = StageRun(run: run, stage: stage);
   }
 
   /// Folds one engine message into the state. Pure apart from [notifyListeners].
@@ -265,18 +373,42 @@ class WorkspaceSession extends ChangeNotifier {
       case RulesMessage():
         rules = m.items;
       case EventsMessage():
-        for (final e in m.items) {
-          if (e.seq > _lastSeq) {
-            events.add(e);
-            _lastSeq = e.seq;
-          }
-        }
+        m.items.forEach(_addEvent);
+      case EventMessage():
+        _addEvent(m.item);
+      case StagesMessage():
+        stages = m.items;
+      case StageStarted():
+        _runFor(m.run, m.stage);
+      case StageProgress():
+        _runFor(m.run, m.stage)
+          ..step = m.step
+          ..total = m.total
+          ..message = m.message;
+      case StageFinished():
+        _runFor(m.run, m.stage)
+          ..status = stageStatusOf(m.outcome)
+          ..artifacts = m.artifacts
+          ..questions = m.questions
+          ..error = m.error
+          ..finishedAt = DateTime.now();
+      case LayoutMessage():
+        // A move not saved yet wins over what the engine has on disk.
+        if (!(_layoutSave?.isActive ?? false)) layout = m.layout;
+      case RuleMessage():
+        break;
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
       case ErrorMessage() || OkMessage() || UnknownMessage():
         break;
     }
     _notify();
+  }
+
+  void _addEvent(EventRecord e) {
+    if (e.seq <= _lastSeq) return;
+    events.add(e);
+    _lastSeq = e.seq;
   }
 
   ToolItem? _tool(String id) {
@@ -355,8 +487,87 @@ class WorkspaceSession extends ChangeNotifier {
 
   void refreshRules() => _link?.send(EngineCommand.listRules());
 
-  /// Checks permission rules; completes with the problem, or null when they're valid.
-  Future<String?> checkPolicy(String text) => _command(EngineCommand.checkPolicy(text), toast: false);
+  /// Reads one rule file; completes with its text, or with the error.
+  Future<(RuleMessage?, String?)> readRule(String name) async {
+    final link = _link;
+    if (link == null) return (null, 'The engine is not running.');
+    final reply = await link.request(EngineCommand.readRule(name));
+    return switch (reply) {
+      RuleMessage() => (reply, null),
+      ErrorMessage(:final message) => (null, message),
+      _ => (null, 'The engine sent ${reply.runtimeType} instead of the file.'),
+    };
+  }
+
+  /// Writes one rule file through the engine (which checks permission rules first), or its starter
+  /// with [create]; completes with the problem, or null when it was saved.
+  Future<String?> writeRule(String name, {String text = '', bool create = false}) async {
+    final err = await _command(EngineCommand.writeRule(name, text: text, create: create), toast: false);
+    if (err == null) refreshRules();
+    return err;
+  }
+
+  /// Asks for the pipeline stages.
+  void refreshStages() => _link?.send(EngineCommand.listStages());
+
+  /// Asks for the board layout, unless a move is waiting to be saved.
+  void loadLayout() {
+    if (_layoutSave?.isActive ?? false) return;
+    _link?.send(EngineCommand.getLayout());
+  }
+
+  /// Whether a stage run is in progress (the engine runs one at a time).
+  bool get stageRunning => stageRuns.values.any((r) => r.status == StageStatus.running);
+
+  /// Starts a stage run; completes with an error message or null.
+  Future<String?> runStage(String stage) async {
+    final link = _link;
+    if (link == null) return 'The engine is not running.';
+    final reply = await link.request(EngineCommand.runStage(stage));
+    if (reply is ErrorMessage) {
+      _notices.add(reply.message);
+      return reply.message;
+    }
+    if (reply is OkMessage && reply.run != null && !stageRuns.containsKey(stage)) {
+      _runFor(reply.run!, stage);
+      _notify();
+    }
+    return null;
+  }
+
+  void selectStage(String? id) {
+    selectedStage = id;
+    _notify();
+  }
+
+  /// Moves a node on the board; saved after [layoutSaveDelay].
+  void moveNode(String id, NodePosition p) {
+    layout = (layout ?? const CanvasLayout()).withNode(id, p);
+    _scheduleLayoutSave();
+    _notify();
+  }
+
+  /// Records the board's pan and zoom; saved after [layoutSaveDelay].
+  void setViewport(CanvasViewport v) {
+    final l = layout ?? const CanvasLayout();
+    if (l.viewport == v) return;
+    layout = l.withViewport(v);
+    _scheduleLayoutSave();
+  }
+
+  void _scheduleLayoutSave() {
+    _layoutSave?.cancel();
+    _layoutSave = Timer(layoutSaveDelay, saveLayoutNow);
+  }
+
+  /// Saves the layout now if a save is waiting.
+  void saveLayoutNow() {
+    final pending = _layoutSave != null;
+    _layoutSave?.cancel();
+    _layoutSave = null;
+    final l = layout;
+    if (pending && l != null) _link?.send(EngineCommand.saveLayout(l));
+  }
 
   /// Fetches a provider's models; completes with an error message or null.
   Future<String?> refreshModels({String? provider}) => _command(EngineCommand.listModels(provider: provider));
@@ -372,15 +583,39 @@ class WorkspaceSession extends ChangeNotifier {
     return err;
   }
 
-  /// Fetches events newer than the last one seen.
-  Future<void> pollEvents() async {
+  static const _eventPage = 200;
+
+  /// Shows events live: fetches the history after the last one seen with `events`, then
+  /// `subscribe_events` from there. Kept across engine restarts until [unwatchEvents].
+  Future<void> watchEvents() async {
+    _wantLive = true;
+    await _goLive();
+  }
+
+  /// Stops live events.
+  void unwatchEvents() {
+    _wantLive = false;
+    if (_live) _link?.send(EngineCommand.unsubscribeEvents());
+    _live = false;
+  }
+
+  Future<void> _goLive() async {
     final link = _link;
-    if (link == null || _eventsInFlight) return;
-    _eventsInFlight = true;
-    try {
-      await link.request(EngineCommand.events(after: _lastSeq), timeout: const Duration(seconds: 10));
-    } finally {
-      _eventsInFlight = false;
+    if (link == null || _live) return;
+    var after = _lastSeq;
+    while (true) {
+      final r = await link.request(EngineCommand.events(after: after, limit: _eventPage));
+      if (r is! EventsMessage) break;
+      apply(r);
+      final last = r.items.isEmpty ? after : r.items.map((e) => e.seq).reduce(math.max);
+      if (r.items.length < _eventPage || last <= after) break;
+      after = last;
+    }
+    if (!_wantLive || _live || link != _link) return;
+    final r = await link.request(EngineCommand.subscribeEvents(after: _lastSeq));
+    if (r is OkMessage && _wantLive && link == _link) {
+      _live = true;
+      _notify();
     }
   }
 
@@ -391,9 +626,11 @@ class WorkspaceSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    saveLayoutNow();
     _disposed = true;
     _detach();
     _notices.close();
+    _alerts.close();
     super.dispose();
   }
 }

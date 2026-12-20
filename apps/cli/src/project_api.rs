@@ -1,0 +1,359 @@
+//! Project commands for front ends that work at any time, even while a request runs: the rule
+//! files, the canvas layout, the pipeline's stages and runs, and live events. Front ends never
+//! read or write these files themselves (docs/plan/engine-protocol.md), so this module and its
+//! tests are where that behaviour lives.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow, bail};
+use nasaq_domain::Value;
+use nasaq_pipeline::Pipeline;
+use serde_json::json;
+use tokio::task::AbortHandle;
+
+use crate::store;
+
+/// Rule files a front end may write: the instruction files and the permission rules.
+const WRITABLE: [&str; 4] = ["NASAQ.md", "AGENTS.md", "CLAUDE.md", ".nasaq/policy.toml"];
+
+/// Starting content for `write_rule` with `create: true`.
+pub fn starter(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "NASAQ.md" => {
+            "# Rules for NASAQ in this project\n\n\
+             NASAQ reads this file at the start of every request in this folder. Keep it short and specific.\n\n\
+             ## What this project is\n- \n\n\
+             ## How to work here\n- Build: \n- Test: \n- Style: \n\n\
+             ## Never\n- \n"
+        }
+        ".nasaq/policy.toml" => {
+            "# Permission rules for this project. Built-in rules always apply first: secret files and\n\
+             # destructive commands are denied, and read-only commands are allowed.\n\n\
+             [defaults]\nmode = \"ask\"   # plan, ask, auto or bypass\n\n\
+             # Run without asking.\n# [[allow]]\n# tool = \"shell.run\"\n# match = [\"npm test*\", \"npm run build*\"]\n\n\
+             # Always ask first, even in auto mode.\n# [[ask]]\n# tool = \"shell.run\"\n# match = [\"git push*\"]\n\n\
+             # Never allowed.\n# [[deny]]\n# tool = \"fs.write\"\n# match = [\"*.lock\"]\n"
+        }
+        _ => return None,
+    })
+}
+
+/// The project's rule files: instructions the agent reads, the permission rules, the project file.
+pub fn rules(root: &Path) -> Vec<Value> {
+    let mut items = Vec::new();
+    for name in nasaq_agent_runtime::PROJECT_FILES {
+        let path = root.join(name);
+        let chars = std::fs::read_to_string(&path).map(|t| t.chars().count()).ok();
+        items.push(json!({
+            "kind": "instructions", "name": name, "path": path, "exists": chars.is_some(),
+            "truncated": chars.is_some_and(|c| c > nasaq_agent_runtime::MAX_PROJECT_CHARS),
+            "starter": starter(name).is_some(),
+        }));
+    }
+    for (kind, name) in [("policy", ".nasaq/policy.toml"), ("project", ".nasaq/project.toml")] {
+        let path = root.join(name);
+        items.push(json!({ "kind": kind, "name": name, "path": path, "exists": path.is_file(), "truncated": false,
+                           "starter": starter(name).is_some() }));
+    }
+    items
+}
+
+fn rule_path(root: &Path, name: &str) -> Result<PathBuf> {
+    let known =
+        nasaq_agent_runtime::PROJECT_FILES.contains(&name) || name.starts_with(".nasaq/") && name.ends_with(".toml");
+    if !known || !rules(root).iter().any(|r| r["name"] == name) {
+        bail!("`{name}` isn't one of this project's rule files");
+    }
+    Ok(root.join(name))
+}
+
+/// `rule`: a rule file's text (empty when it doesn't exist yet).
+pub fn read_rule(root: &Path, name: &str) -> Result<Value> {
+    let path = rule_path(root, name)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).with_context(|| format!("couldn't read {}", path.display())),
+    };
+    Ok(json!({ "type": "rule", "name": name, "path": path, "text": text, "read_only": !WRITABLE.contains(&name) }))
+}
+
+/// Writes a rule file atomically; permission rules are checked first. `create`: write the starter,
+/// refusing to replace a file that exists.
+pub fn write_rule(root: &Path, name: &str, text: Option<&str>, create: bool) -> Result<()> {
+    let path = rule_path(root, name)?;
+    if !WRITABLE.contains(&name) {
+        bail!("`{name}` is managed by NASAQ and can't be edited here");
+    }
+    let text = if create {
+        if path.exists() {
+            bail!("{name} already exists");
+        }
+        starter(name).unwrap_or("")
+    } else {
+        text.ok_or_else(|| anyhow!("`write_rule` needs `text` or `create: true`"))?
+    };
+    if name == ".nasaq/policy.toml" {
+        nasaq_policy::Policy::from_toml(text, None).map_err(|e| anyhow!("{e}"))?;
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("couldn't create {}", dir.display()))?;
+    }
+    nasaq_storage::write_atomic(&path, text.as_bytes()).with_context(|| format!("couldn't write {}", path.display()))
+}
+
+fn layout_path(root: &Path) -> PathBuf {
+    root.join(".nasaq").join("canvas").join("layout.json")
+}
+
+/// The canvas layout, or the default when there's none (or it's unreadable).
+pub fn get_layout(root: &Path) -> Value {
+    let default = json!({ "schema": 1, "nodes": {}, "viewport": { "x": 0.0, "y": 0.0, "zoom": 1.0 } });
+    let Ok(text) = std::fs::read_to_string(layout_path(root)) else { return default };
+    match serde_json::from_str::<Value>(&text) {
+        Ok(v) if v["nodes"].is_object() => v,
+        _ => default,
+    }
+}
+
+/// Saves the canvas layout: `nodes` (id → `{x, y}`) and `viewport` (`{x, y, zoom}`).
+pub fn save_layout(root: &Path, layout: &Value) -> Result<()> {
+    let nodes = layout["nodes"].as_object().ok_or_else(|| anyhow!("`layout.nodes` must be an object"))?;
+    for (id, n) in nodes {
+        if !(n["x"].is_number() && n["y"].is_number()) {
+            bail!("node `{id}` needs numbers `x` and `y`");
+        }
+    }
+    let viewport = match &layout["viewport"] {
+        Value::Null => json!({ "x": 0.0, "y": 0.0, "zoom": 1.0 }),
+        v if v["x"].is_number() && v["y"].is_number() && v["zoom"].is_number() => v.clone(),
+        _ => bail!("`layout.viewport` needs numbers `x`, `y` and `zoom`"),
+    };
+    let doc = json!({ "schema": 1, "nodes": nodes, "viewport": viewport });
+    let path = layout_path(root);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("couldn't create {}", dir.display()))?;
+    }
+    let text = serde_json::to_string_pretty(&doc)? + "\n";
+    nasaq_storage::write_atomic(&path, text.as_bytes()).with_context(|| format!("couldn't write {}", path.display()))
+}
+
+/// `stages`: the pipeline's stages in order.
+pub fn stages() -> Value {
+    json!({ "type": "stages", "items": Pipeline::builtin().list() })
+}
+
+/// How a front end receives messages.
+pub type Emit = fn(Value);
+
+/// Live state for one engine: the event subscription and the running stage, if any.
+pub struct Live {
+    root: PathBuf,
+    emit: Emit,
+    subscription: Mutex<Option<AbortHandle>>,
+    stage_running: Arc<AtomicBool>,
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.unsubscribe();
+    }
+}
+
+impl Live {
+    /// Live state for the project in `root`, sending messages with `emit`.
+    pub fn new(root: PathBuf, emit: Emit) -> Self {
+        Self { root, emit, subscription: Mutex::new(None), stage_running: Arc::new(AtomicBool::new(false)) }
+    }
+
+    /// Sends an `event` message for each new event in the folder's log, from any process, until
+    /// [`Live::unsubscribe`]. `after`: start after this `seq` (default: only new events).
+    pub fn subscribe(&self, after: Option<u64>) -> Result<()> {
+        let log = store::events(&self.root)?;
+        let mut cursor = match after {
+            Some(a) => a,
+            None => log.latest_seq()?,
+        };
+        let emit = self.emit;
+        let task = tokio::spawn(async move {
+            loop {
+                match log.since(cursor, 500) {
+                    Ok(items) if !items.is_empty() => {
+                        for e in items {
+                            cursor = cursor.max(e.seq);
+                            emit(json!({ "type": "event", "item": e }));
+                        }
+                        continue; // There may be more right away.
+                    }
+                    Ok(_) => {}
+                    Err(e) => emit(json!({ "type": "error", "code": "warning", "message": format!("events: {e}") })),
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        });
+        if let Ok(mut s) = self.subscription.lock()
+            && let Some(old) = s.replace(task.abort_handle())
+        {
+            old.abort();
+        }
+        Ok(())
+    }
+
+    /// Stops sending `event` messages.
+    pub fn unsubscribe(&self) {
+        if let Ok(mut s) = self.subscription.lock()
+            && let Some(old) = s.take()
+        {
+            old.abort();
+        }
+    }
+
+    /// Starts stage `stage` in the background: replies `ok` with the run id (tagged `req`) first,
+    /// then the `stage_*` messages follow.
+    pub fn run_stage(&self, stage: &str, input: Value, req: &Value) -> Result<()> {
+        let pipeline = Pipeline::builtin();
+        pipeline.runnable(stage)?;
+        if self.stage_running.swap(true, Ordering::SeqCst) {
+            let mut busy = json!({ "type": "error", "code": "busy", "message": "a stage is already running" });
+            if !req.is_null() {
+                busy["req"] = req.clone();
+            }
+            (self.emit)(busy);
+            return Ok(());
+        }
+        let log = match store::events(&self.root) {
+            Ok(l) => Arc::new(Mutex::new(l)),
+            Err(e) => {
+                self.stage_running.store(false, Ordering::SeqCst);
+                return Err(e);
+            }
+        };
+        let run = nasaq_pipeline::new_run_id();
+        let mut ok = json!({ "type": "ok", "run": run });
+        if !req.is_null() {
+            ok["req"] = req.clone();
+        }
+        (self.emit)(ok);
+        let (root, emit, running, stage, id) =
+            (self.root.clone(), self.emit, self.stage_running.clone(), stage.to_string(), run.clone());
+        tokio::spawn(async move {
+            let result = pipeline.run(id.clone(), &stage, input, &root, log, move |u| emit(u.message())).await;
+            if let Err(e) = result {
+                emit(json!({ "type": "stage_finished", "run": id, "stage": stage, "outcome": "failed",
+                             "artifacts": [], "error": e.to_string() }));
+            }
+            running.store(false, Ordering::SeqCst);
+        });
+        Ok(())
+    }
+
+    /// The project commands that work at any time; `None` when `cmd` isn't one of them.
+    /// `Some(Ok(Value::Null))`: already replied.
+    pub fn handle(&self, cmd: &Value) -> Option<Result<Value>> {
+        let root = &self.root;
+        let ok = || json!({ "type": "ok" });
+        Some(match cmd["cmd"].as_str()? {
+            "list_rules" => Ok(json!({ "type": "rules", "items": rules(root) })),
+            "read_rule" => read_rule(root, cmd["name"].as_str().unwrap_or("")),
+            "write_rule" => write_rule(
+                root,
+                cmd["name"].as_str().unwrap_or(""),
+                cmd["text"].as_str(),
+                cmd["create"].as_bool() == Some(true),
+            )
+            .map(|()| ok()),
+            "check_policy" => nasaq_policy::Policy::from_toml(cmd["text"].as_str().unwrap_or(""), None)
+                .map(|_| ok())
+                .map_err(|e| anyhow!("{e}")),
+            "get_layout" => Ok(json!({ "type": "layout", "layout": get_layout(root) })),
+            "save_layout" => save_layout(root, &cmd["layout"]).map(|()| ok()),
+            "list_stages" => Ok(stages()),
+            "run_stage" => self
+                .run_stage(cmd["stage"].as_str().unwrap_or(""), cmd["input"].clone(), &cmd["req"])
+                .map(|()| Value::Null),
+            "subscribe_events" => self.subscribe(cmd["after"].as_u64()).map(|()| ok()),
+            "unsubscribe_events" => {
+                self.unsubscribe();
+                Ok(ok())
+            }
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rules_list_instructions_policy_and_project_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("NASAQ.md"), "x".repeat(nasaq_agent_runtime::MAX_PROJECT_CHARS + 1)).unwrap();
+        std::fs::create_dir(dir.path().join(".nasaq")).unwrap();
+        std::fs::write(dir.path().join(".nasaq/policy.toml"), "[defaults]\nmode = \"ask\"\n").unwrap();
+        let items = rules(dir.path());
+        let names: Vec<_> = items.iter().map(|r| r["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["NASAQ.md", "AGENTS.md", "CLAUDE.md", ".nasaq/policy.toml", ".nasaq/project.toml"]);
+        assert_eq!(items[0]["truncated"], true, "longer than the agent reads");
+        assert_eq!(items[1]["exists"], false);
+        assert_eq!(items[3]["exists"], true);
+        assert_eq!(items[4]["exists"], false);
+    }
+
+    #[test]
+    fn rules_are_created_from_starters_read_written_and_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert_eq!(read_rule(root, "NASAQ.md").unwrap()["text"], "");
+        write_rule(root, "NASAQ.md", None, true).unwrap();
+        assert!(read_rule(root, "NASAQ.md").unwrap()["text"].as_str().unwrap().starts_with("# Rules for NASAQ"));
+        let again = write_rule(root, "NASAQ.md", None, true).unwrap_err();
+        assert!(format!("{again}").contains("already exists"), "a starter never replaces a file");
+
+        write_rule(root, ".nasaq/policy.toml", None, true).unwrap();
+        nasaq_policy::Policy::load(root, None).expect("the starter is valid");
+        let bad =
+            write_rule(root, ".nasaq/policy.toml", Some("[defaults]\nmode = \"sometimes\"\n"), false).unwrap_err();
+        assert!(format!("{bad}").contains("sometimes"));
+        assert!(
+            read_rule(root, ".nasaq/policy.toml").unwrap()["text"].as_str().unwrap().contains("mode = \"ask\""),
+            "a rejected write leaves the file as it was"
+        );
+        write_rule(root, "NASAQ.md", Some("Use tabs.\n"), false).unwrap();
+        assert_eq!(read_rule(root, "NASAQ.md").unwrap()["text"], "Use tabs.\n");
+    }
+
+    #[test]
+    fn only_rule_files_can_be_read_or_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("secret.txt"), "x").unwrap();
+        assert!(read_rule(root, "secret.txt").is_err());
+        assert!(read_rule(root, "../outside.md").is_err());
+        assert!(write_rule(root, "src/main.rs", Some("x"), false).is_err());
+        assert!(write_rule(root, ".nasaq/project.toml", Some("x"), false).is_err(), "managed by NASAQ");
+        assert_eq!(read_rule(root, ".nasaq/project.toml").unwrap()["read_only"], true);
+        assert!(write_rule(root, "NASAQ.md", None, false).is_err(), "needs text or create");
+    }
+
+    #[test]
+    fn layout_round_trips_and_bad_layouts_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert_eq!(get_layout(root)["viewport"]["zoom"], 1.0);
+        let layout =
+            json!({ "nodes": { "plan": { "x": 10, "y": -4.5 } }, "viewport": { "x": 1, "y": 2, "zoom": 0.75 } });
+        save_layout(root, &layout).unwrap();
+        let back = get_layout(root);
+        assert_eq!(back["schema"], 1);
+        assert_eq!(back["nodes"]["plan"]["y"], -4.5);
+        assert_eq!(back["viewport"]["zoom"], 0.75);
+        assert!(save_layout(root, &json!({ "nodes": [] })).is_err());
+        assert!(save_layout(root, &json!({ "nodes": { "a": { "x": "1" } } })).is_err());
+        std::fs::write(layout_path(root), "not json").unwrap();
+        assert_eq!(get_layout(root)["nodes"], json!({}), "an unreadable layout falls back to the default");
+    }
+}

@@ -165,6 +165,20 @@ impl Db {
     }
 }
 
+/// Creates `<root>/.nasaq/local/<sub>` and returns it. `.nasaq/local/` is this computer's own
+/// space (attachments, run files, caches): a `.gitignore` in it keeps it out of git even in
+/// folders that aren't registered projects.
+pub fn local_dir(root: &Path, sub: &str) -> std::io::Result<PathBuf> {
+    let local = root.join(".nasaq").join("local");
+    let dir = if sub.is_empty() { local.clone() } else { local.join(sub) };
+    std::fs::create_dir_all(&dir)?;
+    let ignore = local.join(".gitignore");
+    if !ignore.exists() {
+        std::fs::write(&ignore, "# Local to this computer: never committed.\n*\n")?;
+    }
+    Ok(dir)
+}
+
 /// Write `bytes` to `path` atomically: a temporary file in the same folder, flushed to disk, then
 /// renamed over the target. Readers see the old content or the new, never half of it.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {

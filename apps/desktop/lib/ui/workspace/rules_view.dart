@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 
 import '../../brand/nasaq_theme.dart';
@@ -10,8 +8,8 @@ import '../widgets/mark.dart';
 import '../widgets/nasaq_icon.dart';
 
 /// The project's rules (`list_rules`): the instruction files the agent reads (NASAQ.md first),
-/// the permission rules and the project file. Instructions and permission rules can be created
-/// and edited here; permission rules are checked by the engine before they're saved.
+/// the permission rules and the project file. Files are read and written only through the engine
+/// (`read_rule`, `write_rule`), which checks permission rules before it saves them.
 class RulesView extends StatefulWidget {
   const RulesView({super.key, required this.session});
   final WorkspaceSession session;
@@ -20,45 +18,10 @@ class RulesView extends StatefulWidget {
   State<RulesView> createState() => _RulesViewState();
 }
 
-/// Starting content for a rule file created here.
-const ruleTemplates = {
-  'NASAQ.md': '''# Rules for NASAQ in this project
-
-NASAQ reads this file at the start of every request in this folder. Keep it short and specific.
-
-## What this project is
--
-
-## How to work here
-- Build:
-- Test:
-- Style:
-
-## Never
--
-''',
-  '.nasaq/policy.toml': '''# Permission rules for this project. Built-in rules always apply first: secret files and
-# destructive commands are denied, and read-only commands are allowed.
-
-[defaults]
-mode = "ask"   # plan, ask, auto or bypass
-
-# Run without asking.
-# [[allow]]
-# tool = "shell.run"
-# match = ["npm test*", "npm run build*"]
-
-# Always ask first, even in auto mode.
-# [[ask]]
-# tool = "shell.run"
-# match = ["git push*"]
-
-# Never allowed.
-# [[deny]]
-# tool = "fs.write"
-# match = ["*.lock"]
-''',
-};
+/// Whether a missing rule file is offered with *Create*: the main instructions file and the
+/// permission rules (the engine writes its starter for them). Other instruction files show only
+/// when they exist.
+bool offersCreate(RuleFile f) => f.kind == 'policy' || (f.kind == 'instructions' && f.name == 'NASAQ.md');
 
 class _RulesViewState extends State<RulesView> {
   RuleFile? _open;
@@ -79,74 +42,54 @@ class _RulesViewState extends State<RulesView> {
     super.dispose();
   }
 
-  bool get _dirty => _open != null && _c.text != _saved;
-  bool get _readOnly => _open?.kind == 'project';
+  bool _readOnly = false;
 
-  Future<void> _select(RuleFile f) async {
-    if (_dirty && !await _confirmDiscard()) return;
-    var text = '';
-    try {
-      text = await File(f.path).readAsString();
-    } on FileSystemException {
-      text = '';
-    }
+  bool get _dirty => _open != null && _c.text != _saved;
+
+  Future<void> _select(RuleFile f, {bool confirm = true}) async {
+    if (confirm && _dirty && !await _confirmDiscard()) return;
+    final (rule, error) = await widget.session.readRule(f.name);
+    if (!mounted) return;
     setState(() {
       _open = f;
-      _saved = text;
-      _c.text = text;
-      _problem = null;
+      _saved = rule?.text ?? '';
+      _c.text = _saved;
+      _readOnly = rule?.readOnly ?? f.kind == 'project';
+      _problem = error;
     });
   }
 
   Future<void> _create(RuleFile f) async {
     if (_dirty && !await _confirmDiscard()) return;
-    final ok = await _write(f.path, ruleTemplates[f.name] ?? '');
-    if (!ok) return;
-    widget.session.refreshRules();
-    await _select(RuleFile(kind: f.kind, name: f.name, path: f.path, exists: true));
+    final problem = await widget.session.writeRule(f.name, create: true);
+    if (!mounted) return;
+    if (problem != null) {
+      setState(() {
+        _open = f;
+        _saved = _c.text = '';
+        _problem = problem;
+      });
+      return;
+    }
+    await _select(RuleFile(kind: f.kind, name: f.name, path: f.path, exists: true), confirm: false);
   }
 
   Future<void> _save() async {
     final f = _open;
     if (f == null || _readOnly) return;
+    final text = _c.text;
     setState(() {
       _saving = true;
       _problem = null;
     });
-    if (f.kind == 'policy') {
-      final problem = await widget.session.checkPolicy(_c.text);
-      if (problem != null) {
-        setState(() {
-          _saving = false;
-          _problem = problem;
-        });
-        return;
-      }
-    }
-    final ok = await _write(f.path, _c.text);
+    final problem = await widget.session.writeRule(f.name, text: text);
+    if (!mounted) return;
     setState(() {
       _saving = false;
-      if (ok) _saved = _c.text;
+      _problem = problem;
+      if (problem == null) _saved = text;
     });
-    if (ok) {
-      widget.session.refreshRules();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.saved)));
-    }
-  }
-
-  /// Writes atomically: a temporary file next to it, then a rename.
-  Future<bool> _write(String path, String text) async {
-    try {
-      final file = File(path);
-      await file.parent.create(recursive: true);
-      final tmp = File('$path.nasaq-tmp');
-      await tmp.writeAsString(text, flush: true);
-      await tmp.rename(path);
-      return true;
-    } on FileSystemException catch (e) {
-      setState(() => _problem = '${e.message}: ${e.path ?? path}');
-      return false;
-    }
+    if (problem == null) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(context.s.saved)));
   }
 
   Future<bool> _confirmDiscard() async {
@@ -194,7 +137,7 @@ class _RulesViewState extends State<RulesView> {
                   Text(lead, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
                   const SizedBox(height: NasaqSpace.s2),
                   for (final f in rules.where((r) => r.kind == kind))
-                    if (f.exists || ruleTemplates.containsKey(f.name))
+                    if (f.exists || offersCreate(f))
                       _RuleTile(
                         file: f,
                         selected: _open?.path == f.path,

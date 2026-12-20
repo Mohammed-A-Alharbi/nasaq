@@ -62,6 +62,9 @@ items:
       list. A light OS layer comes with nasaq-platform (Windows Job Objects so a stopped command
       takes its child processes with it; Linux Landlock to keep writes inside the project), opt-out
       with a flag. Containers stay an opt-in for the later execution stage.
+      Built 2026-12-20 (ADR 0011): shell_run stops its whole process tree on timeout or stop; on
+      Linux, writes outside the project (and the usual tool caches) are refused when the kernel has
+      Landlock; `--no-command-guard` or NASAQ_COMMAND_GUARD=off turns the write guard off.
 
   - id: A6
     kind: review
