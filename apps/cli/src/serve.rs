@@ -296,6 +296,10 @@ impl Engine<'_> {
                     .collect();
                 json!({ "type": "conversations", "items": items })
             }),
+            "list_rules" => cwd().map(|d| json!({ "type": "rules", "items": rules(&d) })),
+            "check_policy" => nasaq_policy::Policy::from_toml(cmd["text"].as_str().unwrap_or(""), None)
+                .map(|_| json!({ "type": "ok" }))
+                .map_err(|e| anyhow!("{e}")),
             "list_skills" => cwd().map(|d| {
                 let cat = nasaq_warsha::Catalog::discover(&d);
                 let items: Vec<Value> = cat
@@ -325,16 +329,11 @@ impl Engine<'_> {
             return Flow::Go;
         }
         let result: Result<Option<Value>> = match cmd["cmd"].as_str().unwrap_or("") {
-            "send" => match cmd["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
-                None => Err(anyhow!("`send` needs `text`")),
-                Some(_) if self.s.is_none() => {
-                    Err(anyhow!("connect a model first: send `add_provider` with an API key"))
-                }
-                Some(t) => {
-                    self.queue.push_back(t.to_string());
-                    Ok(None)
-                }
-            },
+            "send" if self.s.is_none() => Err(anyhow!("connect a model first: send `add_provider` with an API key")),
+            "send" => request_text(&cmd).map(|t| {
+                self.queue.push_back(t);
+                None
+            }),
             "stop" => Ok(Some(json!({ "type": "ok" }))),
             "approve" => resolve(&self.pending, &cmd).map(|()| Some(json!({ "type": "ok" }))),
             "set_mode" => match cmd["mode"].as_str().and_then(Mode::parse) {
@@ -458,9 +457,9 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
                             Ok(()) => emit(with_req(json!({ "type": "ok" }), &req)),
                             Err(e) => emit_error(&req, "failed", format!("{e:#}")),
                         },
-                        "send" => match cmd["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
-                            Some(t) => eng.queue.push_back(t.to_string()),
-                            None => emit_error(&req, "failed", "`send` needs `text`"),
+                        "send" => match request_text(&cmd) {
+                            Ok(t) => eng.queue.push_back(t),
+                            Err(e) => emit_error(&req, "failed", format!("{e:#}")),
                         },
                         _ => emit_error(&req, "busy", "busy: wait for the request to finish, or send `stop`"),
                     }
@@ -501,6 +500,37 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
     }
     emit(eng.state(false));
     flow
+}
+
+/// The text of a `send`: its `text` plus an `<attachments>` block for its files, copied into the
+/// project when they're elsewhere. A request with only attachments is fine.
+fn request_text(cmd: &Value) -> Result<String> {
+    let root = std::env::current_dir()?;
+    let files = crate::attach::from_json(&root, &cmd["attachments"])?;
+    let text = cmd["text"].as_str().map(str::trim).unwrap_or("");
+    if text.is_empty() && files.is_empty() {
+        bail!("`send` needs `text` or `attachments`");
+    }
+    let text = if text.is_empty() { "See the attached files." } else { text };
+    Ok(format!("{text}{}", crate::attach::note(&files)))
+}
+
+/// The project's rule files: instructions the agent reads, the permission rules, and the project file.
+fn rules(root: &std::path::Path) -> Vec<Value> {
+    let mut items = Vec::new();
+    for name in nasaq_agent_runtime::PROJECT_FILES {
+        let path = root.join(name);
+        let chars = std::fs::read_to_string(&path).map(|t| t.chars().count()).ok();
+        items.push(json!({
+            "kind": "instructions", "name": name, "path": path, "exists": chars.is_some(),
+            "truncated": chars.is_some_and(|c| c > nasaq_agent_runtime::MAX_PROJECT_CHARS),
+        }));
+    }
+    for (kind, name) in [("policy", ".nasaq/policy.toml"), ("project", ".nasaq/project.toml")] {
+        let path = root.join(name);
+        items.push(json!({ "kind": kind, "name": name, "path": path, "exists": path.is_file(), "truncated": false }));
+    }
+    items
 }
 
 /// Serve the protocol until stdin closes or `shutdown` arrives.
@@ -612,5 +642,22 @@ mod tests {
         assert!(resolve(&pending, &json!({ "id": "a1", "decision": "maybe" })).is_err());
         resolve(&pending, &json!({ "id": "a1", "decision": "deny", "feedback": " use tabs " })).expect("resolve");
         assert_eq!(rx.try_recv().expect("answer"), Approval::Deny { feedback: Some("use tabs".into()) });
+    }
+
+    #[test]
+    fn rules_list_instructions_policy_and_project_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("NASAQ.md"), "x".repeat(nasaq_agent_runtime::MAX_PROJECT_CHARS + 1)).unwrap();
+        std::fs::create_dir(dir.path().join(".nasaq")).unwrap();
+        std::fs::write(dir.path().join(".nasaq/policy.toml"), "[defaults]\nmode = \"ask\"\n").unwrap();
+        let items = rules(dir.path());
+        let names: Vec<_> = items.iter().map(|r| r["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["NASAQ.md", "AGENTS.md", "CLAUDE.md", ".nasaq/policy.toml", ".nasaq/project.toml"]);
+        assert_eq!(items[0]["exists"], true);
+        assert_eq!(items[0]["truncated"], true, "longer than the agent reads");
+        assert_eq!(items[1]["exists"], false);
+        assert_eq!(items[3]["kind"], "policy");
+        assert_eq!(items[3]["exists"], true);
+        assert_eq!(items[4]["exists"], false);
     }
 }

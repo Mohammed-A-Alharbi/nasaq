@@ -53,6 +53,7 @@ feature added to the engine shows up in both. Later the same messages travel ove
 | `providers` | `req`, `items`: `[{"name","kind","default_model","is_default"}]` | Reply to `list_providers` |
 | `models` | `req`, `provider`, `items`: `["id", …]` | Reply to `list_models` |
 | `skills` | `req`, `items`: `[{"name","hirfa","description","source"}]` | Reply to `list_skills` |
+| `rules` | `req`, `items`: `[{"kind","name","path","exists","truncated"}]`; `kind` is `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, all read when present), `policy` (`.nasaq/policy.toml`) or `project` (`.nasaq/project.toml`); `truncated`: longer than the agent reads | Reply to `list_rules` |
 | `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events`; a finished request's events are in the log before its `request_finished` is sent |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed |
@@ -61,7 +62,7 @@ feature added to the engine shows up in both. Later the same messages travel ove
 
 | `cmd` | Fields | Effect |
 |---|---|---|
-| `send` | `text` | Start a request (queued if busy) |
+| `send` | `text`, `attachments` (optional): `[{"path"}]` for files, `[{"name","data"}]` (base64) for content without a file | Start a request (queued if busy). Files from outside the project are copied into `.nasaq/local/attachments/` (up to 200 MB each; folders are refused); the request text ends with an `<attachments>` block of `- <path> (<name>, <size>)` lines that `request_started` and `history` carry too. `text` may be empty when there are attachments |
 | `stop` | | Stop the running request (like Ctrl+S) |
 | `approve` | `id`, `decision` (`once`, `always`, `deny`), `feedback` (optional, with `deny`) | Answer an `approval` |
 | `set_mode` | `mode` (`plan`, `ask`, `auto`, `bypass`) | Change the permission mode |
@@ -73,6 +74,8 @@ feature added to the engine shows up in both. Later the same messages travel ove
 | `list_models` | `provider` (optional) | → `models` |
 | `add_provider` | `key`, `provider` (optional; detected from the key), `model` (optional) | Saves the key in the OS keychain, checks it → `ok` + `state`, or `error` |
 | `list_skills` | | → `skills` |
+| `list_rules` | | → `rules` (also while busy) |
+| `check_policy` | `text` | → `ok`, or `error` with what's wrong in these permission rules (also while busy). Front ends check before saving `policy.toml` |
 | `events` | `after` (seq, default 0), `limit` (default 200) | → `events` |
 | `shutdown` | | Saves and exits |
 

@@ -4,15 +4,19 @@
 //   GET <vm-service-url>/ext.nasaq.tapText?text=Create%20project
 //   GET <vm-service-url>/ext.nasaq.tap?x=100&y=200          (logical pixels)
 //   GET <vm-service-url>/ext.nasaq.type?text=add%20a%20README (into the focused field)
-//   GET <vm-service-url>/_flutter.screenshot                  (PNG, base64)
+//   GET <vm-service-url>/ext.nasaq.paste                      (Ctrl+V in the focused field)
+//   GET <vm-service-url>/ext.nasaq.shot                       (PNG, base64, of what Flutter drew)
 //
 // Not part of the shipped app: `lib/main.dart` is the entry point for builds.
 
 import 'dart:convert';
 import 'dart:developer';
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:nasaq_desktop/main.dart' as app;
 
 Future<void> main() async {
@@ -53,6 +57,22 @@ Future<void> main() async {
       SelectionChangedCause.keyboard,
     );
     return 'typed';
+  });
+  // Ctrl+V in the focused field, without OS key presses (those go to whichever window is in front).
+  _register('paste', (p) async {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return 'nothing focused';
+    Actions.maybeInvoke(ctx, const PasteTextIntent(SelectionChangedCause.keyboard));
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    return 'pasted';
+  });
+  _register('shot', (p) async {
+    final view = WidgetsBinding.instance.renderViews.first;
+    final layer = view.debugLayer! as OffsetLayer;
+    final image = await layer.toImage(Offset.zero & view.size, pixelRatio: view.flutterView.devicePixelRatio);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    return base64Encode(png!.buffer.asUint8List());
   });
   await app.main();
 }

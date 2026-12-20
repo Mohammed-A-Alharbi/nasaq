@@ -15,7 +15,7 @@ use nasaq_providers::Connection;
 use nasaq_tools::{Todo, ToolContext, ToolOutput, ToolRegistry};
 use serde::Serialize;
 
-pub use prompt::system_prompt;
+pub use prompt::{MAX_PROJECT_CHARS, PROJECT_FILES, system_prompt};
 
 /// Anything that can stream a chat completion. The real one is
 /// [`GatewayModel`]; tests use a scripted model.

@@ -1384,6 +1384,7 @@ dependencies = [
  "anstyle",
  "anyhow",
  "arboard",
+ "base64 0.22.1",
  "clap",
  "crossterm",
  "dirs",

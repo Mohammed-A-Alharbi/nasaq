@@ -1,5 +1,6 @@
 //! `nasaq` — the NASAQ command-line interface.
 
+mod attach;
 mod chat;
 mod config;
 mod provider;

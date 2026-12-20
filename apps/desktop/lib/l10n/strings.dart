@@ -33,8 +33,11 @@ class S {
   String get removeProjectBody => _('The folder and its files stay where they are.', 'يبقى المجلد وملفاته في مكانهم.');
   String get cancel => _('Cancel', 'إلغاء');
   String get projectName => _('Project name', 'اسم المشروع');
-  String get folderOptional => _('Folder (optional)', 'المجلد (اختياري)');
-  String folderDefaultHint(String slug) => _('Default: ~/NasaqProjects/$slug', 'الافتراضي: ~/NasaqProjects/$slug');
+  String get folderOptional => _('Create inside (optional)', 'إنشاؤه داخل (اختياري)');
+  String folderDefaultHint(String slug) => _(
+    'The project gets its own folder, $slug, inside this one. Default: ~/NasaqProjects',
+    'يحصل المشروع على مجلده الخاص $slug داخل هذا المجلد. الافتراضي: ~/NasaqProjects',
+  );
   String get folderPath => _('Folder path', 'مسار المجلد');
   String get folderNotExist => _('This folder doesn\'t exist.', 'هذا المجلد غير موجود.');
   String get nameRequired => _('Give the project a name.', 'اكتب اسمًا للمشروع.');
@@ -107,6 +110,61 @@ class S {
   String get tokensTooltip =>
       _('Tokens in this conversation: sent ↑, received ↓', 'رموز هذه المحادثة: المرسلة ↑ والمستلمة ↓');
   String queuedCount(int n) => _('$n queued', '$n في الدور');
+
+  // Attachments
+  String get attachFiles => _('Attach files', 'إرفاق ملفات');
+  String get removeAttachment => _('Remove', 'إزالة');
+  String get pastedText => _('Pasted text', 'نص ملصوق');
+  String moreLines(int n) => _('+$n lines', '+$n سطرًا');
+  String get dropFiles => _('Drop files to attach them', 'أفلت الملفات لإرفاقها');
+  String get dropFilesLead => _(
+    'PDFs, images, documents, code or any other file. Files from outside the project are copied into it.',
+    'ملفات PDF والصور والمستندات والشيفرة وأي ملف آخر. تُنسخ الملفات من خارج المشروع إليه.',
+  );
+  String get attachmentsKeys => _(
+    'Enter to send · Shift+Enter for a new line · drop or paste files',
+    'Enter للإرسال · Shift+Enter لسطر جديد · أفلت الملفات أو الصقها',
+  );
+  String get showAll => _('Show all', 'عرض الكل');
+  String get showLess => _('Show less', 'عرض أقل');
+
+  // Sidebars
+  String get collapseSidebar => _('Collapse sidebar', 'طي الشريط الجانبي');
+  String get expandSidebar => _('Expand sidebar', 'توسيع الشريط الجانبي');
+  String get resizeHint => _('Drag to resize · double-click to reset', 'اسحب لتغيير العرض · انقر مرتين للإعادة');
+  String get recent => _('Recent', 'الأخيرة');
+
+  // Rules
+  String get rules => _('Rules', 'القواعد');
+  String get rulesLead => _(
+    'What NASAQ follows in this project: your instructions, the permission rules and the project file.',
+    'ما يلتزم به نسق في هذا المشروع: تعليماتك وقواعد الأذونات وملف المشروع.',
+  );
+  String get rulesInstructions => _('Instructions', 'التعليمات');
+  String get rulesInstructionsLead => _(
+    'NASAQ reads these at the start of every request. NASAQ.md is the main one; AGENTS.md and CLAUDE.md are read too.',
+    'يقرأها نسق في بداية كل طلب. NASAQ.md هو الأساسي، ويُقرأ AGENTS.md وCLAUDE.md أيضًا.',
+  );
+  String get rulesPolicy => _('Permission rules', 'قواعد الأذونات');
+  String get rulesPolicyLead => _(
+    'Which tools and commands run without asking, need approval, or are never allowed.',
+    'أي الأدوات والأوامر تعمل دون سؤال، وأيها يحتاج موافقتك، وأيها ممنوع دائمًا.',
+  );
+  String get rulesProject => _('Project file', 'ملف المشروع');
+  String get rulesProjectLead => _('The project\'s name and id.', 'اسم المشروع ومعرّفه.');
+  String get inUse => _('In use', 'مُستخدم');
+  String get notCreated => _('Not created', 'غير موجود');
+  String get tooLong => _('Too long', 'طويل جدًا');
+  String get tooLongDetail =>
+      _('NASAQ reads the first 20,000 characters of this file.', 'يقرأ نسق أول 20,000 حرف فقط من هذا الملف.');
+  String get createFile => _('Create', 'إنشاء');
+  String get editFile => _('Edit', 'تعديل');
+  String get saveFile => _('Save', 'حفظ');
+  String get discardChanges => _('Discard changes', 'تجاهل التغييرات');
+  String get saved => _('Saved', 'تم الحفظ');
+  String get unsaved => _('Unsaved changes', 'تغييرات غير محفوظة');
+  String get selectRule => _('Choose a file to view or edit it.', 'اختر ملفًا لعرضه أو تعديله.');
+  String get readOnlyFile => _('Managed by NASAQ: read only here.', 'يديره نسق: للقراءة فقط هنا.');
   String get working => _('Working', 'يعمل');
   String get tasks => _('Tasks', 'المهام');
   String retrying(int attempt, int secs) =>

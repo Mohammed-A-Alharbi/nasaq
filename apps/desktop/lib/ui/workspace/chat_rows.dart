@@ -27,14 +27,42 @@ Widget chatRow(BuildContext context, WorkspaceSession session, ChatItem item) =>
   NoticeItem() => _Notice(icon: 'warning', color: context.tokens.warning, text: item.message),
 };
 
-/// What the owner asked: a surface card with a bar at the start edge.
-class UserBubble extends StatelessWidget {
-  const UserBubble(this.text, {super.key});
-  final String text;
+/// A request split into its text and the files the engine listed in its `<attachments>` block.
+({String text, List<({String path, String name, String size})> files}) splitAttachments(String message) {
+  final m = RegExp(r'\s*<attachments>\n([\s\S]*?)</attachments>\s*$').firstMatch(message);
+  if (m == null) return (text: message, files: const []);
+  final files = <({String path, String name, String size})>[];
+  for (final line in m.group(1)!.split('\n')) {
+    final f = RegExp(r'^- (.+) \((.+), ([^,]+)\)$').firstMatch(line.trim());
+    if (f != null) files.add((path: f.group(1)!, name: f.group(2)!, size: f.group(3)!));
+  }
+  return (text: message.substring(0, m.start), files: files);
+}
+
+/// What the owner asked: a surface card with a bar at the start edge, its attachments as chips,
+/// and long text folded to its first lines.
+class UserBubble extends StatefulWidget {
+  const UserBubble(this.message, {super.key});
+  final String message;
+
+  /// Messages longer than this many lines start folded.
+  static const foldLines = 12;
+
+  @override
+  State<UserBubble> createState() => _UserBubbleState();
+}
+
+class _UserBubbleState extends State<UserBubble> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
+    final s = context.s;
+    final (:text, :files) = splitAttachments(widget.message);
+    final lines = text.split('\n');
+    final folded = !_open && lines.length > UserBubble.foldLines;
+    final shown = folded ? lines.take(8).join('\n') : text;
     return Padding(
       padding: const EdgeInsets.only(top: NasaqSpace.s4, bottom: NasaqSpace.s2),
       child: Container(
@@ -54,9 +82,56 @@ class UserBubble extends StatelessWidget {
               ),
               const SizedBox(width: NasaqSpace.s3),
               Expanded(
-                child: Directionality(
-                  textDirection: directionOf(text, Directionality.of(context)),
-                  child: SelectableText(text, style: context.text.bodyMedium),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (text.trim().isNotEmpty)
+                      Directionality(
+                        textDirection: directionOf(text, Directionality.of(context)),
+                        child: SelectableText(shown, style: context.text.bodyMedium),
+                      ),
+                    if (lines.length > UserBubble.foldLines)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: NasaqSpace.s1),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setState(() => _open = !_open),
+                        child: Text(_open ? s.showLess : '${s.showAll} · ${s.moreLines(lines.length - 8)}'),
+                      ),
+                    if (files.isNotEmpty) ...[
+                      if (text.trim().isNotEmpty) const SizedBox(height: NasaqSpace.s2),
+                      Wrap(
+                        spacing: NasaqSpace.s2,
+                        runSpacing: NasaqSpace.s2,
+                        children: [
+                          for (final f in files)
+                            Tooltip(
+                              message: f.path,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2, vertical: NasaqSpace.s1),
+                                decoration: BoxDecoration(
+                                  color: t.bg,
+                                  borderRadius: BorderRadius.circular(NasaqRadius.sm),
+                                  border: Border.all(color: t.border),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    NasaqIcon('file', size: 14, color: t.textMuted),
+                                    const SizedBox(width: NasaqSpace.s2),
+                                    Text(f.name, style: context.text.labelMedium),
+                                    const SizedBox(width: NasaqSpace.s2),
+                                    Text(f.size, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],

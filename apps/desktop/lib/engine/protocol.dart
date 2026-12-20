@@ -97,6 +97,10 @@ sealed class EngineMessage {
             if (m != null) m is Map ? _str(m.cast<String, dynamic>(), 'id') : m.toString(),
         ],
       ),
+      'rules' => RulesMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final r in _objects(j, 'items')) RuleFile.fromJson(r)],
+      ),
       'skills' => SkillsMessage(
         req: _optStr(j, 'req'),
         items: [for (final s in _objects(j, 'items')) SkillInfo.fromJson(s)],
@@ -352,6 +356,38 @@ final class SkillInfo {
 }
 
 /// Reply to `list_skills`.
+/// One of the project's rule files: `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, read by the
+/// agent), `policy` (permission rules) or `project` (the project file).
+final class RuleFile {
+  const RuleFile({
+    required this.kind,
+    required this.name,
+    required this.path,
+    required this.exists,
+    this.truncated = false,
+  });
+  factory RuleFile.fromJson(Map<String, dynamic> j) => RuleFile(
+    kind: _str(j, 'kind'),
+    name: _str(j, 'name'),
+    path: _str(j, 'path'),
+    exists: _bool(j, 'exists'),
+    truncated: _bool(j, 'truncated'),
+  );
+  final String kind, name, path;
+  final bool exists;
+
+  /// Longer than the agent reads.
+  final bool truncated;
+}
+
+/// The project's rule files.
+final class RulesMessage extends EngineMessage {
+  const RulesMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<RuleFile> items;
+}
+
 final class SkillsMessage extends EngineMessage {
   const SkillsMessage({this.req, required this.items});
   @override
@@ -415,8 +451,18 @@ enum ApprovalDecision { once, always, deny }
 final class EngineCommand {
   const EngineCommand(this.cmd, [this.fields = const {}]);
 
-  /// Start a request (queued if busy).
-  factory EngineCommand.send(String text) => EngineCommand('send', {'text': text});
+  /// Start a request (queued if busy), with files on disk ([paths]) and content without a file
+  /// ([blobs]: name → bytes, such as a pasted image). The engine copies files from outside the
+  /// project into it and lists them for the agent.
+  factory EngineCommand.send(String text, {List<String> paths = const [], Map<String, List<int>> blobs = const {}}) =>
+      EngineCommand('send', {
+        'text': text,
+        if (paths.isNotEmpty || blobs.isNotEmpty)
+          'attachments': [
+            for (final p in paths) {'path': p},
+            for (final e in blobs.entries) {'name': e.key, 'data': base64Encode(e.value)},
+          ],
+      });
 
   /// Stop the running request.
   factory EngineCommand.stop() => const EngineCommand('stop');
@@ -457,6 +503,12 @@ final class EngineCommand {
 
   /// Ask for skills.
   factory EngineCommand.listSkills() => const EngineCommand('list_skills');
+
+  /// Ask for the project's rule files.
+  factory EngineCommand.listRules() => const EngineCommand('list_rules');
+
+  /// Check permission rules (TOML) before saving them; `ok` or an `error`.
+  factory EngineCommand.checkPolicy(String text) => EngineCommand('check_policy', {'text': text});
 
   /// Ask for events after [after].
   factory EngineCommand.events({int after = 0, int limit = 200}) =>

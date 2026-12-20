@@ -78,6 +78,7 @@ class WorkspaceSession extends ChangeNotifier {
   List<String> models = const [];
   String? modelsProvider;
   List<SkillInfo>? skills;
+  List<RuleFile>? rules;
   final events = <EventRecord>[];
   int _lastSeq = 0;
   bool _eventsInFlight = false;
@@ -184,8 +185,9 @@ class WorkspaceSession extends ChangeNotifier {
           connected = true;
         }
       case RequestStarted():
-        final q = queued.indexOf(m.text);
-        if (q >= 0) queued.removeAt(q);
+        // The engine runs requests in the order they were sent; its text may carry an
+        // `<attachments>` block that the queued copy doesn't.
+        if (queued.isNotEmpty) queued.removeAt(0);
         items.add(UserItem(m.text));
         conversation = m.conversation.isEmpty ? conversation : m.conversation;
         busy = true;
@@ -260,6 +262,8 @@ class WorkspaceSession extends ChangeNotifier {
         modelsProvider = m.provider;
       case SkillsMessage():
         skills = m.items;
+      case RulesMessage():
+        rules = m.items;
       case EventsMessage():
         for (final e in m.items) {
           if (e.seq > _lastSeq) {
@@ -289,11 +293,12 @@ class WorkspaceSession extends ChangeNotifier {
   // ---- Actions ----
 
   /// Sends a request; it is queued by the engine while another one runs.
-  void sendText(String text) {
+  /// Sends a request with optional attachments (see [EngineCommand.send]).
+  void sendText(String text, {List<String> paths = const [], Map<String, List<int>> blobs = const {}}) {
     final t = text.trim();
-    if (t.isEmpty || _link == null) return;
+    if ((t.isEmpty && paths.isEmpty && blobs.isEmpty) || _link == null) return;
     if (busy) queued.add(t);
-    _link!.send(EngineCommand.send(t));
+    _link!.send(EngineCommand.send(t, paths: paths, blobs: blobs));
     _notify();
   }
 
@@ -347,6 +352,11 @@ class WorkspaceSession extends ChangeNotifier {
   void refreshConversations() => _link?.send(EngineCommand.listConversations());
   void refreshProviders() => _link?.send(EngineCommand.listProviders());
   void refreshSkills() => _link?.send(EngineCommand.listSkills());
+
+  void refreshRules() => _link?.send(EngineCommand.listRules());
+
+  /// Checks permission rules; completes with the problem, or null when they're valid.
+  Future<String?> checkPolicy(String text) => _command(EngineCommand.checkPolicy(text), toast: false);
 
   /// Fetches a provider's models; completes with an error message or null.
   Future<String?> refreshModels({String? provider}) => _command(EngineCommand.listModels(provider: provider));

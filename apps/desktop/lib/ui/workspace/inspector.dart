@@ -8,9 +8,10 @@ import '../widgets/nasaq_icon.dart';
 
 /// The selected tool step: tool, subject, status and output.
 class Inspector extends StatelessWidget {
-  const Inspector({super.key, required this.session, required this.onClose});
+  const Inspector({super.key, required this.session, required this.onClose, this.width = 380});
   final WorkspaceSession session;
   final VoidCallback onClose;
+  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -18,7 +19,7 @@ class Inspector extends StatelessWidget {
     final s = context.s;
     final tool = session.selectedTool;
     return Container(
-      width: 380,
+      width: width,
       decoration: BoxDecoration(
         color: t.surface,
         border: BorderDirectional(start: BorderSide(color: t.border)),

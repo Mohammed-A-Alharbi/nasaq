@@ -22,6 +22,21 @@ as the terminal app ([`apps/cli`](../cli/README.md)): for each open project it s
     (`Worked 12s ↑ 2.4k ↓ 180`). Saved conversations to resume, and *New conversation*.
   - Composer: Enter sends, Shift+Enter adds a line; while NASAQ works, Enter queues the message and
     *Stop* is shown; the conversation's token count.
+  - **Attachments**: drop files anywhere on the workspace, press Ctrl+V with files or a screenshot
+    on the clipboard, or use *Attach files*. PDFs, images, documents, code, anything. They show as chips
+    above the text, each with an × (Backspace on an empty box removes the last one). Text pasted with
+    more than 12 lines (or 2,000 characters) becomes a *Pasted text +464 lines* chip instead of filling
+    the box; it's sent as part of the request. The engine copies files from outside the project into
+    `.nasaq/local/attachments/` (never committed) and lists them for the agent, which reads them with
+    its tools and skills on the model you chose. Sent messages show their files as chips, and long
+    messages are folded.
+  - **Sidebars**: the left one (sections and recent conversations) collapses to icons; both it and
+    the inspector on the right are resized by dragging their edge (double-click resets). Sizes are
+    remembered.
+  - **Rules**: the project's instructions (`NASAQ.md`, plus `AGENTS.md` / `CLAUDE.md` when present),
+    its permission rules (`.nasaq/policy.toml`) and the project file. Create `NASAQ.md` or the
+    permission rules from a starter, edit and save them here; permission rules are checked by the
+    engine before they're saved.
   - **Activity**: the folder's event log (`events`, polled every second while open), filter by kind.
   - **Skills**: what `list_skills` returns.
   - **Settings**: providers and *Connect provider* (the key field is masked; the engine keeps the key
@@ -36,7 +51,7 @@ as the terminal app ([`apps/cli`](../cli/README.md)): for each open project it s
   spacing come from the brand theme; the fonts (IBM Plex Sans Arabic, IBM Plex Mono, SIL OFL) and
   icons are bundled.
 
-Not yet: a native folder picker (folders are typed or pasted, then checked), the canvas
+Not yet: a folder picker on the Projects screen (folders are typed or pasted, then checked), the canvas
 (pipeline.md §14), notifications and toasts beyond the basic snackbar, macOS.
 
 ## How it finds the engine

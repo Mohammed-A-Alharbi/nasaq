@@ -91,6 +91,9 @@ jobs:
         if: runner.os == 'Linux'
         # lib/brand/ is a copy of brand/flutter/ and keeps its own formatting.
         run: dart format --set-exit-if-changed $(find lib test tool -name '*.dart' -not -path 'lib/brand/*')
+      - name: Brand theme matches brand/flutter
+        if: runner.os == 'Linux'
+        run: cmp lib/brand/nasaq_theme.dart ../../brand/flutter/nasaq_theme.dart
       - run: flutter analyze
       - run: flutter test
       - name: Build

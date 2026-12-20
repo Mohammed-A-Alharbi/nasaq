@@ -1,6 +1,20 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Desktop attachments, sidebars and the Rules view
+    branch: feat/desktop-attachments-panels
+    areas: [L8, docs]
+    summary: >-
+      Files can be dropped on the desktop workspace, pasted with Ctrl+V (copied files, screenshots) or
+      picked; they show as chips with an ×, and text pasted with more than 12 lines becomes a
+      "Pasted text +N lines" chip. `send` takes `attachments`; the engine copies outside files into
+      `.nasaq/local/attachments/` (git-ignored) and lists them for the agent, which reads them with
+      its tools and skills. Both sidebars resize and the left one collapses, remembered in settings;
+      the left one also lists recent conversations. A Rules view shows NASAQ.md (and AGENTS.md /
+      CLAUDE.md), the permission rules and the project file, creates and edits them, and checks
+      permission rules with the new `check_policy` before saving.
+
+  - date: 2026-12-20
     title: NASAQ desktop app
     branch: feat/desktop-app
     areas: [L8, docs, ci]
