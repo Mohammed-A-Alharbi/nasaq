@@ -10,7 +10,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M0 Kernel](#m0-kernel) | L0 | 7/17 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/8 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 0/8 |
-| [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/5 |
+| [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
@@ -99,7 +99,12 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 |---|---|---|
 | ⚪ to do | Request model; human and agent submitters; `nasaq task` and desktop composer |  |
 | ⚪ to do | Project shell creation; default NasaqProjects folder |  |
-| ⚪ to do | Source ingest and analysis; digests; SRC index | First formats (owner note): PDF, .md, .txt, code files (.py, .dart…), images (PNG, JPEG, WebP, AVIF, SVG) |
+| ⚪ to do | Source ingest, SRC index and digests |  |
+| ⚪ to do | Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in) | pipeline.md §5.5, ADR 0008 |
+| ⚪ to do | Qari for PDF: text layer per page (built in), OCR for pages without text |  |
+| ⚪ to do | Qari for images: png, jpeg, webp, avif, svg; OCR and vision steps |  |
+| ⚪ to do | Vision and OCR through the model registry by capability; sources.cloud never/ask/allow, gate G0, reading budget |  |
+| ⚪ to do | Agent tools source_read and source_search |  |
 | ⚪ to do | Classification (size, risk, type) and mode selection |  |
 | ⚪ to do | Canvas C2: live events; request, source, stage nodes |  |
 

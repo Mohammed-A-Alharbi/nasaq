@@ -80,7 +80,12 @@ milestones:
     items:
       - { title: "Request model; human and agent submitters; `nasaq task` and desktop composer", status: todo }
       - { title: "Project shell creation; default NasaqProjects folder", status: todo }
-      - { title: "Source ingest and analysis; digests; SRC index", status: todo, note: "First formats (owner note): PDF, .md, .txt, code files (.py, .dart…), images (PNG, JPEG, WebP, AVIF, SVG)" }
+      - { title: "Source ingest, SRC index and digests", status: todo }
+      - { title: "Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in)", status: todo, note: "pipeline.md §5.5, ADR 0008" }
+      - { title: "Qari for PDF: text layer per page (built in), OCR for pages without text", status: todo }
+      - { title: "Qari for images: png, jpeg, webp, avif, svg; OCR and vision steps", status: todo }
+      - { title: "Vision and OCR through the model registry by capability; sources.cloud never/ask/allow, gate G0, reading budget", status: todo }
+      - { title: "Agent tools source_read and source_search", status: todo }
       - { title: "Classification (size, risk, type) and mode selection", status: todo }
       - { title: "Canvas C2: live events; request, source, stage nodes", status: todo }
 

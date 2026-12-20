@@ -23,3 +23,4 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 | [0005](0005-terminal-and-desktop.md) | Two front ends (terminal and desktop) and a `bypass` permission mode | accepted |
 | [0006](0006-terminal-interface.md) | Terminal interface: inline drawing with crossterm, not a full-screen TUI | accepted |
 | [0007](0007-plain-web-hub.md) | NASAQ Hub as plain HTML/CSS/JS with JSON data files | accepted |
+| [0008](0008-source-readers.md) | Reading sources with Qurra: local first, capabilities not models | accepted |

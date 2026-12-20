@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: "Plan: reading sources with Qurra"
+    branch: docs/source-readers
+    areas: [docs, L3]
+    summary: >-
+      pipeline.md §5.5 and ADR 0008: files are read by Qurra (readers) that climb a ladder from built-in
+      extraction to local OCR to a model call per page, asking for a capability (text, ocr, vision, embed)
+      rather than a model. A sources.cloud setting (never / ask / allow) with gate G0, a page cap and a
+      reading budget decides what reaches a model. M3 split into reader items: text-like files, PDF,
+      images, vision/OCR routing, source_read and source_search.
+
+  - date: 2026-12-20
     title: Arabic in the terminal; first-visit question
     branch: feat/cli-arabic-text
     areas: [L8, docs]
