@@ -31,6 +31,42 @@ nasaq -p "fix the failing test"         # answer once and exit
 git diff | nasaq -p "review this diff"  # piped text is added to the prompt
 ```
 
+## The interface
+
+In a terminal, `nasaq` opens an interactive session in the NASAQ brand colours:
+
+- **Banner**: provider, model, folder and permission mode.
+- **Input box**: rules above and below, with the **mode line** under it, for example
+  `▸▸ bypass permissions on (shift+tab to cycle)`. **Shift+Tab** cycles ask → auto → plan, plus
+  bypass if the session started with `--skip-permissions` or you typed `/mode bypass`.
+- **Tab title**: an icon showing the session state, so you can tell from another tab:
+  `◐ ◓ ◑ ◒` turning while NASAQ works, `◉ … needs you` while an approval waits, `●` when the request
+  finished, `✗` when it failed or was interrupted, `○` before the first request.
+- **Spinner line** while it works: a pulsing dot, what it is doing (`Running cargo test…`), the time
+  so far.
+- **Tool lines**: `● Run(cargo test)` followed by `⎿` and the first line of the result (`--verbose` for all).
+- **Approvals**: a menu (arrow or number keys): Yes · Yes, and don't ask again this session · No, and
+  say what to do instead.
+- **After each request**: `◆ Worked for 12s · 3.4k in · 210 out`.
+
+| Key | What it does |
+|---|---|
+| Enter | Send (pasted text keeps its line breaks) |
+| Ctrl+J, Shift+Enter, Alt+Enter | New line |
+| Shift+Tab | Change permission mode |
+| ↑ ↓ | History |
+| Tab | Complete a `/command` |
+| Esc | Clear the line |
+| Ctrl+C | Interrupt NASAQ while it works; on an empty line, twice to quit |
+| Ctrl+D | Quit on an empty line |
+
+With piped input, or `--output-format json|stream-json`, NASAQ uses plain lines instead.
+
+**Installs and setup.** NASAQ may install what a task needs (project package managers, and `winget` or
+`scoop` on Windows, `apt`, `dnf` or `pacman` on Linux). Each install is a command, so `ask` mode shows it
+for approval and `bypass` runs it. Commands get no keyboard input: NASAQ uses non-interactive flags
+and `sudo -n`, and gives you the command when a password is needed.
+
 ## Options
 
 | Option | Env var | What it does |

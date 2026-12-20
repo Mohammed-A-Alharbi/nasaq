@@ -3,7 +3,9 @@
 mod chat;
 mod config;
 mod provider;
+mod session;
 mod style;
+mod tui;
 
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;

@@ -173,3 +173,23 @@ async fn unknown_tool_and_events() {
     );
     assert!(matches!(io.events.last(), Some(AgentEvent::Finished { reason: StopReason::Completed })));
 }
+
+#[test]
+fn recover_interrupted_closes_open_tool_calls() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(&dir, Mode::Ask, vec![]);
+    a.messages.push(Message::user("do it"));
+    a.messages.push(Message {
+        role: Role::Assistant,
+        parts: vec![Part::ToolCall { id: "c1".into(), name: "shell_run".into(), arguments: json!({}) }],
+    });
+    a.recover_interrupted();
+    assert_eq!(a.messages.len(), 4);
+    assert!(matches!(&a.messages[2].parts[0], Part::ToolResult { call_id, is_error: true, .. } if call_id == "c1"));
+    assert_eq!(a.messages[3].role, Role::Assistant);
+
+    // A request the model never answered also ends with an assistant note.
+    a.messages.push(Message::user("next"));
+    a.recover_interrupted();
+    assert_eq!(a.messages.last().unwrap().role, Role::Assistant);
+}

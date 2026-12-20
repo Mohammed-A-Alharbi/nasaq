@@ -197,6 +197,9 @@ Rules that keep the two equal:
 - **Same options on both OSes.** Every flag, environment variable and slash command works the same in
   PowerShell and bash; differences (the shell `shell_run` uses, keychain backend, paths) live in
   `nasaq-platform`.
+- **Live state in both.** The terminal shows the mode under the input (Shift+Tab cycles it) and the
+  session state in the tab title (working, needs you, done, failed); the desktop shows the same states
+  on the canvas and in the window title.
 - **Brand in both.** The terminal uses the brand colour roles in truecolour (Night by default,
   `--theme day` for light terminals, `NO_COLOR` respected); the desktop uses the Flutter theme from `brand/`.
 

@@ -1,6 +1,16 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Terminal interface in the brand style
+    branch: feat/cli-tui
+    areas: [L8, L7]
+    summary: >-
+      Claude Code-style session for `nasaq`: banner box, input box with the permission-mode line and
+      Shift+Tab cycling, animated tab-title icon (working, needs you, done, failed), spinner, approval
+      menu, Ctrl+C interrupt with history repair; plain mode kept for pipes; prompt allows installs
+      under the permission mode (ADR 0006).
+
+  - date: 2026-12-20
     title: Terminal app options, bypass mode, brand colours
     branch: feat/cli-terminal-options
     areas: [L8, L7, docs]

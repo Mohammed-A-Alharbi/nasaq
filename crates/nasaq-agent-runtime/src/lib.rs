@@ -130,6 +130,29 @@ impl<M: Model> Agent<M> {
         self.ctx.todos.lock().unwrap().clear();
     }
 
+    /// Repair the history after a request was cancelled mid-way (Ctrl+C), so the
+    /// next request is valid: unanswered tool calls get an "interrupted" result,
+    /// and the turn ends with a short assistant note.
+    pub fn recover_interrupted(&mut self) {
+        let Some(last) = self.messages.last() else { return };
+        if last.role == Role::Assistant {
+            let pending: Vec<String> = last.tool_calls().map(|(id, _, _)| id.to_string()).collect();
+            if pending.is_empty() {
+                return;
+            }
+            let results = pending
+                .into_iter()
+                .map(|call_id| Part::ToolResult {
+                    call_id,
+                    content: "Interrupted by the user before this finished.".into(),
+                    is_error: true,
+                })
+                .collect();
+            self.messages.push(Message { role: Role::User, parts: results });
+        }
+        self.messages.push(Message::assistant("(Interrupted by the user.)"));
+    }
+
     /// Run one user request to completion.
     pub async fn run(&mut self, input: &str, io: &mut dyn AgentIo) -> Result<StopReason, GatewayError> {
         let checkpoint = self.messages.len();

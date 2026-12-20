@@ -66,13 +66,13 @@ pub struct ChatOpts {
     pub verbose: bool,
 }
 
-struct Session {
-    agent: Agent<GatewayModel>,
-    provider_name: String,
+pub(crate) struct Session {
+    pub(crate) agent: Agent<GatewayModel>,
+    pub(crate) provider_name: String,
     key: Option<String>,
 }
 
-fn build_system(root: &Path, mode: Mode, opts: &ChatOpts) -> String {
+pub(crate) fn build_system(root: &Path, mode: Mode, opts: &ChatOpts) -> String {
     let mut system = match &opts.system_prompt {
         Some(own) => own.clone(),
         None => system_prompt(root, mode, shell_name()),
@@ -316,7 +316,7 @@ impl AgentIo for CliIo {
     }
 }
 
-async fn run_turn(s: &mut Session, input: &str, io: &mut CliIo) -> Result<()> {
+pub(crate) async fn run_turn(s: &mut Session, input: &str, io: &mut dyn AgentIo) -> Result<()> {
     s.agent.run(input, io).await.map(|_| ()).map_err(|e| match &s.key {
         Some(k) => anyhow!(redact(&e.to_string(), k)),
         None => anyhow!(e.to_string()),
@@ -382,7 +382,15 @@ fn banner(s: &Session) -> Result<()> {
 }
 
 pub async fn interactive(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) -> Result<()> {
-    let mut s = open(http, &opts)?;
+    let s = open(http, &opts)?;
+    if io::stdin().is_terminal() && io::stderr().is_terminal() && opts.format == OutputFormat::Text {
+        return crate::session::run(s, first, opts).await;
+    }
+    lines(s, first, opts).await
+}
+
+/// Plain line mode, for piped input and terminals without a TTY.
+async fn lines(mut s: Session, first: Option<String>, opts: ChatOpts) -> Result<()> {
     let mut io = CliIo::new(&opts);
     banner(&s)?;
     let mut pending = first;
