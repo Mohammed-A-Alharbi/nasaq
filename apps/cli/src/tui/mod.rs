@@ -86,18 +86,53 @@ pub fn compact_count(n: u64) -> String {
     }
 }
 
-/// Short, readable names for tools: `Read(src/main.rs)`, `Run(cargo test)`.
+/// Short verbs for tools, shown as `✓ read  src/main.rs`, `✓ run   cargo test`.
 pub fn tool_label(name: &str) -> &str {
     match name {
-        "fs_read" => "Read",
-        "fs_write" => "Write",
-        "fs_edit" => "Update",
-        "search_glob" => "Find",
-        "search_grep" => "Search",
-        "shell_run" => "Run",
-        "todo_write" => "Plan",
+        "fs_read" => "read",
+        "fs_write" => "write",
+        "fs_edit" => "edit",
+        "search_glob" => "find",
+        "search_grep" => "search",
+        "shell_run" => "run",
+        "todo_write" => "plan",
         other => other,
     }
+}
+
+/// `verb  subject` for a tool step, the verb padded so subjects line up.
+pub fn tool_step(look: &Look, name: &str, what: &str, max: usize) -> String {
+    let verb = format!("{:<6}", tool_label(name));
+    format!("{} {}", look.paint(look.pal.bold, verb), look.paint(look.pal.muted, truncate_to_width(what, max)))
+}
+
+/// A horizontal rule with labels set into it: `╶─ left ────────── right ─╴`.
+/// `left` and `right` may carry colour; the rule itself is subtle.
+pub fn rule(look: &Look, left: &str, right: &str, w: usize) -> String {
+    let pal = look.pal;
+    let lw = term::visible_width(left);
+    let rw = term::visible_width(right);
+    let ends = |s: &str| if s.is_empty() { String::new() } else { format!(" {s} ") };
+    let used = 4 + if lw > 0 { lw + 2 } else { 0 } + if rw > 0 { rw + 2 } else { 0 };
+    if used > w {
+        return term::fit(&format!("{}{}", look.paint(pal.subtle, "╶─"), ends(left)), w);
+    }
+    format!(
+        "{}{}{}{}{}",
+        look.paint(pal.subtle, "╶─"),
+        ends(left),
+        look.paint(pal.subtle, "─".repeat(w - used)),
+        ends(right),
+        look.paint(pal.subtle, "─╴")
+    )
+}
+
+/// The busy marker: a shuttle (the brand dot) sliding back and forth along a thread.
+pub fn shuttle(look: &Look, frame: usize) -> String {
+    const LEN: usize = 8;
+    let step = frame % (2 * (LEN - 1));
+    let pos = if step < LEN { step } else { 2 * (LEN - 1) - step };
+    (0..LEN).map(|i| if i == pos { look.paint(look.pal.dot, "●") } else { look.paint(look.pal.subtle, "╌") }).collect()
 }
 
 /// What NASAQ is doing while a tool runs, for the status word's detail.
@@ -118,17 +153,17 @@ pub fn tool_activity(name: &str, subject: &Subject) -> String {
     format!("{verb}{what}")
 }
 
-/// The permission mode, as shown at the start of the status bar.
+/// The permission mode as a short label: `ask · approve changes`, coloured by how much it allows.
 pub fn mode_line(look: &Look, mode: Mode, can_cycle: bool) -> String {
     let pal = look.pal;
-    let (mark, text, style) = match mode {
-        Mode::Plan => ("⏸", "plan mode on", pal.info),
-        Mode::Ask => ("◇", "ask before changes", pal.muted),
-        Mode::Auto => ("▸", "auto mode on", pal.success),
-        Mode::Bypass => ("▸▸", "bypass permissions on", pal.danger),
+    let (name, what, style) = match mode {
+        Mode::Plan => ("plan", "read only", pal.info),
+        Mode::Ask => ("ask", "approve changes", pal.primary),
+        Mode::Auto => ("auto", "within policy", pal.success),
+        Mode::Bypass => ("bypass", "no approvals", pal.danger),
     };
-    let hint = if can_cycle { " (shift+tab to cycle)" } else { "" };
-    format!("{} {}{}", look.paint(style, mark), look.paint(style, text), look.paint(pal.subtle, hint))
+    let hint = if can_cycle { " · shift+tab" } else { "" };
+    format!("{} {}", look.paint(style, name), look.paint(pal.subtle, format!("· {what}{hint}")))
 }
 
 /// Next mode for Shift+Tab: ask → auto → plan → (bypass, if the session allows it) → ask.
@@ -253,7 +288,7 @@ pub fn render_picker(
     width: usize,
 ) -> (Vec<String>, Option<(usize, usize)>) {
     let pal = look.pal;
-    let mut lines = vec![look.paint(title_style, "─".repeat(width)), fit(&look.paint(title_style, title), width)];
+    let mut lines = vec![rule(look, &look.paint(title_style, title), "", width)];
     for b in body {
         lines.push(fit(b, width));
     }
@@ -272,7 +307,7 @@ pub fn render_picker(
     for (i, item) in picker.visible() {
         let selected = i == picker.sel;
         let num = if numbered { format!("{}. ", i + 1) } else { String::new() };
-        let mark = if selected { look.paint(pal.primary, "❯") } else { " ".into() };
+        let mark = if selected { look.paint(pal.primary, "▸") } else { " ".into() };
         let label = if selected {
             look.paint(pal.primary, format!("{num}{}", item.label))
         } else {
@@ -388,6 +423,28 @@ pub async fn pick(title: &str, body: &[String], picker: Picker) -> std::io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain() -> Look {
+        Look { pal: p(), colors: false }
+    }
+
+    #[test]
+    fn rule_sets_labels_into_the_line_at_full_width() {
+        let r = rule(&plain(), "ask", "model-1", 30);
+        assert_eq!(r, "╶─ ask ──────────── model-1 ─╴");
+        assert_eq!(term::visible_width(&r), 30);
+        assert_eq!(term::visible_width(&rule(&plain(), "", "", 12)), 12);
+        // Too narrow for both labels: keep the left one, never wider than the screen.
+        assert!(term::visible_width(&rule(&plain(), "a long left label", "right", 16)) <= 16);
+    }
+
+    #[test]
+    fn shuttle_slides_back_and_forth_on_a_fixed_track() {
+        let pos = |f| shuttle(&plain(), f).chars().position(|c| c == '●').expect("dot");
+        let path: Vec<usize> = (0..16).map(pos).collect();
+        assert_eq!(path, [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, 1]);
+        assert_eq!(term::visible_width(&shuttle(&plain(), 3)), 8);
+    }
 
     #[test]
     fn mode_cycle_includes_bypass_only_when_allowed() {

@@ -36,8 +36,8 @@ Environment: NASAQ_PROVIDER, NASAQ_MODEL, NASAQ_PERMISSION_MODE, NASAQ_THEME, NA
     name = "nasaq",
     bin_name = "nasaq",
     version,
-    about = "NASAQ · نسق — model-independent agent engineering platform",
-    long_about = "NASAQ · نسق — model-independent agent engineering platform.\n\n\
+    about = "NASAQ — model-independent agent engineering platform",
+    long_about = "NASAQ — model-independent agent engineering platform.\n\n\
         Run `nasaq` in a project folder to start an agent session there. The same options work on \
         Windows (PowerShell) and Linux (bash).",
     after_help = EXAMPLES,

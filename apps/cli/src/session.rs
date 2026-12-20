@@ -26,10 +26,10 @@ use crate::provider;
 use crate::transcript;
 use crate::tui::buf::{Buf, layout};
 use crate::tui::picker::{Item, Picker};
-use crate::tui::term::{self, Clipboard, Frame, Live, fit, spread, wrap};
+use crate::tui::term::{self, Clipboard, Frame, Live, fit, wrap};
 use crate::tui::{
     Look, PickKey, compact_count, compact_duration, logo, markdown_line, mode_line, next_mode, picker_key,
-    render_picker, shimmer, tool_activity, tool_label, truncate_to_width,
+    render_picker, rule, shimmer, shuttle, tool_activity, tool_step, truncate_to_width,
 };
 
 const COMMANDS: &[(&str, &str)] = &[
@@ -85,7 +85,6 @@ const VERBS: &[&str] = &[
 const PLACEHOLDERS: &[&str] =
     &["Try \"explain this project\"", "Try \"fix the failing tests\"", "Try \"add a README section for setup\""];
 
-const SPIN: [&str; 6] = ["·", "•", "●", "●", "•", "·"];
 const TITLE_SPIN: [&str; 4] = ["◐", "◓", "◑", "◒"];
 
 /// Messages from the running request to the screen loop.
@@ -188,6 +187,8 @@ struct App {
     approval: Option<oneshot::Sender<Approval>>,
     busy: Option<Busy>,
     running_tool: Option<String>,
+    /// The last thing printed was a tool step (consecutive steps sit together).
+    in_tools: bool,
     partial: String,
     block_started: bool,
     in_code: bool,
@@ -238,6 +239,7 @@ impl App {
             approval: None,
             busy: None,
             running_tool: None,
+            in_tools: false,
             partial: String::new(),
             block_started: false,
             in_code: false,
@@ -315,7 +317,7 @@ impl App {
         if !text.starts_with('/') || text.contains(char::is_whitespace) {
             return Vec::new();
         }
-        COMMANDS.iter().copied().filter(|(c, _)| c.starts_with(text.as_str())).collect()
+        matching_commands(&text)
     }
 
     fn frame(&self) -> Frame {
@@ -327,29 +329,26 @@ impl App {
         if !self.partial.is_empty() {
             let mut code = self.in_code;
             let text = markdown_line(look, &self.partial, &mut code).unwrap_or_default();
-            let prefix =
-                if self.block_started { "  ".to_string() } else { format!("{} ", look.paint(pal.bold, "●")) };
+            let prefix = if self.block_started { "  ".to_string() } else { format!("{} ", look.paint(pal.dot, "◆")) };
             let rows = wrap(&format!("{prefix}{text}"), w);
             let skip = rows.len().saturating_sub(6);
             lines.extend(rows.into_iter().skip(skip));
         }
         if let Some(tool) = &self.running_tool {
-            let dot = if (self.frame / 4).is_multiple_of(2) { look.paint(pal.primary, "●") } else { " ".into() };
-            lines.push(String::new());
-            lines.push(fit(&format!("{dot} {tool}"), w));
+            let dot = if (self.frame / 3).is_multiple_of(2) { "•" } else { "◦" };
+            lines.push(fit(&format!("  {} {tool}", look.paint(pal.primary, dot)), w));
         }
         if let Some(b) = &self.busy {
             let tokens = b.out_real + (b.pending_chars / 4) as u64;
-            let spin = look.paint(pal.dot, SPIN[(self.frame / 2) % SPIN.len()]);
-            let word = shimmer(look, &format!("{}…", b.verb), self.frame);
+            let word = shimmer(look, b.verb, self.frame);
             let detail = format!(
-                "({} · ↓ {} tokens · {})",
+                "· {} · ↓ {} · {}",
                 compact_duration(b.started.elapsed()),
                 compact_count(tokens),
                 if self.approval.is_some() { "waiting for you" } else { b.activity.as_str() }
             );
             lines.push(String::new());
-            lines.push(fit(&format!("{spin} {word} {}", look.paint(pal.subtle, detail)), w));
+            lines.push(fit(&format!("  {} {word} {}", shuttle(look, self.frame), look.paint(pal.subtle, detail)), w));
         }
         for q in &self.queue {
             let one = q.lines().next().unwrap_or("");
@@ -365,10 +364,31 @@ impl App {
             cursor = cur.map(|(r, c)| (base + r, c));
             lines.extend(pl);
         } else {
-            let rule = look.paint(pal.subtle, "─".repeat(w));
-            lines.push(rule.clone());
+            let model = if self.model.is_empty() { "no model".to_string() } else { self.model.clone() };
+            let tokens = format!("↑ {} ↓ {} tokens", compact_count(self.total_in), compact_count(self.total_out));
+            let (tl, tr, bl, br) = match self.kind {
+                InputKind::Prompt => (
+                    mode_line(look, self.mode, true),
+                    look.paint(pal.subtle, model),
+                    look.paint(pal.subtle, tokens),
+                    look.paint(pal.subtle, if self.busy.is_some() { "ctrl+s to stop" } else { "/ for commands" }),
+                ),
+                InputKind::Feedback => (
+                    look.paint(pal.warning, "declined"),
+                    String::new(),
+                    look.paint(pal.subtle, "enter to send · esc to just say no"),
+                    String::new(),
+                ),
+                InputKind::Key => (
+                    look.paint(pal.warning, "api key"),
+                    String::new(),
+                    look.paint(pal.subtle, "enter to check it · esc to cancel · it goes to your OS keychain"),
+                    String::new(),
+                ),
+            };
+            lines.push(rule(look, &tl, &tr, w));
             let mark = match self.kind {
-                InputKind::Prompt => look.paint(pal.primary, "›"),
+                InputKind::Prompt => look.paint(pal.primary, "▸"),
                 InputKind::Feedback => look.paint(pal.warning, "↳"),
                 InputKind::Key => look.paint(pal.warning, "⚿"),
             };
@@ -398,7 +418,7 @@ impl App {
                 }
                 cursor = Some((base + 1 + crow - skip, 2 + ccol));
             }
-            lines.push(rule);
+            lines.push(rule(look, &bl, &br, w));
             lines.extend(self.footer(w));
         }
 
@@ -422,7 +442,7 @@ impl App {
                 .enumerate()
                 .map(|(i, (c, d))| {
                     let sel = i == self.slash_sel.min(matches.len() - 1);
-                    let mark = if sel { look.paint(pal.primary, "❯") } else { " ".into() };
+                    let mark = if sel { look.paint(pal.primary, "▸") } else { " ".into() };
                     let name = if sel { look.paint(pal.primary, format!("{c:<11}")) } else { format!("{c:<11}") };
                     fit(&format!("  {mark} {name} {}", look.paint(pal.subtle, d)), w)
                 })
@@ -433,25 +453,7 @@ impl App {
         {
             return vec![fit(&format!("  {}", look.paint(pal.warning, n)), w)];
         }
-        let left = match self.kind {
-            InputKind::Key => {
-                look.paint(pal.subtle, "enter to check the key · esc to cancel · the key goes to your OS keychain")
-            }
-            InputKind::Feedback => look.paint(pal.subtle, "enter to send · esc to just say no"),
-            InputKind::Prompt => {
-                let mut l = mode_line(look, self.mode, true);
-                if self.busy.is_some() {
-                    l.push_str(&look.paint(pal.subtle, " · ctrl+s to stop"));
-                }
-                l
-            }
-        };
-        let model = if self.model.is_empty() { "no model".to_string() } else { self.model.clone() };
-        let right = look.paint(
-            pal.subtle,
-            format!("↑ {} ↓ {} tokens · {model}", compact_count(self.total_in), compact_count(self.total_out)),
-        );
-        vec![spread(&format!("  {left}"), &right, w)]
+        Vec::new()
     }
 
     // ---- output ---------------------------------------------------------------------------
@@ -459,49 +461,30 @@ impl App {
     fn header(&mut self) {
         let look = self.look;
         let pal = look.pal;
-        let folder = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+        let folder = std::env::current_dir().map(|d| home_short(&d)).unwrap_or_default();
         let w = term::usable_width();
+        let model = if self.model.is_empty() {
+            look.paint(pal.warning, "no model yet · paste an API key below")
+        } else {
+            format!("{} {}", self.model, look.paint(pal.subtle, format!("via {}", self.provider)))
+        };
         let text = [
-            format!(
-                "{}  {}",
-                look.paint(pal.bold, "NASAQ · نسق"),
-                look.paint(pal.subtle, concat!("v", env!("CARGO_PKG_VERSION")))
-            ),
-            if self.model.is_empty() {
-                look.paint(pal.warning, "no model connected yet")
-            } else {
-                look.paint(pal.muted, format!("{} · {}", self.model, self.provider))
-            },
+            look.paint(pal.primary.bold(), "n a s a q"),
+            model,
             look.paint(pal.muted, truncate_to_width(&folder, w.saturating_sub(18))),
-            String::new(),
+            look.paint(pal.subtle, concat!("v", env!("CARGO_PKG_VERSION"), " · / for commands · ctrl+q to quit")),
         ];
         let mut lines: Vec<String> = logo(&look).into_iter().zip(text).map(|(l, t)| format!("  {l}   {t}")).collect();
         lines.push(String::new());
-        let bar = look.paint(pal.subtle, "│");
-        if self.model.is_empty() {
-            lines.push(format!(
-                "{bar} {}",
-                look.paint(pal.muted, "Paste an API key below to connect a model · /provider")
-            ));
-        } else {
-            lines.push(format!(
-                "{bar} {}",
-                look.paint(
-                    pal.muted,
-                    format!("Using {} from {} · /model to change · /help for keys", self.model, self.provider)
-                )
-            ));
-        }
         self.print(&lines);
     }
 
     fn echo_user(&mut self, text: &str) {
         let look = self.look;
+        self.in_tools = false;
+        let mark = look.paint(look.pal.primary, "▌");
         let mut lines = vec![String::new()];
-        for (i, line) in text.lines().enumerate() {
-            let mark = if i == 0 { look.paint(look.pal.primary, "›") } else { " ".into() };
-            lines.push(format!("{mark} {}", look.paint(look.pal.muted, line)));
-        }
+        lines.extend(text.lines().map(|line| format!("{mark} {line}")));
         self.print(&lines);
     }
 
@@ -521,8 +504,9 @@ impl App {
         let mut lines = Vec::new();
         if !self.block_started {
             lines.push(String::new());
-            lines.push(format!("{} {md}", look.paint(look.pal.bold, "●")));
+            lines.push(format!("{} {md}", look.paint(look.pal.dot, "◆")));
             self.block_started = true;
+            self.in_tools = false;
         } else {
             lines.push(format!("  {md}"));
         }
@@ -600,11 +584,7 @@ impl App {
                             Subject::Path(p) => p.clone(),
                             Subject::Command(c) => c.lines().next().unwrap_or("").to_string(),
                         };
-                        self.running_tool = Some(format!(
-                            "{}{}",
-                            look.paint(pal.bold, tool_label(&name)),
-                            look.paint(pal.muted, format!("({})", truncate_to_width(&what, 100)))
-                        ));
+                        self.running_tool = Some(tool_step(&look, &name, &what, 100));
                     }
                 }
                 AgentEvent::ToolEnd { name, is_error, output, .. } => {
@@ -615,18 +595,30 @@ impl App {
                     if name == "todo_write" && !is_error {
                         return;
                     }
-                    let dot = if is_error { look.paint(pal.danger, "●") } else { look.paint(pal.success, "●") };
-                    let mut lines =
-                        vec![String::new(), format!("{dot} {}", tool.unwrap_or_else(|| tool_label(&name).to_string()))];
                     let out: Vec<&str> =
                         output.lines().filter(|l| !l.trim().is_empty() && l.trim() != "[stderr]").collect();
-                    let style = if is_error { pal.danger } else { pal.muted };
-                    let first = out.first().map_or("(no output)".to_string(), |f| truncate_to_width(f, 140));
-                    lines.push(format!("  {} {}", look.paint(pal.subtle, "⎿"), look.paint(style, first)));
+                    let summary = if name == "fs_read" && !is_error {
+                        format!("{} lines", out.len())
+                    } else {
+                        let first = out.first().map_or("no output".to_string(), |f| f.trim().to_string());
+                        let more = if out.len() > 1 { format!("  (+{} lines)", out.len() - 1) } else { String::new() };
+                        format!("{first}{more}")
+                    };
+                    let mark = if is_error { look.paint(pal.danger, "✗") } else { look.paint(pal.success, "✓") };
+                    let head = tool.unwrap_or_else(|| tool_step(&look, &name, "", 100));
+                    let style = if is_error { pal.danger } else { pal.subtle };
+                    let w = term::usable_width();
+                    let mut lines = Vec::new();
+                    if !self.in_tools {
+                        lines.push(String::new());
+                    }
+                    self.in_tools = true;
+                    lines.push(fit(&format!("  {mark} {head}  {}", look.paint(style, summary)), w));
                     if self.verbose {
-                        lines.extend(out.iter().skip(1).map(|l| format!("    {}", look.paint(style, l))));
-                    } else if out.len() > 1 {
-                        lines.push(look.paint(pal.subtle, format!("    … +{} lines", out.len() - 1)));
+                        lines.extend(
+                            out.iter()
+                                .map(|l| format!("      {} {}", look.paint(pal.subtle, "│"), look.paint(style, l))),
+                        );
                     }
                     self.print(&lines);
                 }
@@ -634,7 +626,7 @@ impl App {
                     self.end_text();
                     let mut lines = vec![
                         String::new(),
-                        format!("{} {}", look.paint(pal.primary, "●"), look.paint(pal.bold, "Plan")),
+                        format!("{} {}", look.paint(pal.primary, "◇"), look.paint(pal.bold, "plan")),
                     ];
                     lines.extend(render_todos(&todos).lines().map(|l| format!("  {}", look.paint(pal.muted, l))));
                     self.print(&lines);
@@ -742,7 +734,7 @@ impl App {
             Some(a) => {
                 // A plain yes shows as the tool running; only "don't ask again" needs a note.
                 if a == Approval::Always {
-                    self.say("  ⎿ allowed for the rest of this session", look.pal.success);
+                    self.say("  ↳ allowed for the rest of this session", look.pal.success);
                 }
                 if let Some(tx) = self.approval.take() {
                     let _ = tx.send(a);
@@ -775,8 +767,8 @@ impl App {
     fn deny(&mut self, feedback: Option<String>) {
         let look = self.look;
         let note = match &feedback {
-            Some(f) => format!("  ⎿ declined: {f}"),
-            None => "  ⎿ declined".into(),
+            Some(f) => format!("  ↳ declined: {f}"),
+            None => "  ↳ declined".into(),
         };
         self.say(note, look.pal.danger);
         if let Some(tx) = self.approval.take() {
@@ -1054,10 +1046,7 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
         Some(Ok(())) => {
             app.phase = Phase::Done;
             app.last_answer = app.answer.trim().to_string();
-            app.print(&[
-                String::new(),
-                look.paint(pal.subtle, format!("◆ Worked for {took} · ↓ {} tokens", compact_count(out))),
-            ]);
+            app.print(&[String::new(), look.paint(pal.subtle, format!("── {took} · ↓ {} tokens", compact_count(out)))]);
         }
         Some(Err(e)) => {
             app.phase = Phase::Failed;
@@ -1068,7 +1057,7 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
             app.phase = Phase::Failed;
             app.print(&[
                 String::new(),
-                look.paint(pal.warning, format!("◆ Stopped after {took} · tell NASAQ what to do instead")),
+                look.paint(pal.warning, format!("── stopped after {took} · tell NASAQ what to do instead")),
             ]);
         }
     }
@@ -1240,7 +1229,7 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
 fn set_mode(app: &mut App, m: Mode) {
     app.bypass_allowed |= m == Mode::Bypass;
     app.mode = m;
-    let line = mode_line(&app.look, m, false);
+    let line = format!("  {} {}", app.look.paint(app.look.pal.subtle, "mode"), mode_line(&app.look, m, false));
     app.print(&[line]);
 }
 
@@ -1326,14 +1315,18 @@ fn replay(app: &mut App, s: &Session) {
                         .find_map(|k| arguments.get(k).and_then(|v| v.as_str()))
                         .map(|w| w.lines().next().unwrap_or("").to_string())
                         .unwrap_or_default();
-                    let dot = if failed.contains(id.as_str()) { pal.danger } else { pal.success };
-                    let line = format!(
-                        "{} {}{}",
-                        look.paint(dot, "●"),
-                        look.paint(pal.bold, tool_label(name)),
-                        look.paint(pal.muted, format!("({})", truncate_to_width(&what, 100)))
-                    );
-                    app.print(&[String::new(), line]);
+                    let mark = if failed.contains(id.as_str()) {
+                        look.paint(pal.danger, "✗")
+                    } else {
+                        look.paint(pal.success, "✓")
+                    };
+                    let mut lines = Vec::new();
+                    if !app.in_tools {
+                        lines.push(String::new());
+                    }
+                    app.in_tools = true;
+                    lines.push(format!("  {mark} {}", tool_step(&look, name, &what, 100)));
+                    app.print(&lines);
                 }
                 _ => {}
             }
@@ -1345,7 +1338,7 @@ fn replay(app: &mut App, s: &Session) {
     let now = transcript::now_unix();
     app.print(&[
         String::new(),
-        look.paint(pal.subtle, format!("◆ Resumed {} · last active {}", t.id, transcript::ago(t.updated_unix, now))),
+        look.paint(pal.subtle, format!("── resumed {} · last active {}", t.id, transcript::ago(t.updated_unix, now))),
     ]);
 }
 
@@ -1520,6 +1513,22 @@ async fn trust(app: &mut App) -> Result<bool> {
     }
 }
 
+/// Commands starting with `typed`, an exact match first (so `/mode` + Enter isn't `/model`).
+fn matching_commands(typed: &str) -> Vec<(&'static str, &'static str)> {
+    let mut found: Vec<_> = COMMANDS.iter().copied().filter(|(c, _)| c.starts_with(typed)).collect();
+    found.sort_by_key(|(c, _)| *c != typed);
+    found
+}
+
+/// `path` with the home folder shown as `~`.
+fn home_short(path: &std::path::Path) -> String {
+    match dirs::home_dir().and_then(|h| path.strip_prefix(h).ok().map(|r| r.to_path_buf())) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
 /// Run the interactive session in this terminal.
 pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) -> Result<()> {
     let look = Look::detect();
@@ -1613,7 +1622,7 @@ pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) 
     app.live.clear();
     let bye = look.paint(
         look.pal.subtle,
-        format!("↑ {} ↓ {} tokens in this conversation", compact_count(app.total_in), compact_count(app.total_out)),
+        format!("── ↑ {} ↓ {} tokens in this conversation", compact_count(app.total_in), compact_count(app.total_out)),
     );
     app.live.print(&bye, &Frame::default());
     if let Some(s) = ctx.s.as_mut()
@@ -1622,10 +1631,31 @@ pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) 
         && s.persist().is_none()
         && s.saved
     {
-        let hint = look.paint(look.pal.subtle, format!("Resume this conversation: nasaq --resume {}", s.transcript.id));
+        let hint = look.paint(look.pal.subtle, format!("── resume it with: nasaq -r {}", s.transcript.id));
         app.live.print(&hint, &Frame::default());
     }
     term::set_title("nasaq");
     drop(term);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_command_comes_first() {
+        let names = |t| matching_commands(t).into_iter().map(|(c, _)| c).collect::<Vec<_>>();
+        assert_eq!(names("/mode"), ["/mode", "/model"]);
+        assert_eq!(names("/mo"), ["/model", "/mode"], "otherwise the listed order");
+        assert_eq!(names("/x"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn home_folder_is_shortened() {
+        let home = dirs::home_dir().expect("home");
+        assert_eq!(home_short(&home), "~");
+        let inside = home.join("code").join("app");
+        assert_eq!(home_short(&inside), format!("~{0}code{0}app", std::path::MAIN_SEPARATOR));
+    }
 }

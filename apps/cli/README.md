@@ -39,21 +39,25 @@ any terminal; the bottom of the window is redrawn in place.
 
 - **Trust prompt**: the first time in a folder, NASAQ asks whether to trust it (Yes is remembered;
   in your home folder it lasts for this session only).
-- **Start screen**: the NASAQ mark, version, model and provider, and the folder, then
-  `│ Using <model> from <provider> · /model to change`.
+- **Start screen**: the NASAQ mark beside `n a s a q`, the model and provider, the folder (`~` for
+  home), and the version with the two keys to know (`/` for commands, Ctrl+Q to quit). The terminal
+  shows only Latin text for the name: most terminals can't join or order Arabic letters.
 - **No provider yet?** The input box asks for an API key (shown as dots). NASAQ works out the
   provider, checks the key, lists that provider's models to choose from, and saves the key to the OS
   keychain. `/provider` → *Add a provider* does the same later.
-- **Status word** while it works: a moving word in brand colours (`Weaving…`, `Laying bricks…`),
-  then the time, tokens so far and what it is doing: `Weaving… (12s · ↓ 1.2k tokens · running cargo test)`.
-- **Status bar** under the input: the permission mode on the left (Shift+Tab cycles ask → auto →
-  plan, plus bypass if the session started with `--skip-permissions` or you chose it in `/mode`);
-  tokens used this session and the model on the right: `↑ 24k ↓ 1.8k tokens · gpt-5`.
-- **Tool lines**: `● Run(cargo test)` then `⎿` and the first line of the result (`--verbose` for all);
-  the dot is green when it worked and red when it failed.
+- **While it works**: the brand dot slides along a thread, beside a word in brand colours (`Weaving`,
+  `Laying bricks`), the time, tokens so far and what it is doing:
+  `╌╌╌●╌╌╌╌ Weaving · 12s · ↓ 1.2k · running cargo test`.
+- **Around the input**: the rule above holds the permission mode and the model
+  (`╶─ ask · approve changes · shift+tab ──── gpt-5 ─╴`); the rule below holds this conversation's tokens
+  and the key that matters now (`/ for commands`, or `ctrl+s to stop` while it works). Shift+Tab cycles
+  ask → auto → plan, plus bypass if the session started with `--skip-permissions` or you chose it in `/mode`.
+- **Messages**: yours start with a bar (`▌`), answers with the brand diamond (`◆`).
+- **Tool steps**: one line each, like a checklist: `✓ run   cargo test  12 passed  (+40 lines)`; `✗` in
+  red when it failed (`--verbose` shows the whole output).
 - **Approvals and every other choice are menus**: ↑ ↓ (or a number) and Enter; Esc to cancel. Long
   lists (models) filter as you type.
-- **After each request**: `◆ Worked for 12s · ↓ 210 tokens`.
+- **After each request**: `── 12s · ↓ 210 tokens`.
 - **Tab title**: `◐ ◓ ◑ ◒` turning while NASAQ works, `◉ … needs you` while an approval waits, `●` when
   the request finished, `✗` when it failed or was stopped, `○` before the first request.
 

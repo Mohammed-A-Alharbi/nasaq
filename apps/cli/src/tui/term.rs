@@ -220,16 +220,6 @@ pub fn fit(s: &str, max: usize) -> String {
     out
 }
 
-/// `left` and `right` on one line of `width` columns, `right` flush to the end.
-pub fn spread(left: &str, right: &str, width: usize) -> String {
-    let lw = visible_width(left);
-    let rw = visible_width(right);
-    if lw + rw + 2 > width {
-        return fit(left, width);
-    }
-    format!("{left}{}{right}", " ".repeat(width - lw - rw))
-}
-
 /// Wrap plain or styled text into rows of `width` visible columns.
 pub fn wrap(s: &str, width: usize) -> Vec<String> {
     let width = width.max(8);
@@ -312,12 +302,6 @@ mod tests {
         assert_eq!(visible_width(s), 6);
         assert_eq!(visible_width(&fit(s, 4)), 4);
         assert!(fit(s, 4).ends_with("…\x1b[0m"));
-    }
-
-    #[test]
-    fn spread_pushes_right_text_to_the_end() {
-        assert_eq!(spread("ab", "cd", 8), "ab    cd");
-        assert_eq!(spread("abcdef", "cd", 8), "abcdef");
     }
 
     #[test]

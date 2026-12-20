@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Terminal look of its own
+    branch: feat/cli-own-look
+    areas: [L8, docs]
+    summary: >-
+      The session no longer copies Claude Code's look: the brand dot slides along a thread while NASAQ
+      works, the rules above and below the input carry the mode, model, tokens and next key, your
+      messages have a bar and answers the brand diamond, and tools are one checklist line each (✓/✗).
+      The terminal shows only the Latin name, since most terminals show Arabic reversed. Fixed `/mode` +
+      Enter opening `/model` (exact matches first).
+
+  - date: 2026-12-20
     title: Saved conversations
     branch: feat/cli-saved-sessions
     areas: [L8]

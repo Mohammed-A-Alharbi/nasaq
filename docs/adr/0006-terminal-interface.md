@@ -1,6 +1,6 @@
 # ADR 0006 — Terminal interface: inline drawing with crossterm, not a full-screen TUI
 
-**Status:** accepted · 2026-12-20 (revised the same day: live region, editor keys, trust prompt)
+**Status:** accepted · 2026-12-20 (revised the same day: live region, editor keys, trust prompt; then its own look)
 
 ## Context
 The owner wants the `nasaq` session to look and behave like Claude Code, in the NASAQ brand: a mode
@@ -35,3 +35,15 @@ finished. It must behave the same on Windows and Linux.
 - Ctrl+C no longer interrupts, which differs from shells; the status bar shows "ctrl+s to stop" while
   NASAQ works, and Esc also stops.
 - A full-screen view (split panes, live diff) can come later as a separate mode without changing this one.
+
+## Revision: a look of its own (2026-12-20)
+The owner asked for the session to look less like Claude Code and more like NASAQ, and found the Arabic
+name shown reversed: most terminals (Windows Terminal included) neither join Arabic letters nor lay out
+right-to-left text.
+- The terminal shows only `nasaq` (Latin). Arabic stays in the hub and the desktop app, which render it.
+- The idea is a loom (نسق: arrangement, weaving): the busy marker is the brand dot sliding along a thread
+  (`╌╌●╌╌╌`); rules carry their labels (`╶─ ask · approve changes ──── model ─╴`), with the mode and
+  model above the input and tokens and the next key below it.
+- Your messages have a primary bar (`▌`), answers start with the brand diamond (`◆`), and each tool is
+  one checklist line: `✓ run   cargo test  12 passed  (+40 lines)`, `✗` in red when it failed.
+- The status bar's mode names are short (`ask`, `auto`, `plan`, `bypass`) with what they allow.

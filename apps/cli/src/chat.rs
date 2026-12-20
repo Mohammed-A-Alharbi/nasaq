@@ -346,7 +346,7 @@ impl AgentIo for CliIo {
                 if *is_error {
                     eprintln!("  {} {}", paint(p().danger, "✗"), paint(p().danger, summary));
                 } else {
-                    eprintln!("  {} {}", paint(p().subtle, "⎿"), paint(p().muted, summary));
+                    eprintln!("  {} {}", paint(p().subtle, "↳"), paint(p().muted, summary));
                 }
             }
             AgentEvent::Todos { todos } => {
@@ -482,7 +482,7 @@ fn banner(s: &Session) -> Result<()> {
     eprintln!(
         "{} {}  {}",
         paint(pal.dot, "●"),
-        paint(pal.bold, "NASAQ · نسق"),
+        paint(pal.bold, "nasaq"),
         paint(pal.subtle, concat!("v", env!("CARGO_PKG_VERSION")))
     );
     eprintln!(
