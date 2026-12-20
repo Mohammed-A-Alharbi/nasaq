@@ -7,7 +7,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Milestone | Layer | Progress |
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
-| [M0 Kernel](#m0-kernel) | L0 | 7/17 |
+| [M0 Kernel](#m0-kernel) | L0 | 9/17 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/9 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 0/8 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/10 |
@@ -42,8 +42,8 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 |---|---|---|
 | ✅ done | Rust workspace and crate layout |  |
 | 🟡 in progress | nasaq-domain (entities, IDs, events types) | Chat and tool types exist; project, request and event types to add |
-| ⚪ to do | nasaq-storage (SQLite WAL, migrations, atomic files) |  |
-| ⚪ to do | nasaq-events (append-only log, subscriptions) |  |
+| ✅ done | nasaq-storage (SQLite WAL, migrations, atomic files) | Per-component migrations with a backup before upgrades |
+| ✅ done | nasaq-events (append-only log, subscriptions) | Terminal app records requests, tool steps and approvals; nasaq events -f follows live |
 | ⚪ to do | nasaq-projects (project shell, project.toml, registry) |  |
 | ⚪ to do | nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell) | Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux |
 | ⚪ to do | nasaqd daemon with local IPC and event stream |  |
@@ -51,7 +51,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts | Windows verified end to end; Linux in CI |
 | ✅ done | Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt | Driven in ConPTY on Windows; Linux terminal to check by hand |
 | ✅ done | Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q | Driven in ConPTY on Windows; Linux terminal to check by hand |
-| ✅ done | Saved conversations: --continue, --resume, /resume, nasaq sessions | JSON file per conversation for now; moves into nasaq-storage with M0 |
+| ✅ done | Saved conversations: --continue, --resume, /resume, nasaq sessions | In the folder's SQLite database since storage landed; 0.1 JSON files imported |
 | ✅ done | Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name | ADR 0006 revision |
 | ✅ done | Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't | Checked in ConPTY on Windows; VTE and Konsole left to do it themselves |
 | ⚪ to do | CLI: project new / list / open |  |

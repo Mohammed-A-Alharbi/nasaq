@@ -26,8 +26,8 @@ milestones:
     items:
       - { title: "Rust workspace and crate layout", status: done }
       - { title: "nasaq-domain (entities, IDs, events types)", status: in_progress, note: "Chat and tool types exist; project, request and event types to add" }
-      - { title: "nasaq-storage (SQLite WAL, migrations, atomic files)", status: todo }
-      - { title: "nasaq-events (append-only log, subscriptions)", status: todo }
+      - { title: "nasaq-storage (SQLite WAL, migrations, atomic files)", status: done, note: "Per-component migrations with a backup before upgrades" }
+      - { title: "nasaq-events (append-only log, subscriptions)", status: done, note: "Terminal app records requests, tool steps and approvals; nasaq events -f follows live" }
       - { title: "nasaq-projects (project shell, project.toml, registry)", status: todo }
       - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: todo, note: "Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux" }
       - { title: "nasaqd daemon with local IPC and event stream", status: todo }
@@ -35,7 +35,7 @@ milestones:
       - { title: "Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts", status: done, note: "Windows verified end to end; Linux in CI" }
       - { title: "Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
       - { title: "Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
-      - { title: "Saved conversations: --continue, --resume, /resume, nasaq sessions", status: done, note: "JSON file per conversation for now; moves into nasaq-storage with M0" }
+      - { title: "Saved conversations: --continue, --resume, /resume, nasaq sessions", status: done, note: "In the folder's SQLite database since storage landed; 0.1 JSON files imported" }
       - { title: "Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name", status: done, note: "ADR 0006 revision" }
       - { title: "Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't", status: done, note: "Checked in ConPTY on Windows; VTE and Konsole left to do it themselves" }
       - { title: "CLI: project new / list / open", status: todo }

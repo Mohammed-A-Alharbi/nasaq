@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Storage and the event log
+    branch: feat/storage-events
+    areas: [L0, L8]
+    summary: >-
+      New crates nasaq-storage (SQLite in WAL mode, migrations tracked per component with a backup
+      before an upgrade, atomic file writes) and nasaq-events (append-only log enforced by triggers,
+      since/tail for other processes, in-process subscriptions). The terminal app keeps conversations
+      and events in one database per folder, imports 0.1 JSON conversations once, records requests,
+      tool steps and approvals, and gains `nasaq events [-n N] [-f] [--json]`.
+
+  - date: 2026-12-20
     title: "Plan: you choose each role's model"
     branch: docs/role-models
     areas: [docs, L1, L5]

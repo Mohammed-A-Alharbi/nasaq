@@ -3,7 +3,9 @@
 mod chat;
 mod config;
 mod provider;
+mod record;
 mod session;
+mod store;
 mod style;
 mod transcript;
 mod tui;
@@ -123,6 +125,18 @@ enum Command {
     Provider(ProviderCmd),
     /// List the saved conversations for this folder (resume with `nasaq -r <ID>`).
     Sessions,
+    /// Show what happened in this folder: requests, tool steps, approvals.
+    Events {
+        /// How many recent events to show.
+        #[arg(short = 'n', long, default_value_t = 20)]
+        last: usize,
+        /// Keep watching and show new events as they happen (ctrl+c to stop).
+        #[arg(short, long)]
+        follow: bool,
+        /// One JSON object per line, for scripts.
+        #[arg(long)]
+        json: bool,
+    },
     /// Check the local setup.
     Doctor,
 }
@@ -223,6 +237,7 @@ async fn run() -> Result<()> {
             }
         },
         Some(Command::Sessions) => sessions(),
+        Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
         None if cli.print => chat::headless(&http, headless_prompt(cli.prompt)?, opts).await,
         None => chat::interactive(&http, cli.prompt, opts).await,
@@ -268,6 +283,94 @@ fn sessions() -> Result<()> {
     Ok(())
 }
 
+/// What an event says, in one line (without its kind).
+fn event_text(ev: &nasaq_domain::Event) -> String {
+    let p = &ev.body.payload;
+    let s = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let n = |k: &str| p.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    match ev.body.kind.as_str() {
+        "request.started" => format!("{} · {} mode", s("model"), s("mode")),
+        "request.finished" => {
+            let mut out = format!("{} · {:.1}s", s("outcome").replace('_', " "), n("ms") as f64 / 1000.0);
+            if p.get("input_tokens").is_some() {
+                out.push_str(&format!(" · ↑{} ↓{} tokens", n("input_tokens"), n("output_tokens")));
+            }
+            if let Some(e) = p.get("error").and_then(|v| v.as_str()) {
+                out.push_str(&format!(" · {e}"));
+            }
+            out
+        }
+        "tool.started" => format!("{} {}", s("tool"), s("subject")).trim_end().to_string(),
+        "tool.finished" => {
+            let ok = p.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            let lines = n("lines");
+            format!(
+                "{} {} · {lines} {}",
+                s("tool"),
+                if ok { "✓" } else { "✗" },
+                if lines == 1 { "line" } else { "lines" }
+            )
+        }
+        "approval.decided" => format!("{} → {} · {}", s("tool"), s("decision").replace('_', " "), s("subject")),
+        "request.retry" => format!("attempt {}, waiting {}s", n("attempt"), n("wait_secs")),
+        _ => {
+            let mut rest = p.clone();
+            if let Some(map) = rest.as_object_mut() {
+                map.remove("conversation");
+            }
+            if rest.is_null() || rest.as_object().is_some_and(|m| m.is_empty()) {
+                String::new()
+            } else {
+                rest.to_string()
+            }
+        }
+    }
+}
+
+fn events(last: usize, follow: bool, json: bool) -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let cwd = std::env::current_dir()?;
+    let log = store::events(&cwd)?;
+    let show = |ev: &nasaq_domain::Event| {
+        if json {
+            println!("{}", serde_json::to_string(ev).unwrap_or_default());
+            return;
+        }
+        let kind = &ev.body.kind;
+        let colour = if kind.starts_with("request.") { p().primary } else { p().muted };
+        println!(
+            "{}  {:>9}  {}  {}",
+            paint(p().subtle, format!("#{:<5}", ev.seq)),
+            transcript::ago((ev.ts_ms / 1000).max(0) as u64, transcript::now_unix()),
+            paint(colour, format!("{kind:<17}")),
+            event_text(ev)
+        );
+    };
+    // Follow from the newest event, however many were shown.
+    let mut seen = log.latest_seq()?;
+    let recent = log.tail(last)?;
+    if seen == 0 && !json {
+        println!("{}", paint(p().muted, "Nothing recorded in this folder yet. Run `nasaq` here and it will show up."));
+    }
+    for ev in &recent {
+        show(ev);
+    }
+    if !follow {
+        return Ok(());
+    }
+    if !json {
+        println!("{}", paint(p().subtle, "── watching for new events · ctrl+c to stop"));
+    }
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        for ev in log.since(seen, 500)? {
+            seen = ev.seq;
+            show(&ev);
+        }
+    }
+}
+
 fn doctor() -> Result<()> {
     use anstream::println;
     use style::{p, paint};
@@ -275,7 +378,7 @@ fn doctor() -> Result<()> {
     println!("os: {} / {}", std::env::consts::OS, std::env::consts::ARCH);
     println!("workspace: {}", std::env::current_dir()?.display());
     println!("config: {}", config::Config::path()?.display());
-    println!("conversations: {}", transcript::folder_for(&std::env::current_dir()?)?.display());
+    println!("project data: {}", store::db_path(&std::env::current_dir()?)?.display());
     let cfg = config::Config::load()?;
     println!("providers: {}", cfg.providers.len());
     for prov in &cfg.providers {
@@ -337,6 +440,10 @@ mod tests {
         assert!(parse(&["--no-session-persistence", "-p", "hi"]).no_session_persistence);
         assert!(Cli::try_parse_from(["nasaq", "-c", "-r", "x"]).is_err());
         assert!(matches!(parse(&["sessions"]).command, Some(Command::Sessions)));
+        assert!(matches!(
+            parse(&["events", "-f", "-n", "5"]).command,
+            Some(Command::Events { last: 5, follow: true, json: false })
+        ));
     }
 
     #[test]

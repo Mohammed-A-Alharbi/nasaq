@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 nasaq-domain.workspace = true
+nasaq-storage.workspace = true
+nasaq-events.workspace = true
 nasaq-providers.workspace = true
 nasaq-secrets.workspace = true
 nasaq-model-gateway.workspace = true

@@ -16,6 +16,7 @@ use nasaq_tools::{ToolContext, render_todos, shell_name};
 
 use crate::config::Config;
 use crate::provider::connect;
+use crate::record::{Recorder, Recording};
 use crate::style::{p, paint};
 use crate::transcript::{self, Transcript};
 
@@ -95,6 +96,8 @@ pub(crate) struct Session {
     save_warned: bool,
     /// The last save worked, so the conversation can be resumed.
     pub(crate) saved: bool,
+    /// Writes this session's events to the folder's event log.
+    rec: Recorder,
 }
 
 impl Session {
@@ -113,10 +116,18 @@ impl Session {
         self.transcript = Transcript::new(&cwd, &self.provider_name, &self.agent.cfg.model);
     }
 
-    /// Save the conversation. Returns a warning the first time saving fails.
+    /// Record an event for the current conversation.
+    pub(crate) fn record(&self, kind: &str, payload: serde_json::Value) {
+        self.rec.record(kind, &self.transcript.id, payload);
+    }
+
+    /// Save the conversation. Returns a warning the first time saving or recording fails.
     pub(crate) fn persist(&mut self) -> Option<String> {
         if !self.persist {
             return None;
+        }
+        if let Some(warning) = self.rec.take_warning() {
+            return Some(warning);
         }
         let t = &mut self.transcript;
         t.messages = self.agent.messages.clone();
@@ -221,6 +232,7 @@ pub(crate) fn open_with(
         tools_enabled: !opts.no_tools,
     };
     let transcript = Transcript::new(&root, &prov.name, &cfg.model);
+    let rec = Recorder::open(&root, opts.persist);
     let agent = Agent::new(GatewayModel { http: http.clone(), conn }, cfg, policy, ToolContext::new(&root)?);
     Ok(Session {
         agent,
@@ -230,6 +242,7 @@ pub(crate) fn open_with(
         persist: opts.persist,
         save_warned: false,
         saved: false,
+        rec,
     })
 }
 
@@ -437,10 +450,37 @@ impl AgentIo for CliIo {
 }
 
 pub(crate) async fn run_turn(s: &mut Session, input: &str, io: &mut dyn AgentIo) -> Result<()> {
-    s.agent.run(input, io).await.map(|_| ()).map_err(|e| match &s.key {
+    let before = s.agent.usage;
+    let started = std::time::Instant::now();
+    s.record(
+        "request.started",
+        serde_json::json!({
+            "provider": s.provider_name,
+            "model": s.agent.cfg.model,
+            "mode": s.agent.mode().name(),
+            "chars": input.chars().count(),
+        }),
+    );
+    let mut recording = Recording { inner: io, rec: &s.rec, conversation: s.transcript.id.clone() };
+    let result = s.agent.run(input, &mut recording).await.map_err(|e| match &s.key {
         Some(k) => anyhow!(redact(&e.to_string(), k)),
         None => anyhow!(e.to_string()),
-    })
+    });
+    let after = s.agent.usage;
+    let mut payload = serde_json::json!({
+        "outcome": match &result {
+            Ok(reason) => serde_json::to_value(reason).unwrap_or_default(),
+            Err(_) => "failed".into(),
+        },
+        "input_tokens": after.input_tokens.saturating_sub(before.input_tokens),
+        "output_tokens": after.output_tokens.saturating_sub(before.output_tokens),
+        "ms": started.elapsed().as_millis() as u64,
+    });
+    if let Err(e) = &result {
+        payload["error"] = one_line(&format!("{e:#}"), 300).into();
+    }
+    s.record("request.finished", payload);
+    result.map(|_| ())
 }
 
 pub async fn headless(http: &reqwest::Client, prompt: String, opts: ChatOpts) -> Result<()> {

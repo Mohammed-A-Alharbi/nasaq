@@ -11,6 +11,8 @@
 
 [crates]
 nasaq-domain = 0
+nasaq-storage = 0
+nasaq-events = 0
 nasaq-secrets = 0
 nasaq-policy = 0
 nasaq-providers = 1

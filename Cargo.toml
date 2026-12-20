@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "crates/nasaq-domain",
+    "crates/nasaq-storage",
+    "crates/nasaq-events",
     "crates/nasaq-providers",
     "crates/nasaq-secrets",
     "crates/nasaq-model-gateway",
@@ -20,6 +22,8 @@ publish = false
 
 [workspace.dependencies]
 nasaq-domain = { path = "crates/nasaq-domain" }
+nasaq-storage = { path = "crates/nasaq-storage" }
+nasaq-events = { path = "crates/nasaq-events" }
 nasaq-providers = { path = "crates/nasaq-providers" }
 nasaq-secrets = { path = "crates/nasaq-secrets" }
 nasaq-model-gateway = { path = "crates/nasaq-model-gateway" }
@@ -53,3 +57,5 @@ globset = "0.4"
 ignore = "0.4"
 dunce = "1"
 tempfile = "3"
+# SQLite compiled in, so nothing has to be installed on Windows or Linux.
+rusqlite = { version = "0.44", features = ["bundled"] }

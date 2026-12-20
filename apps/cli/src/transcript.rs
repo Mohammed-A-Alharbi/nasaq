@@ -1,19 +1,44 @@
 //! Saved conversations, so a session can be continued later (`--continue`, `--resume`, `/resume`).
 //!
-//! One JSON file per conversation, grouped by project folder:
-//! `<data dir>/nasaq/sessions/<folder>-<hash>/<id>.json` (`NASAQ_DATA` overrides the data dir).
-//! Files are written atomically after every request. They hold the conversation only: keys never
-//! reach them, because keys never enter the conversation.
+//! Conversations live in the folder's database (see [`crate::store`]), one row each, saved after
+//! every request in a transaction. They hold the conversation only: keys never reach them, because
+//! keys never enter the conversation. Conversations saved as JSON files by NASAQ 0.1 are imported
+//! once, and the files are left where they were.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 use nasaq_domain::{Message, Part, Role, Usage};
+use nasaq_storage::rusqlite::{OptionalExtension, params};
+use nasaq_storage::{Db, Migration};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::store;
+
 const SCHEMA_VERSION: u32 = 1;
+
+/// The component name the conversation tables are tracked under.
+pub const COMPONENT: &str = "conversations";
+
+/// Schema of the conversation tables. Versions only ever get appended.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: "CREATE TABLE conversations (
+              id           TEXT PRIMARY KEY,
+              cwd          TEXT NOT NULL,
+              title        TEXT NOT NULL,
+              created_unix INTEGER NOT NULL,
+              updated_unix INTEGER NOT NULL,
+              provider     TEXT NOT NULL,
+              model        TEXT NOT NULL,
+              requests     INTEGER NOT NULL,
+              body         TEXT NOT NULL
+          );
+          CREATE INDEX conversations_updated ON conversations (updated_unix DESC, id DESC);
+          CREATE TABLE conversations_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+}];
 
 /// One saved conversation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,21 +82,6 @@ pub fn new_id() -> String {
     format!("{:x}-{tail}", nanos / 1_000_000)
 }
 
-/// The folder where conversations for `cwd` are kept.
-pub fn folder_for(cwd: &Path) -> Result<PathBuf> {
-    let base = match std::env::var_os("NASAQ_DATA") {
-        Some(d) => PathBuf::from(d),
-        None => dirs::data_local_dir().context("no user data directory")?.join("nasaq"),
-    };
-    let text = cwd.to_string_lossy();
-    let hash: String = Sha256::digest(text.as_bytes()).iter().take(4).map(|b| format!("{b:02x}")).collect();
-    let name: String = cwd
-        .file_name()
-        .map(|n| n.to_string_lossy().chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect())
-        .unwrap_or_else(|| "root".into());
-    Ok(base.join("sessions").join(format!("{name}-{hash}")))
-}
-
 /// The first line of the first request, at most `max` characters.
 pub fn title_of(messages: &[Message], max: usize) -> String {
     let first = messages
@@ -89,6 +99,27 @@ pub fn title_of(messages: &[Message], max: usize) -> String {
 
 fn requests(messages: &[Message]) -> usize {
     messages.iter().filter(|m| m.role == Role::User && m.parts.iter().any(|p| matches!(p, Part::Text { .. }))).count()
+}
+
+fn upsert(db: &Db, t: &Transcript) -> Result<()> {
+    db.conn().execute(
+        "INSERT INTO conversations (id, cwd, title, created_unix, updated_unix, provider, model, requests, body)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT (id) DO UPDATE SET title = ?3, updated_unix = ?5, provider = ?6, model = ?7,
+             requests = ?8, body = ?9",
+        params![
+            t.id,
+            t.cwd,
+            t.title,
+            t.created_unix as i64,
+            t.updated_unix as i64,
+            t.provider,
+            t.model,
+            requests(&t.messages) as i64,
+            serde_json::to_string(t)?,
+        ],
+    )?;
+    Ok(())
 }
 
 impl Transcript {
@@ -109,94 +140,124 @@ impl Transcript {
         }
     }
 
-    /// Save into `dir`, atomically. A conversation with no messages isn't saved.
-    pub fn save_in(&mut self, dir: &Path) -> Result<()> {
+    /// Save into `db`. A conversation with no messages isn't saved.
+    pub fn save_in(&mut self, db: &Db) -> Result<()> {
         if self.messages.is_empty() {
             return Ok(());
         }
         self.title = title_of(&self.messages, 80);
-        self.updated_unix = now_unix();
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        let path = dir.join(format!("{}.json", self.id));
-        let tmp = dir.join(format!("{}.json.tmp", self.id));
-        std::fs::write(&tmp, serde_json::to_vec(self)?).with_context(|| format!("writing {}", tmp.display()))?;
-        std::fs::rename(&tmp, &path).with_context(|| format!("saving {}", path.display()))?;
-        Ok(())
+        self.updated_unix = now_unix().max(self.created_unix);
+        upsert(db, self)
     }
 
-    /// Save into the folder for its own `cwd`.
+    /// Save into the database of its own folder.
     pub fn save(&mut self) -> Result<()> {
-        let dir = folder_for(Path::new(&self.cwd))?;
-        self.save_in(&dir)
+        let db = store::open(Path::new(&self.cwd))?;
+        self.save_in(&db)
     }
 }
 
-/// Load one conversation by id (or a unique id prefix) from `dir`.
-pub fn load_in(dir: &Path, id: &str) -> Result<Transcript> {
+/// Load one conversation by id (or a unique id prefix).
+pub fn load_in(db: &Db, id: &str) -> Result<Transcript> {
     let id = id.trim();
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         bail!("`{id}` isn't a conversation id");
     }
-    let exact = dir.join(format!("{id}.json"));
-    let path = if exact.is_file() {
-        exact
-    } else {
-        let matches: Vec<PathBuf> = std::fs::read_dir(dir)
-            .map(|rd| {
-                rd.filter_map(|e| e.ok().map(|e| e.path()))
-                    .filter(|p| {
-                        p.extension().is_some_and(|x| x == "json")
-                            && p.file_stem().is_some_and(|s| s.to_string_lossy().starts_with(id))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        match matches.as_slice() {
-            [one] => one.clone(),
-            [] => bail!("no saved conversation `{id}` in this folder (`nasaq sessions` lists them)"),
-            _ => bail!("`{id}` matches several conversations; give more of the id"),
+    let exact: Option<String> =
+        db.conn().query_row("SELECT body FROM conversations WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    let body = match exact {
+        Some(body) => body,
+        None => {
+            // Ids hold only letters, digits and '-', so LIKE needs no escaping.
+            let mut stmt = db.conn().prepare("SELECT body FROM conversations WHERE id LIKE ?1 || '%' LIMIT 2")?;
+            let found: Vec<String> = stmt.query_map([id], |r| r.get(0))?.collect::<Result<_, _>>()?;
+            match <[String; 1]>::try_from(found) {
+                Ok([one]) => one,
+                Err(v) if v.is_empty() => {
+                    bail!("no saved conversation `{id}` in this folder (`nasaq sessions` lists them)")
+                }
+                Err(_) => bail!("`{id}` matches several conversations; give more of the id"),
+            }
         }
     };
-    let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
-    let t: Transcript = serde_json::from_str(&text).with_context(|| format!("reading {}", path.display()))?;
+    let t: Transcript = serde_json::from_str(&body).context("reading the saved conversation")?;
     if t.schema_version != SCHEMA_VERSION {
-        bail!("{} was saved by another NASAQ version (schema {})", path.display(), t.schema_version);
+        bail!("conversation {id} was saved by another NASAQ version (schema {})", t.schema_version);
     }
     Ok(t)
 }
 
-/// Saved conversations in `dir`, newest first. Unreadable files are skipped.
-pub fn list_in(dir: &Path) -> Vec<Summary> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut out: Vec<Summary> = rd
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .filter_map(|p| std::fs::read_to_string(&p).ok())
-        .filter_map(|text| serde_json::from_str::<Transcript>(&text).ok())
-        .filter(|t| t.schema_version == SCHEMA_VERSION && !t.messages.is_empty())
-        .map(|t| Summary { requests: requests(&t.messages), id: t.id, title: t.title, updated_unix: t.updated_unix })
-        .collect();
-    out.sort_by(|a, b| b.updated_unix.cmp(&a.updated_unix).then_with(|| b.id.cmp(&a.id)));
-    out
+/// Saved conversations, newest first.
+pub fn list_in(db: &Db) -> Result<Vec<Summary>> {
+    let mut stmt = db
+        .conn()
+        .prepare("SELECT id, title, updated_unix, requests FROM conversations ORDER BY updated_unix DESC, id DESC")?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Summary {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            updated_unix: r.get::<_, i64>(2)? as u64,
+            requests: r.get::<_, i64>(3)? as usize,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The most recent conversation.
+pub fn latest_in(db: &Db) -> Result<Transcript> {
+    let Some(first) = list_in(db)?.into_iter().next() else {
+        bail!("no saved conversation in this folder yet");
+    };
+    load_in(db, &first.id)
 }
 
 /// Saved conversations for `cwd`, newest first.
 pub fn list(cwd: &Path) -> Result<Vec<Summary>> {
-    Ok(list_in(&folder_for(cwd)?))
+    list_in(&store::open(cwd)?)
 }
 
 /// Load a conversation for `cwd` by id.
 pub fn load(cwd: &Path, id: &str) -> Result<Transcript> {
-    load_in(&folder_for(cwd)?, id)
+    load_in(&store::open(cwd)?, id)
 }
 
 /// The most recent conversation for `cwd`.
 pub fn latest(cwd: &Path) -> Result<Transcript> {
-    let dir = folder_for(cwd)?;
-    let Some(first) = list_in(&dir).into_iter().next() else {
-        bail!("no saved conversation in this folder yet");
-    };
-    load_in(&dir, &first.id)
+    latest_in(&store::open(cwd)?)
+}
+
+/// Import conversations saved as `<id>.json` files in `dir` by NASAQ 0.1, the first time only.
+/// Unreadable files and other schema versions are skipped; the files are left in place.
+pub fn import_once(db: &Db, dir: &Path) -> Result<usize> {
+    const KEY: &str = "imported_json_v0_1";
+    let done: Option<String> =
+        db.conn().query_row("SELECT value FROM conversations_meta WHERE key = ?1", [KEY], |r| r.get(0)).optional()?;
+    if done.is_some() {
+        return Ok(0);
+    }
+    let mut n = 0;
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for path in rd.filter_map(|e| e.ok().map(|e| e.path())) {
+            if path.extension().is_none_or(|x| x != "json") {
+                continue;
+            }
+            let Some(t) = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Transcript>(&text).ok())
+                .filter(|t| t.schema_version == SCHEMA_VERSION && !t.messages.is_empty())
+            else {
+                continue;
+            };
+            let exists: Option<i64> =
+                db.conn().query_row("SELECT 1 FROM conversations WHERE id = ?1", [&t.id], |r| r.get(0)).optional()?;
+            if exists.is_none() {
+                upsert(db, &t)?;
+                n += 1;
+            }
+        }
+    }
+    db.conn().execute("INSERT INTO conversations_meta (key, value) VALUES (?1, ?2)", params![KEY, n.to_string()])?;
+    Ok(n)
 }
 
 /// "just now", "5m ago", "3h ago", "2d ago".
@@ -213,6 +274,12 @@ pub fn ago(then: u64, now: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn db() -> Db {
+        let mut db = Db::memory().expect("db");
+        db.migrate(COMPONENT, MIGRATIONS).expect("migrate");
+        db
+    }
 
     fn convo(first: &str) -> Vec<Message> {
         vec![
@@ -236,67 +303,77 @@ mod tests {
 
     #[test]
     fn save_load_and_list_round_trip() {
-        let dir = tempfile::tempdir().expect("tempdir");
+        let db = db();
         let mut t = Transcript::new(Path::new("/work/app"), "anthropic", "m1");
-        t.save_in(dir.path()).expect("empty save is a no-op");
-        assert!(list_in(dir.path()).is_empty(), "empty conversations aren't saved");
+        t.save_in(&db).expect("empty save is a no-op");
+        assert!(list_in(&db).expect("list").is_empty(), "empty conversations aren't saved");
 
         t.messages = convo("  \nRead a.txt and tell me\nwhat it says");
         t.usage = Usage { input_tokens: 10, output_tokens: 3, ..Default::default() };
-        t.save_in(dir.path()).expect("saves");
-        assert!(!dir.path().join(format!("{}.json.tmp", t.id)).exists(), "temp file renamed");
+        t.save_in(&db).expect("saves");
+        t.messages.push(Message::assistant("You're welcome."));
+        t.save_in(&db).expect("saves again");
 
-        let back = load_in(dir.path(), &t.id).expect("loads");
+        let back = load_in(&db, &t.id).expect("loads");
         assert_eq!(back.messages, t.messages);
         assert_eq!(back.title, "Read a.txt and tell me");
         assert_eq!(back.usage.input_tokens, 10);
 
-        let list = list_in(dir.path());
-        assert_eq!(list.len(), 1);
+        let list = list_in(&db).expect("list");
+        assert_eq!(list.len(), 1, "saving again updates the same row");
         assert_eq!(list[0].requests, 2, "tool results don't count as requests");
     }
 
     #[test]
     fn newest_first_and_prefix_lookup() {
-        let dir = tempfile::tempdir().expect("tempdir");
+        let db = db();
         let mut a = Transcript::new(Path::new("/w"), "p", "m");
         a.id = "aaa111-0001".into();
         a.messages = convo("first");
-        a.save_in(dir.path()).expect("saves a");
+        a.save_in(&db).expect("saves a");
         let mut b = Transcript::new(Path::new("/w"), "p", "m");
         b.id = "bbb222-0002".into();
         b.messages = convo("second");
-        b.save_in(dir.path()).expect("saves b");
+        b.save_in(&db).expect("saves b");
         // Same second: ties break on the id, which grows with time.
-        let ids: Vec<String> = list_in(dir.path()).into_iter().map(|s| s.id).collect();
+        let ids: Vec<String> = list_in(&db).expect("list").into_iter().map(|s| s.id).collect();
         assert_eq!(ids, ["bbb222-0002", "aaa111-0001"]);
+        assert_eq!(latest_in(&db).expect("latest").title, "second");
 
-        assert_eq!(load_in(dir.path(), "aaa").expect("prefix").title, "first");
-        std::fs::write(dir.path().join("aaa999-0003.json"), "{}").expect("write");
-        assert!(load_in(dir.path(), "aaa").is_err(), "ambiguous prefix");
-        assert!(load_in(dir.path(), "../x").is_err(), "path characters refused");
-        assert!(load_in(dir.path(), "zzz").is_err());
+        assert_eq!(load_in(&db, "aaa").expect("prefix").title, "first");
+        let mut c = Transcript::new(Path::new("/w"), "p", "m");
+        c.id = "aaa999-0003".into();
+        c.messages = convo("third");
+        c.save_in(&db).expect("saves c");
+        assert!(load_in(&db, "aaa").is_err(), "ambiguous prefix");
+        assert!(load_in(&db, "../x").is_err(), "path characters refused");
+        assert!(load_in(&db, "a%").is_err(), "wildcards refused");
+        assert!(load_in(&db, "zzz").is_err());
     }
 
     #[test]
-    fn other_schema_and_broken_files_are_skipped() {
+    fn json_files_from_0_1_are_imported_once() {
+        let db = db();
         let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(dir.path().join("broken.json"), "not json").expect("write");
         let mut t = Transcript::new(Path::new("/w"), "p", "m");
-        t.messages = convo("x");
-        t.schema_version = 99;
-        std::fs::write(dir.path().join("future.json"), serde_json::to_vec(&t).expect("json")).expect("write");
-        assert!(list_in(dir.path()).is_empty());
-        assert!(load_in(dir.path(), "future").is_err());
-    }
+        t.messages = convo("old one");
+        t.title = "old one".into();
+        std::fs::write(dir.path().join(format!("{}.json", t.id)), serde_json::to_vec(&t).expect("json"))
+            .expect("write");
+        std::fs::write(dir.path().join("broken.json"), "not json").expect("write");
+        let mut future = t.clone();
+        future.id = "future-1".into();
+        future.schema_version = 99;
+        std::fs::write(dir.path().join("future-1.json"), serde_json::to_vec(&future).expect("json")).expect("write");
 
-    #[test]
-    fn folders_differ_by_path_and_are_safe_names() {
-        let a = folder_for(Path::new("/home/me/My App")).expect("folder");
-        let b = folder_for(Path::new("/srv/My App")).expect("folder");
-        assert_ne!(a, b);
-        let name = a.file_name().expect("name").to_string_lossy().into_owned();
-        assert!(name.starts_with("My_App-"), "{name}");
+        assert_eq!(import_once(&db, dir.path()).expect("import"), 1);
+        assert_eq!(load_in(&db, &t.id).expect("imported").messages, t.messages);
+        assert!(dir.path().join(format!("{}.json", t.id)).exists(), "files are left in place");
+
+        let mut later = t.clone();
+        later.id = "later-1".into();
+        std::fs::write(dir.path().join("later-1.json"), serde_json::to_vec(&later).expect("json")).expect("write");
+        assert_eq!(import_once(&db, dir.path()).expect("second run"), 0, "only the first time");
     }
 
     #[test]

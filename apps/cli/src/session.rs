@@ -1038,6 +1038,7 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
         app.kind = InputKind::Prompt;
     }
     let took = app.busy.as_ref().map(|b| compact_duration(b.started.elapsed())).unwrap_or_default();
+    let took_ms = app.busy.as_ref().map(|b| b.started.elapsed().as_millis() as u64).unwrap_or(0);
     let out = app.busy.as_ref().map(|b| b.out_real + (b.pending_chars / 4) as u64).unwrap_or(0);
     app.busy = None;
     let look = app.look;
@@ -1054,6 +1055,8 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
         }
         None => {
             s.agent.recover_interrupted();
+            // The request was dropped mid-way, so it records its own end here.
+            s.record("request.finished", serde_json::json!({ "outcome": "stopped", "ms": took_ms }));
             app.phase = Phase::Failed;
             app.print(&[
                 String::new(),

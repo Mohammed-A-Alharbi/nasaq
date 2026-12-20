@@ -142,3 +142,6 @@ pub struct ChatRequest {
     pub max_tokens: u32,
     pub tools: Vec<ToolSpec>,
 }
+
+pub mod event;
+pub use event::{EVENT_SCHEMA, Event, NewEvent};

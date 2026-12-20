@@ -121,17 +121,25 @@ and `sudo -n`, and gives you the command when a password is needed.
 | `--theme <T>` | `NASAQ_THEME` | `night` (dark terminals, default) or `day` (light terminals) |
 | `--color <WHEN>` | `NASAQ_COLOR` | `auto` (default), `always`, `never`. `NO_COLOR` also turns colour off |
 | | `NASAQ_CONFIG` | Use another config file (tests, separate profiles) |
-| | `NASAQ_DATA` | Use another data folder for saved conversations |
+| | `NASAQ_DATA` | Use another data folder (conversations and events) |
 | | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`, `nasaq sessions`,
-`nasaq doctor`.
+`nasaq events`, `nasaq doctor`.
 
-## Saved conversations
+## Saved conversations and events
 
-Every conversation is saved after each request, per project folder, in
-`%LOCALAPPDATA%\nasaq\sessions\` (Windows) or `~/.local/share/nasaq/sessions/` (Linux). They hold
-the messages, model and token counts, never keys. `nasaq sessions` lists them for the current folder;
+Each project folder has one SQLite database, `%LOCALAPPDATA%\nasaq\db\projects\<folder>-<hash>.sqlite`
+(Windows) or `~/.local/share/nasaq/db/projects/…` (Linux); `nasaq doctor` shows its path. It holds:
+
+- **Conversations**, saved after every request: the messages, model and token counts, never keys.
+  Conversations saved as JSON files by NASAQ 0.1 are imported the first time (the files stay).
+- **Events**, an append-only record of what happened: each request with its model, mode, outcome,
+  tokens and time; each tool step; each approval and what you chose. `nasaq events` shows the last 20,
+  `-n 50` more, `-f` keeps watching (open it in a second terminal while NASAQ works), `--json` prints
+  one JSON object per line. `--no-session-persistence` turns off both.
+
+ `nasaq sessions` lists them for the current folder;
 `nasaq -c` continues the latest and `nasaq -r` lets you pick one. A resumed conversation keeps its own
 provider and model unless you pass `--provider` or `--model`. With `-p --output-format json`, the result
 includes `session_id`.
