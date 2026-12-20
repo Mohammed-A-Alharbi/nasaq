@@ -31,6 +31,8 @@ pub enum Capability {
     Embed,
     /// Calls tools (function calling).
     Tools,
+    /// Generates images: the model outputs pictures (see `ProviderManifest::images` for the API).
+    Image,
 }
 
 impl Capability {
@@ -41,6 +43,7 @@ impl Capability {
             Capability::Vision => "vision",
             Capability::Embed => "embed",
             Capability::Tools => "tools",
+            Capability::Image => "image",
         }
     }
 }
@@ -55,6 +58,9 @@ pub struct Price {
     /// Input tokens read from a prompt cache; billed as `input` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cached_input: Option<f64>,
+    /// Input tokens written to a prompt cache; billed as `input` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_input: Option<f64>,
     /// Higher prices for calls whose prompt is longer than a threshold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub long_context: Option<LongContextPrice>,
@@ -73,6 +79,9 @@ pub struct LongContextPrice {
     /// USD per million cached input tokens; billed as `input` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cached_input: Option<f64>,
+    /// USD per million input tokens written to a prompt cache; billed as `input` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_input: Option<f64>,
 }
 
 /// One `models:` entry of a provider manifest.
@@ -176,17 +185,23 @@ pub type PriceOverrides = BTreeMap<String, Price>;
 /// The cost in USD of one call with `usage` at `price`.
 ///
 /// `usage.input_tokens` counts every input token, cached ones included (both adapters report it
-/// that way), so cached tokens are taken out of it and billed at the cached rate, never twice.
+/// that way), so cached and cache-written tokens are taken out of it and billed at their own rates,
+/// never twice.
 /// The long-context prices apply when the call's prompt is over their threshold.
 pub fn cost_usd(usage: &Usage, price: &Price) -> f64 {
-    let (input, output, cached) = match &price.long_context {
-        Some(l) if usage.input_tokens > l.above_input_tokens => (l.input, l.output, l.cached_input),
-        _ => (price.input, price.output, price.cached_input),
+    let (input, output, cached, write) = match &price.long_context {
+        Some(l) if usage.input_tokens > l.above_input_tokens => {
+            (l.input, l.output, l.cached_input, l.cache_write_input)
+        }
+        _ => (price.input, price.output, price.cached_input, price.cache_write_input),
     };
     let cached_tokens = usage.cached_input_tokens.min(usage.input_tokens);
-    let fresh = usage.input_tokens - cached_tokens;
-    let micro =
-        fresh as f64 * input + cached_tokens as f64 * cached.unwrap_or(input) + usage.output_tokens as f64 * output;
+    let written = usage.cache_write_input_tokens.min(usage.input_tokens - cached_tokens);
+    let fresh = usage.input_tokens - cached_tokens - written;
+    let micro = fresh as f64 * input
+        + cached_tokens as f64 * cached.unwrap_or(input)
+        + written as f64 * write.unwrap_or(input)
+        + usage.output_tokens as f64 * output;
     micro / 1_000_000.0
 }
 
@@ -306,8 +321,9 @@ pub fn model_info_in(
 /// Read every model in a `/models` response, with whatever metadata it carries.
 ///
 /// Understands OpenRouter's shape (`context_length`, `top_provider.max_completion_tokens`,
-/// `architecture.input_modalities`, `supported_parameters`, `pricing.prompt`/`completion`/
-/// `input_cache_read` in USD per token as strings; `-1` means no fixed price) and Anthropic's
+/// `architecture.input_modalities`/`output_modalities` (`image` output = [`Capability::Image`]),
+/// `supported_parameters`, `pricing.prompt`/`completion`/
+/// `input_cache_read` / `input_cache_write` in USD per token as strings; `-1` means no fixed price) and Anthropic's
 /// (`max_input_tokens`, `max_tokens`, `capabilities.image_input`). Other lists give IDs only.
 pub fn parse_models(body: &Value, id_field: &str) -> Result<Vec<DiscoveredModel>> {
     let list = body
@@ -354,6 +370,9 @@ fn capabilities(m: &Value) -> Vec<Capability> {
         if has(&arch["output_modalities"], "embeddings") {
             caps.push(Capability::Embed);
         }
+        if has(&arch["output_modalities"], "image") {
+            caps.push(Capability::Image);
+        }
     }
     let anthropic = &m["capabilities"];
     if anthropic.is_object() {
@@ -389,6 +408,7 @@ fn openrouter_price(p: &Value) -> Option<Price> {
         input: per_million(&p["prompt"])?,
         output: per_million(&p["completion"])?,
         cached_input: per_million(&p["input_cache_read"]),
+        cache_write_input: per_million(&p["input_cache_write"]),
         long_context: None,
     })
 }
@@ -455,11 +475,11 @@ mod tests {
     use serde_json::json;
 
     fn price(input: f64, output: f64, cached: Option<f64>) -> Price {
-        Price { input, output, cached_input: cached, long_context: None }
+        Price { input, output, cached_input: cached, cache_write_input: None, long_context: None }
     }
 
     fn usage(input: u64, cached: u64, output: u64) -> Usage {
-        Usage { input_tokens: input, output_tokens: output, cached_input_tokens: cached }
+        Usage { input_tokens: input, output_tokens: output, cached_input_tokens: cached, cache_write_input_tokens: 0 }
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -507,10 +527,31 @@ mod tests {
     #[test]
     fn long_context_prices_apply_above_the_threshold() {
         let mut p = price(0.10, 0.50, Some(0.01));
-        p.long_context =
-            Some(LongContextPrice { above_input_tokens: 100_000, input: 0.50, output: 2.50, cached_input: Some(0.05) });
+        p.long_context = Some(LongContextPrice {
+            above_input_tokens: 100_000,
+            input: 0.50,
+            output: 2.50,
+            cached_input: Some(0.05),
+            cache_write_input: None,
+        });
         assert!(close(cost_usd(&usage(100_000, 0, 0), &p), 100_000.0 * 0.10 / 1e6));
         assert!(close(cost_usd(&usage(100_001, 1, 1000), &p), (100_000.0 * 0.5 + 0.05 + 1000.0 * 2.5) / 1e6));
+    }
+
+    #[test]
+    fn cache_writes_are_billed_at_their_own_rate_once() {
+        let mut p = price(0.10, 0.50, Some(0.01));
+        p.cache_write_input = Some(0.125);
+        // 10k prompt: 6k read from the cache, 3k written to it, 1k fresh.
+        let u = Usage {
+            input_tokens: 10_000,
+            output_tokens: 0,
+            cached_input_tokens: 6_000,
+            cache_write_input_tokens: 3_000,
+        };
+        assert!(close(cost_usd(&u, &p), (1_000.0 * 0.10 + 6_000.0 * 0.01 + 3_000.0 * 0.125) / 1e6));
+        p.cache_write_input = None;
+        assert!(close(cost_usd(&u, &p), (4_000.0 * 0.10 + 6_000.0 * 0.01) / 1e6), "writes cost input when unpriced");
     }
 
     #[test]
@@ -638,7 +679,37 @@ mod tests {
         assert_eq!(v.context_tokens, Some(400_000));
         assert_eq!(v.max_output_tokens, Some(64_000));
         assert_eq!(v.capabilities, [Capability::Text, Capability::Vision, Capability::Tools]);
-        assert_eq!(v.price, Some(price(3.0, 15.0, Some(0.3))));
+        let mut want = price(3.0, 15.0, Some(0.3));
+        want.cache_write_input = Some(3.75);
+        assert_eq!(v.price, Some(want));
+    }
+
+    #[test]
+    fn image_output_is_the_image_capability() {
+        let body = json!({ "data": [
+            { "id": "vendor/image-only", "architecture": { "input_modalities": ["text", "image"], "output_modalities": ["image"] } },
+            { "id": "vendor/chat-and-image", "architecture": { "input_modalities": ["text", "image"], "output_modalities": ["image", "text"] } }
+        ]});
+        let models = parse_models(&body, "id").unwrap();
+        assert_eq!(models[0].capabilities, [Capability::Text, Capability::Vision, Capability::Image]);
+        assert_eq!(models[1].capabilities, [Capability::Vision, Capability::Image], "no text output");
+        assert_eq!(serde_json::to_value(Capability::Image).unwrap(), json!("image"));
+        assert_eq!(Capability::Image.name(), "image");
+        let spec: ModelSpec = serde_yaml::from_str("{ id: m, capabilities: [image] }").unwrap();
+        assert_eq!(spec.capabilities, [Capability::Image]);
+    }
+
+    #[test]
+    fn manifests_declare_image_models() {
+        let none = PriceOverrides::new();
+        let openai = model_info("openai", "gpt-image-2.6-flare", None, &none);
+        assert_eq!(openai.capabilities, [Capability::Image]);
+        assert_eq!(openai.price.map(|p| (p.input, p.output)), Some((5.0, 30.0)));
+        let gemini = model_info("google", "models/gemini-3.1-flash-image", None, &none);
+        assert_eq!(gemini.capabilities, [Capability::Image]);
+        assert_eq!(gemini.price.map(|p| p.output), Some(60.0));
+        let unpriced = model_info("google", "gemini-3-pro-image-preview", None, &none);
+        assert_eq!((unpriced.capabilities.as_slice(), unpriced.price), ([Capability::Image].as_slice(), None));
     }
 
     #[test]

@@ -7,7 +7,12 @@ auth:
   key_patterns: ["^sk-or-v1-[A-Za-z0-9]{32,}$"]
   env_vars: [OPENROUTER_API_KEY]
 validation: { method: GET, path: /key }
-discovery: { path: /models, id_field: id }
+# The model list holds text-output models unless asked; image models are listed too so their
+# `image` capability (architecture.output_modalities) is known.
+discovery: { path: "/models?output_modalities=text,image", id_field: id }
 default_model_hints: ["anthropic/claude-sonnet", "openai/gpt-5", "google/gemini"]
 quirks: { stream_usage: true }
 docs_url: https://openrouter.ai/docs
+# Image generation: https://openrouter.ai/docs/api/api-reference/images/generate-an-image.md
+# (b64_json is the default reply; input images go in the same request as input_references).
+images: { path: /images, input_references: true }

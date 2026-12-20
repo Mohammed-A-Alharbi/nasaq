@@ -45,11 +45,13 @@ struct TestIo {
     answers: VecDeque<Approval>,
     asked: Vec<ApprovalRequest>,
     events: Vec<AgentEvent>,
+    /// Message counts at each checkpoint.
+    checkpoints: Vec<usize>,
 }
 
 impl TestIo {
     fn answering(answers: Vec<Approval>) -> Self {
-        Self { answers: answers.into(), asked: vec![], events: vec![] }
+        Self { answers: answers.into(), asked: vec![], events: vec![], checkpoints: vec![] }
     }
 }
 
@@ -61,6 +63,9 @@ impl AgentIo for TestIo {
         self.asked.push(req.clone());
         let a = self.answers.pop_front().expect("unexpected approval request");
         Box::pin(async move { a })
+    }
+    fn checkpoint(&mut self, messages: &[Message], _usage: Usage) {
+        self.checkpoints.push(messages.len());
     }
 }
 
@@ -192,4 +197,30 @@ fn recover_interrupted_closes_open_tool_calls() {
     a.messages.push(Message::user("next"));
     a.recover_interrupted();
     assert_eq!(a.messages.last().unwrap().role, Role::Assistant);
+}
+
+#[tokio::test]
+async fn each_step_is_checkpointed_and_a_resumed_request_keeps_turns_alternating() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(
+        &dir,
+        Mode::Auto,
+        vec![
+            vec![call("c1", "fs_write", json!({"path": "a.txt", "content": "a"}))],
+            vec![call("c2", "fs_write", json!({"path": "b.txt", "content": "b"}))],
+            vec![say("Done.")],
+        ],
+    );
+    let mut io = TestIo::answering(vec![]);
+    a.run("write two files", &mut io).await.unwrap();
+    assert_eq!(io.checkpoints, [3, 5], "saved after each model reply and its tool results");
+
+    // A process stopped after the first step resumes from the checkpoint: its last message holds
+    // tool results, so "continue" joins it instead of making two user turns in a row.
+    let mut b = agent(&dir, Mode::Auto, vec![vec![say("Finished.")]]);
+    b.messages = a.messages[..3].to_vec();
+    b.run("continue", &mut TestIo::answering(vec![])).await.unwrap();
+    let roles: Vec<Role> = b.messages.iter().map(|m| m.role).collect();
+    assert_eq!(roles, [Role::User, Role::Assistant, Role::User, Role::Assistant]);
+    assert!(matches!(b.messages[2].parts.last(), Some(Part::Text { text }) if text == "continue"));
 }

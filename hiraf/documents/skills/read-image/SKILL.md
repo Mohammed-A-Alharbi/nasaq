@@ -11,6 +11,11 @@ The user shares a `.png`, `.jpg`/`.jpeg`, `.webp`, `.gif`, `.bmp`, `.tiff`, `.av
 screenshot of an error, a UI mockup, a photo of a whiteboard, a scanned page, a chart. You need to know
 what is in it.
 
+**The `image_read` tool first.** If your tools include `image_read`, call it with `{"path": ..., "ocr":
+true}` for screenshots and scans: it returns size, format, EXIF (no GPS), OCR text if Tesseract is
+installed, and a copy small enough for a vision model. To make an image instead, use `image_create`:
+fill its `spec` (canvas and shapes) for shapes, icons and diagrams; they are drawn locally for free.
+
 ## What you need
 
 - Python 3.10 or later (`python` on Windows, usually `python3` on Linux) and Pillow:

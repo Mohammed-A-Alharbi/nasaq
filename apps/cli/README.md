@@ -153,6 +153,31 @@ the project's `.nasaq/hiraf/`, folders in `NASAQ_HIRAF`, and the library
 `scripts/install` fills from the repository's [`hiraf/`](../../hiraf/) folder. `nasaq skills` lists what's
 available. The format is in [`hiraf/README.md`](../../hiraf/README.md).
 
+### Capabilities and connections
+
+Skills also declare **capabilities**: jobs such as `document.read`, `image.create` or `web.search`,
+each with one or more ways to do it (a local script, a service, an MCP server, a model by ability).
+The model sees one tool per capability (`image_create`…) and fills in its fields; NASAQ picks the
+way: local before self-hosted before cloud, free before paid, and never cloud when this project says
+`cloud = never`. With `cloud = ask` (the default) any call that would send data to a cloud service or
+model asks you first, even in auto mode. Each call is recorded as a `capability.used` event with what
+ran, what it cost and why other ways were skipped.
+
+```bash
+nasaq capabilities                         # what each capability would use here, and why not the others
+nasaq connect list                         # services the skills can use, and which are set up
+nasaq connect add brave-search             # asks for the key (hidden); it goes to the OS keychain
+nasaq connect add searxng --set url=http://localhost:8888
+nasaq connect remove brave-search
+nasaq settings set cloud never --project   # keep this project's data on this machine
+nasaq settings set pin.image.create draw   # always use this method when it can run
+nasaq settings set model.vision openrouter:qwen/qwen3-vl --project
+```
+
+Model steps ask for an ability (`vision`, `image`, `text`, `embed`), never a model name: the model set
+for it with `model.<ability>`, else the session's model when it can, else a connected model that
+can (local first).
+
 `image_view` lets the model look at a PNG, JPEG, GIF or WebP file in the project (up to 3.5 MB), for
 screenshots, photos, charts and rendered PDF pages. It needs a model that accepts images; the picture
 goes to the same provider as the rest of the conversation.

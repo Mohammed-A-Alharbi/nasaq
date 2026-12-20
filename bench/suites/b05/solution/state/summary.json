@@ -1,0 +1,20 @@
+{
+ "regions": {
+  "east": {
+   "orders": 6,
+   "revenue_cents": 39316
+  },
+  "north": {
+   "orders": 6,
+   "revenue_cents": 28332
+  },
+  "south": {
+   "orders": 7,
+   "revenue_cents": 40427
+  },
+  "west": {
+   "orders": 5,
+   "revenue_cents": 22951
+  }
+ }
+}

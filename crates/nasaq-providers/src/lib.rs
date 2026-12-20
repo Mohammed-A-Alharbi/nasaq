@@ -73,6 +73,22 @@ pub struct Quirks {
     pub max_tokens_field: Option<String>,
 }
 
+/// How a provider generates images: an OpenAI-style Images API (`data[].b64_json` in the reply).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImagesSpec {
+    /// The generation endpoint, relative to the base URL (`/images/generations`, OpenRouter `/images`).
+    pub path: String,
+    /// A separate endpoint for requests with input images (OpenAI `/images/edits`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edits_path: Option<String>,
+    /// Input images go in the generation request as `input_references` (OpenRouter).
+    #[serde(default)]
+    pub input_references: bool,
+    /// A `response_format` value to send (`b64_json` for Gemini); GPT image models reject the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_format: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProviderManifest {
     pub id: String,
@@ -95,6 +111,9 @@ pub struct ProviderManifest {
     /// Known models: limits, capabilities and prices from the provider's official pages.
     #[serde(default)]
     pub models: Vec<ModelSpec>,
+    /// Image generation, when the provider offers it; `None` means it can't make pictures.
+    #[serde(default)]
+    pub images: Option<ImagesSpec>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -340,6 +359,18 @@ mod tests {
     #[test]
     fn builtin_manifests_parse() {
         assert!(Registry::builtin().all().count() >= 10);
+    }
+
+    #[test]
+    fn image_apis_come_from_the_manifests() {
+        let r = Registry::builtin();
+        let openai = r.get("openai").unwrap().images.as_ref().unwrap();
+        assert_eq!(openai.path, "/images/generations");
+        assert_eq!(openai.edits_path.as_deref(), Some("/images/edits"));
+        assert!(r.get("openrouter").unwrap().images.as_ref().unwrap().input_references);
+        let google = r.get("google").unwrap().images.as_ref().unwrap();
+        assert_eq!(google.response_format.as_deref(), Some("b64_json"));
+        assert!(r.get("anthropic").unwrap().images.is_none());
     }
 
     #[test]

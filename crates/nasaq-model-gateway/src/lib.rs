@@ -1,9 +1,13 @@
 //! Model gateway: turns a canonical [`ChatRequest`] into a provider call and
-//! normalizes the streamed reply into [`StreamEvent`]s. See plan §11.6.
+//! normalizes the streamed reply into [`StreamEvent`]s. See plan §11.6. Image generation
+//! (the `image` model capability) is [`generate_image`].
 
 mod anthropic;
+mod images;
 mod openai;
 mod sse;
+
+pub use images::{GeneratedImage, ImageRequest, ImageResult, InputImage, MAX_IMAGES, generate_image};
 
 use std::collections::BTreeMap;
 
@@ -26,6 +30,15 @@ pub enum GatewayError {
     Network(String),
     #[error("bad stream data: {0}")]
     Protocol(String),
+    /// The provider has no image generation API (its manifest has no `images`).
+    #[error("{0} can't generate images; pick a model with the `image` capability on another provider")]
+    ImagesUnsupported(String),
+    /// The provider's safety system refused the prompt or the result; retrying the same input won't help.
+    #[error("the provider refused the request under its content policy: {0}")]
+    ContentPolicy(String),
+    /// The request can't be sent as it is (checked before any network call).
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
 }
 
 impl GatewayError {
@@ -62,13 +75,7 @@ pub async fn stream_chat(
     let status = resp.status().as_u16();
     if !resp.status().is_success() {
         let text = resp.text().await.unwrap_or_default();
-        let text: String = text.chars().take(500).collect();
-        return Err(match status {
-            401 | 403 => GatewayError::Auth(status),
-            429 => GatewayError::RateLimited(text),
-            500..=599 => GatewayError::Overloaded(status, text),
-            _ => GatewayError::Provider(status, text),
-        });
+        return Err(status_error(status, &text));
     }
 
     let kind = conn.manifest.kind;
@@ -104,6 +111,17 @@ pub async fn stream_chat(
         }
     });
     Ok(rx)
+}
+
+/// The error for a failed HTTP call with `status` and response body `text` (cut to 500 characters).
+fn status_error(status: u16, text: &str) -> GatewayError {
+    let text: String = text.chars().take(500).collect();
+    match status {
+        401 | 403 => GatewayError::Auth(status),
+        429 => GatewayError::RateLimited(text),
+        500..=599 => GatewayError::Overloaded(status, text),
+        _ => GatewayError::Provider(status, text),
+    }
 }
 
 /// A tool call whose arguments are still streaming in.

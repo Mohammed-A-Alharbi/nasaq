@@ -22,6 +22,7 @@ import '../widgets/mark.dart';
 import '../widgets/nasaq_icon.dart';
 import 'activity_view.dart';
 import 'board_view.dart';
+import 'capabilities_view.dart';
 import 'chat_panel.dart';
 import 'composer.dart';
 import 'editor_area.dart';
@@ -48,6 +49,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
     WorkspaceView.roles => ('users', s.roles),
     WorkspaceView.activity => ('runs', s.activity),
     WorkspaceView.skills => ('sparkle', s.skills),
+    WorkspaceView.capabilities => ('link', s.capabilities),
     WorkspaceView.rules => ('shield', s.rules),
     WorkspaceView.settings => ('settings', s.settings),
   };
@@ -202,6 +204,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.watchEvents();
       case WorkspaceView.skills:
         session.refreshSkills();
+      case WorkspaceView.capabilities:
+        session.refreshSettings();
+        session.refreshCapabilities();
+        session.refreshConnections();
+        session.loadReachableModels();
       case WorkspaceView.rules:
         session.refreshRules();
       case WorkspaceView.settings:
@@ -417,6 +424,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     WorkspaceView.roles => RolesView(session: session),
     WorkspaceView.activity => ActivityView(session: session),
     WorkspaceView.skills => SkillsView(session: session),
+    WorkspaceView.capabilities => CapabilitiesView(session: session),
     WorkspaceView.rules => RulesView(session: session),
     WorkspaceView.settings => SettingsView(session: session),
   };

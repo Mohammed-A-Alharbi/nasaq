@@ -1,6 +1,27 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Capabilities and methods, connections, MCP client, image generation, benchmarks
+    branch: feat/m2-capabilities
+    areas: [L0, L1, L2, L7, L8, hiraf, bench, docs]
+    summary: >-
+      Hiraf declare capabilities with methods (tool, service, mcp, model, instructions, chain);
+      nasaq-warsha's picker chooses local before cloud and free before paid, honours the privacy
+      setting (cloud never/ask/allow) and pins, and says why it skipped the others. One typed tool per
+      capability runs scripts over JSON stdin/stdout under the command guard, falls through on
+      failure, redacts secrets and records capability.used. Nine built-in capabilities (documents,
+      images, web pages, fetch, search). Connections (Wasla) with secrets in the keychain:
+      `nasaq connect`, `nasaq capabilities`, engine commands. nasaq-mcp client (stdio and HTTP).
+      Image generation for OpenAI, OpenRouter and Gemini. Benchmarks: five fixtures with hidden
+      checks and self-tests, and the evaluator `cargo xtask bench` (ADR 0015). Benchmark round with
+      Claude Haiku 5.5, 3 runs each: NASAQ and Claude Code both 500/500. The runs found five NASAQ
+      bugs, all fixed with regression tests: a run stopped mid-request couldn't be resumed (the
+      conversation is now saved after every step); PowerShell 5.1 reported exit 1 for a program that
+      wrote to stderr and succeeded; refused overwrites wasted a turn (the refusal now shows the
+      file); the answer didn't mention injected instructions it ignored; and no prompt caching
+      (Anthropic requests now cache; cache writes are priced). Round cost: NASAQ $0.033, Claude Code
+      $0.048 (median per suite, summed).
+  - date: 2026-12-20
     title: Landing page
     branch: feat/site-landing
     areas: [site, docs]

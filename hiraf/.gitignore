@@ -1,0 +1,3 @@
+# Python bytecode from running the capability scripts and their tests
+__pycache__/
+*.pyc

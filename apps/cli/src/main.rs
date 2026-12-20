@@ -1,6 +1,7 @@
 //! `nasaq` — the NASAQ command-line interface.
 
 mod attach;
+mod capabilities;
 mod chat;
 mod config;
 mod daemon;
@@ -160,6 +161,15 @@ enum Command {
     Sessions,
     /// List the skills NASAQ can use here (from the project, NASAQ_HIRAF and the library).
     Skills,
+    /// What NASAQ can do with its skills here (read PDFs, make images, search the web…), how
+    /// each would run now, and why other ways wouldn't.
+    Capabilities {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Connect the services skills use (search APIs, MCP servers); secrets go in the OS keychain.
+    #[command(subcommand)]
+    Connect(ConnectCmd),
     /// Choose which model each role uses (Al-Mukhattit, Al-Muwazzi, Al-Muassis…) and run a role.
     #[command(subcommand)]
     Role(RoleCmd),
@@ -302,6 +312,23 @@ enum SettingsCmd {
     },
     /// Remove this project's own value so it inherits the default again.
     Reset { key: String },
+}
+
+#[derive(Subcommand)]
+enum ConnectCmd {
+    /// The connections the installed skills can use, and which are set up.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set up a connection: asks for each field (secrets hidden), or takes `--set field=value`.
+    Add {
+        id: String,
+        #[arg(long = "set", value_name = "FIELD=VALUE")]
+        set: Vec<String>,
+    },
+    /// Remove a connection and delete its secrets from the keychain.
+    Remove { id: String },
 }
 
 #[derive(Subcommand)]
@@ -464,6 +491,8 @@ async fn run() -> Result<()> {
         Some(Command::Settings(cmd)) => settings(cmd),
         Some(Command::Sessions) => sessions(),
         Some(Command::Skills) => skills(),
+        Some(Command::Capabilities { json }) => capabilities(&http, json),
+        Some(Command::Connect(cmd)) => connect(cmd),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
         None if cli.print => chat::headless(&http, headless_prompt(cli.prompt)?, opts).await,
@@ -1059,6 +1088,125 @@ fn skills() -> Result<()> {
     }
     if let Some(lib) = nasaq_warsha::library_dir() {
         println!("{}", paint(p().subtle, format!("library: {}", lib.display())));
+    }
+    Ok(())
+}
+
+fn capabilities(http: &reqwest::Client, as_json: bool) -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let root = std::env::current_dir()?;
+    let items = capabilities::list_capabilities(&root, http)?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&items)?);
+        return Ok(());
+    }
+    if items.is_empty() {
+        println!(
+            "{}",
+            paint(p().muted, "No capabilities installed. `scripts/install` copies hiraf/ into the library.")
+        );
+    }
+    let cloud = capabilities::cloud_policy(&config::Config::load()?, &root);
+    println!(
+        "{}",
+        paint(p().subtle, format!("privacy: cloud = {} (nasaq settings set cloud never|ask|allow)", cloud.name()))
+    );
+    for c in &items {
+        let picked = match c["picked"].as_object() {
+            Some(pk) => {
+                let steps: Vec<&str> =
+                    pk["steps"].as_array().into_iter().flatten().filter_map(|s| s.as_str()).collect();
+                let runs: Vec<&str> = pk["runs"].as_array().into_iter().flatten().filter_map(|s| s.as_str()).collect();
+                paint(p().success, format!("✓ {} ({})", steps.join(" → "), runs.join(", ")))
+            }
+            None => paint(p().warning, "✗ can't run here".to_string()),
+        };
+        println!("{}  {}", paint(p().primary, format!("{:<18}", c["id"].as_str().unwrap_or(""))), picked);
+        println!("  {}", c["summary"].as_str().unwrap_or(""));
+        for s in c["skipped"].as_array().into_iter().flatten() {
+            println!(
+                "  {}",
+                paint(
+                    p().muted,
+                    format!("· {}: {}", s["method"].as_str().unwrap_or(""), s["reason"].as_str().unwrap_or(""))
+                )
+            );
+        }
+    }
+    Ok(())
+}
+
+fn connect(cmd: ConnectCmd) -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let root = std::env::current_dir()?;
+    match cmd {
+        ConnectCmd::List { json } => {
+            let items = capabilities::list_connections(&root)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&items)?);
+                return Ok(());
+            }
+            if items.is_empty() {
+                println!("{}", paint(p().muted, "No installed skill uses a connection."));
+            }
+            for c in &items {
+                let state = if c["connected"] == true {
+                    paint(p().success, "connected")
+                } else {
+                    paint(p().muted, "not set up")
+                };
+                println!(
+                    "{}  {}  {}",
+                    paint(p().primary, format!("{:<16}", c["id"].as_str().unwrap_or(""))),
+                    state,
+                    paint(p().subtle, c["name"].as_str().unwrap_or(""))
+                );
+                if let Some(d) = c["docs"].as_str().filter(|d| !d.is_empty()) {
+                    println!("  {}", paint(p().subtle, d));
+                }
+            }
+        }
+        ConnectCmd::Add { id, set } => {
+            let mut values = std::collections::BTreeMap::new();
+            for s in &set {
+                let (k, v) = s.split_once('=').ok_or_else(|| anyhow::anyhow!("--set takes field=value, not `{s}`"))?;
+                values.insert(k.trim().to_string(), v.to_string());
+            }
+            let cat = nasaq_warsha::Catalog::discover(&root);
+            let def = cat
+                .connection(&id)
+                .ok_or_else(|| anyhow::anyhow!("no installed skill defines `{id}` (see `nasaq connect list`)"))?;
+            for f in &def.fields {
+                if values.contains_key(&f.name) {
+                    continue;
+                }
+                if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                    continue;
+                }
+                let label = if f.label.is_empty() { f.name.clone() } else { f.label.clone() };
+                let v = if f.secret {
+                    rpassword::prompt_password(format!("{label}: "))?
+                } else {
+                    let hint = f.default.as_deref().map(|d| format!(" [{d}]")).unwrap_or_default();
+                    print!("{label}{hint}: ");
+                    std::io::Write::flush(&mut std::io::stdout())?;
+                    let mut line = String::new();
+                    std::io::stdin().read_line(&mut line)?;
+                    line.trim().to_string()
+                };
+                if !v.is_empty() {
+                    values.insert(f.name.clone(), v);
+                }
+            }
+            capabilities::add_connection(&root, &id, &values)?;
+            println!("{} {id}", paint(p().success, "Connected"));
+        }
+        ConnectCmd::Remove { id } => {
+            capabilities::remove_connection(&root, &id)?;
+            println!("Removed {id} and its secrets");
+        }
     }
     Ok(())
 }

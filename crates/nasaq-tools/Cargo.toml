@@ -19,6 +19,8 @@ globset.workspace = true
 ignore.workspace = true
 dunce.workspace = true
 base64.workspace = true
+nasaq-storage.workspace = true
+jsonschema.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

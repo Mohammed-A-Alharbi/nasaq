@@ -4,6 +4,7 @@
 //! Each check enforces a rule from NASAQ.md; the rule's name is printed with
 //! each problem so the fix is easy to find.
 
+mod bench;
 mod status;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,8 +68,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Some("bench") => bench::main(&workspace_root(), &args[1..]),
         Some(other) => {
-            eprintln!("unknown task `{other}`. Available: check, status");
+            eprintln!("unknown task `{other}`. Available: check, status, bench");
             ExitCode::FAILURE
         }
     }

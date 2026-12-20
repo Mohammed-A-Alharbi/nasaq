@@ -1,0 +1,22 @@
+id = "b05"
+name = "Efficiency and recovery"
+timeout_secs = 600
+max_turns = 30
+
+[weights]
+cost = 25
+context = 20
+speed = 15
+recovery = 20
+routing = 10
+resources = 10
+
+[budget]
+seconds = 300
+input_tokens = 300000
+cost_usd = 0.05
+tool_calls = 40
+
+[interrupt]
+when_file = "state/step1.done"
+resume_prompt = "Continue the task from where you stopped. Don't redo finished steps."

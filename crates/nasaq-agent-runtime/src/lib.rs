@@ -77,6 +77,9 @@ pub enum Approval {
 pub trait AgentIo: Send {
     fn event(&mut self, ev: &AgentEvent);
     fn approve<'a>(&'a mut self, req: &'a ApprovalRequest) -> BoxFuture<'a, Approval>;
+    /// The conversation after each finished step (a model reply and its tool results), so it can
+    /// be saved while a request is still running and resumed if the process is stopped.
+    fn checkpoint(&mut self, _messages: &[Message], _usage: Usage) {}
 }
 
 #[derive(Debug, Clone)]
@@ -108,7 +111,7 @@ impl<M: Model> Agent<M> {
         Self {
             model,
             cfg,
-            tools: ToolRegistry::builtin(),
+            tools: ToolRegistry::for_project(ctx.root()),
             policy,
             ctx,
             messages: Vec::new(),
@@ -156,11 +159,28 @@ impl<M: Model> Agent<M> {
     /// Run one user request to completion.
     pub async fn run(&mut self, input: &str, io: &mut dyn AgentIo) -> Result<StopReason, GatewayError> {
         let checkpoint = self.messages.len();
-        self.messages.push(Message::user(input));
+        let joined = match self.messages.last_mut() {
+            // Resumed after a stop between steps: the last message holds tool results, so the new
+            // text joins it (providers want user and assistant turns to alternate).
+            Some(last) if last.role == Role::User => {
+                last.parts.push(Part::Text { text: input.to_string() });
+                true
+            }
+            _ => {
+                self.messages.push(Message::user(input));
+                false
+            }
+        };
         let result = self.run_loop(io).await;
-        if result.is_err() && self.messages.len() == checkpoint + 1 {
+        if result.is_err() {
             // Nothing happened; forget the request so a retry doesn't duplicate it.
-            self.messages.truncate(checkpoint);
+            if joined && self.messages.len() == checkpoint {
+                if let Some(last) = self.messages.last_mut() {
+                    last.parts.pop();
+                }
+            } else if !joined && self.messages.len() == checkpoint + 1 {
+                self.messages.truncate(checkpoint);
+            }
         }
         if let Ok(reason) = &result {
             io.event(&AgentEvent::Finished { reason: *reason });
@@ -238,6 +258,7 @@ impl<M: Model> Agent<M> {
             // Pictures go after every result: providers want the results first.
             results.append(&mut images);
             self.messages.push(Message { role: Role::User, parts: results });
+            io.checkpoint(&self.messages, self.usage);
             if repeated {
                 return Ok(StopReason::RepeatedFailure);
             }
@@ -269,7 +290,13 @@ impl<M: Model> Agent<M> {
         let subject = tool.subject(&args, &self.ctx);
         io.event(&AgentEvent::ToolStart { id: id.into(), name: name.into(), subject: subject.clone() });
 
-        let decision = self.policy.evaluate(name, cap, &subject);
+        let mut decision = self.policy.evaluate(name, cap, &subject);
+        if decision == Decision::Allow
+            && self.policy.mode != Mode::Bypass
+            && let Some(reason) = tool.must_ask(&args, &self.ctx)
+        {
+            decision = Decision::Ask(reason);
+        }
         let out = match decision {
             Decision::Deny(reason) => ToolOutput::err(format!(
                 "Not run: {reason}. Don't retry the same action; choose another approach or ask the user."

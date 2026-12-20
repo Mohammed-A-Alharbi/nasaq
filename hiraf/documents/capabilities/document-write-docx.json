@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "document.write.docx",
+  "description": "Write a Word (.docx) file from a list of blocks. Arabic and other right-to-left text is laid out right to left automatically, paragraph by paragraph. In text, **bold**, *italic* and `code` work.",
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "description": "Where to write, relative to the project, ending in .docx, e.g. \"out/report.docx\"."
+    },
+    "title": { "type": "string", "description": "Optional title at the top of the document." },
+    "rtl": {
+      "type": "boolean",
+      "description": "true: right-to-left by default (Arabic documents). Omit to decide from each paragraph's text."
+    },
+    "lang": { "type": "string", "description": "Optional language tag, e.g. \"ar-SA\" or \"en-US\"." },
+    "header": { "type": "string", "description": "Optional page header text." },
+    "footer": { "type": "string", "description": "Optional page footer text." },
+    "page_numbers": { "type": "boolean", "description": "Show page numbers in the footer." },
+    "page_size": { "enum": ["A4", "A5", "A3", "LETTER", "LEGAL"], "description": "Default A4." },
+    "overwrite": { "type": "boolean", "description": "true to replace an existing file at path." },
+    "blocks": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The document's content, in order.",
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "enum": ["heading", "paragraph", "bullets", "numbered", "table", "image", "quote", "code", "page_break"],
+            "description": "heading: text + level; paragraph/quote/code: text; bullets/numbered: items; table: header + rows; image: path (+ caption, width_cm); page_break: nothing else."
+          },
+          "text": { "type": "string" },
+          "level": { "type": "integer", "minimum": 1, "maximum": 6, "description": "Heading level, 1 is largest." },
+          "items": {
+            "type": "array",
+            "description": "List items: strings, or {\"text\": ..., \"items\": [...]} for nested lists.",
+            "items": { "type": ["string", "object"] }
+          },
+          "header": { "type": "array", "items": { "type": "string" }, "description": "Table header cells." },
+          "rows": {
+            "type": "array",
+            "items": { "type": "array", "items": { "type": ["string", "number"] } },
+            "description": "Table rows, each a list of cells."
+          },
+          "path": { "type": "string", "description": "Image file inside the project." },
+          "caption": { "type": "string" },
+          "width_cm": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },
+          "align": { "enum": ["start", "center", "end", "justify"] },
+          "direction": { "enum": ["ltr", "rtl", "auto"] }
+        }
+      }
+    }
+  },
+  "required": ["path", "blocks"],
+  "additionalProperties": false
+}

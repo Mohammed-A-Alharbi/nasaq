@@ -17,6 +17,7 @@ milestones:
       - { title: "Owner hub app (apps/hub)", status: done, note: "Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007)" }
       - { title: "Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit", status: done, note: "Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10)" }
       - { title: "GitHub repository, labels and merge settings", status: done, note: "github.com/Mohammed-A-Alharbi/nasaq (private)" }
+      - { title: "Benchmarks: five suites, hidden checks, independent evaluator (cargo xtask bench), NASAQ vs Claude Code", status: done, note: "docs/plan/benchmarks.md, ADR 0015, bench/results/REPORT.md. 2026-12-20, Claude Haiku 5.5, 3 runs each: both 500/500; NASAQ $0.033 a round, Claude Code $0.048. Not yet: the plain-agent baseline and provider-failure injection in b05" }
       - { title: "Branch rulesets for main and v* tags", status: blocked, note: "Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo" }
 
   - id: M0
@@ -73,11 +74,15 @@ milestones:
       - { title: "Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web", status: done, note: "Scripts tested on Windows and WSL; hosted Supabase/Cloudflare/GitHub steps not run against real accounts" }
       - { title: "image_view tool: pictures to vision-capable models", status: done }
       - { title: "Importers: SKILL.md folders, MCP JSON configs", status: todo }
+      - { title: "Capabilities and methods in hirfa.toml; method picker (local first, privacy, cost), one typed tool per capability", status: done, note: "pipeline.md §10.9, ADR 0014; `nasaq capabilities`; privacy `cloud` and pins in two layers; capability.used events" }
+      - { title: "Typed script tools in the tool host (Python/JS with a JSON-Schema input)", status: done, note: "JSON over stdin/stdout, command guard, timeout, fall-through, secrets redacted" }
+      - { title: "Model capability `image` (image generation) in the registry and gateway", status: done, note: "OpenAI, OpenRouter, Gemini Images APIs; Anthropic says it can't" }
+      - { title: "Built-in capabilities: document.read/write (pdf, docx), image.read/create, web.page.create, web.search (SearXNG, MCP, mainstream API), web.search.site (Stack Exchange, docs MCP), web.fetch", status: done, note: "41 script tests with fake servers; real search services not called yet; Linux not run" }
       - { title: "Search index and capability summary", status: todo }
       - { title: "Project pinning (hiraf.lock)", status: todo }
       - { title: "core-agents Hirfa with the three roles", status: todo }
-      - { title: "Wasla: manifests, connect flow, connections.toml, test calls", status: todo }
-      - { title: "MCP client: start from a definition, list tools, health", status: todo }
+      - { title: "Wasla: manifests, connect flow, connections.toml, test calls", status: in_progress, note: "Connections declared in hirfa.toml; `nasaq connect add|list|remove` and engine commands; plain values in config.json, secrets in the keychain. Test calls to do" }
+      - { title: "MCP client: start from a definition, list tools, health", status: done, note: "crates/nasaq-mcp: stdio and Streamable HTTP, MCP 2026-07-28 with fallback to older versions; capability mcp methods use it" }
       - { title: "Toolchain screen in the desktop app", status: todo }
 
   - id: M3

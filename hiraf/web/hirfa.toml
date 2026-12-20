@@ -1,0 +1,151 @@
+[hirfa]
+id = "web"
+name = "Web"
+version = "0.1.0"
+description = "Search the web, read pages, search Stack Overflow and other sites, and write single-file web pages."
+license = "MIT"
+
+[provides]
+skills = []
+
+[[provides.capability]]
+id = "web.page.create"
+summary = "Write a clean, accessible single-file web page (inline CSS, right to left for Arabic) and screenshot it for checking."
+input = "capabilities/web-page-create.json"
+
+  [[provides.capability.method]]
+  id = "template"
+  kind = "tool"
+  run = "local"
+  entry = "tools/page_template.py"
+  imports = []                             # the screenshot needs Edge, Chrome or Chromium; skipped without one
+  cost = "free"
+
+[[provides.capability]]
+id = "web.fetch"
+summary = "Fetch a web page and return its title, readable text and links; PDFs and images are saved for reading."
+input = "capabilities/web-fetch.json"
+
+  [[provides.capability.method]]
+  id = "fetch"
+  kind = "tool"
+  run = "cloud"                            # it reaches the internet
+  entry = "tools/fetch.py"
+  imports = []
+  cost = "free"
+  timeout_secs = 60
+
+[[provides.capability]]
+id = "web.search"
+summary = "Search the web; results with titles, links and snippets."
+input = "capabilities/web-search.json"
+
+  [[provides.capability.method]]
+  id = "searxng"
+  kind = "service"
+  run = "self"
+  entry = "tools/searxng.py"
+  connection = "searxng"
+  cost = "free"
+  timeout_secs = 30
+
+  # Tavily's remote MCP server (https://docs.tavily.com/documentation/mcp). The tool's arguments
+  # are `query` and `max_results`; `map` renames this schema's `count` for it.
+  [[provides.capability.method]]
+  id = "tavily"
+  kind = "mcp"
+  run = "cloud"
+  connection = "tavily"
+  tool = "tavily_search"
+  map = { count = "max_results" }
+  cost = "per_call"
+
+  [[provides.capability.method]]
+  id = "brave"
+  kind = "service"
+  run = "cloud"
+  entry = "tools/brave.py"
+  connection = "brave-search"
+  cost = "per_call"
+  timeout_secs = 30
+
+[[provides.capability]]
+id = "web.search.site"
+summary = "Search one site: Stack Overflow and other Stack Exchange sites through their API (scores, answers), any other domain through a site-limited web search."
+input = "capabilities/web-search-site.json"
+
+  # The same script twice: with the user's key when the `stackexchange` connection is set up
+  # (10,000 requests a day), without one otherwise (300 a day per IP).
+  [[provides.capability.method]]
+  id = "stackexchange-key"
+  kind = "service"
+  run = "cloud"
+  entry = "tools/stackexchange.py"
+  connection = "stackexchange"
+  good_for = ["stackoverflow", "stackexchange"]
+  cost = "free"
+  timeout_secs = 30
+
+  [[provides.capability.method]]
+  id = "stackexchange"
+  kind = "service"
+  run = "cloud"
+  entry = "tools/stackexchange.py"
+  good_for = ["stackoverflow", "stackexchange"]
+  cost = "free"
+  timeout_secs = 30
+
+  # Any other domain: the web.search scripts read `site` and add a `site:` filter.
+  [[provides.capability.method]]
+  id = "searxng-site"
+  kind = "service"
+  run = "self"
+  entry = "tools/searxng.py"
+  connection = "searxng"
+  cost = "free"
+  timeout_secs = 30
+
+  [[provides.capability.method]]
+  id = "brave-site"
+  kind = "service"
+  run = "cloud"
+  entry = "tools/brave.py"
+  connection = "brave-search"
+  cost = "per_call"
+  timeout_secs = 30
+
+[[connections]]
+id = "searxng"
+name = "SearXNG (self-hosted)"
+docs = "https://docs.searxng.org/dev/search_api.html"
+fields = [{ name = "url", secret = false, label = "Instance URL", default = "http://localhost:8888" }]
+
+[[connections]]
+id = "tavily"
+name = "Tavily (MCP)"
+docs = "https://docs.tavily.com/documentation/mcp"
+fields = [{ name = "key", secret = true, label = "API key" }]
+mcp = { url = "https://mcp.tavily.com/mcp/", headers = { Authorization = "Bearer ${key}" } }
+
+[[connections]]
+id = "brave-search"
+name = "Brave Search API"
+docs = "https://api-dashboard.search.brave.com/app/documentation/web-search/get-started"
+fields = [
+  { name = "key", secret = true, label = "API key" },
+  { name = "url", secret = false, label = "Endpoint", default = "https://api.search.brave.com/res/v1/web/search" },
+]
+
+[[connections]]
+id = "stackexchange"
+name = "Stack Exchange API (optional key)"
+docs = "https://api.stackexchange.com/docs"
+fields = [
+  { name = "key", secret = true, label = "App key (raises the daily quota)" },
+  { name = "url", secret = false, label = "API base URL", default = "https://api.stackexchange.com/2.3" },
+]
+
+[requires]
+runtimes = { python = ">=3.10" }
+python_packages = []
+tools = []

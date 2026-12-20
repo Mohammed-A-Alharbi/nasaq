@@ -17,6 +17,10 @@
 // FAKE_NASAQ_STAGE_OUTCOME (done, needs_input, send_back, failed) to pick how it ends. Roles and
 // routes resolve like the engine's (project bindings in memory, global ones in FAKE_NASAQ_HOME);
 // `run_role test` has one rejected attempt, then passes (input containing "fail" fails).
+// Capabilities and connections (`list_capabilities`, `list_connections`, `add_connection`,
+// `remove_connection`, and the `cloud`, `pin.*`, `model.*` settings) are kept in memory: three
+// capabilities, a self-hosted and a cloud search connection, picked local before self-hosted
+// before cloud and never cloud under `cloud = never`.
 
 import 'dart:async';
 import 'dart:convert';
@@ -398,6 +402,28 @@ class FakeServer {
         } else {
           err(problem);
         }
+      case 'list_capabilities':
+        emit({
+          'type': 'capabilities',
+          'req': ?req,
+          'items': [for (final cap in _capabilityDefs) _capability(cap)],
+        });
+      case 'list_connections':
+        emit({'type': 'connections', 'req': ?req, 'items': _connectionItems});
+      case 'add_connection':
+        final problem = _addConnection(
+          '${c['id']}',
+          c['values'] is Map ? (c['values'] as Map).cast<String, dynamic>() : {},
+        );
+        problem == null ? ok() : err(problem);
+      case 'remove_connection':
+        final id = '${c['id']}';
+        if (_savedConnections.remove(id) == null) {
+          err('`$id` isn\'t connected');
+          break;
+        }
+        record('connection.removed', {'id': id});
+        ok();
       case 'remove_provider':
         final name = '${c['name']}';
         if (!_providers.contains(name)) {
@@ -637,6 +663,20 @@ class FakeServer {
           'project': _project['model'],
           'effective': _project['model'] ?? modelOf(ep),
         },
+        {
+          'key': 'cloud',
+          'default': _capDefault['cloud'] ?? 'ask',
+          'project': _capProject['cloud'],
+          'effective': _cloud,
+          'choices': ['never', 'ask', 'allow'],
+        },
+        for (final k in {..._capDefault.keys, ..._capProject.keys}.where((k) => k != 'cloud').toList()..sort())
+          {
+            'key': k,
+            'default': _capDefault[k],
+            'project': _capProject[k],
+            'effective': _capProject[k] ?? _capDefault[k],
+          },
       ],
       'files': {
         'default_instructions': _rulePath('default', 'NASAQ.md'),
@@ -683,10 +723,211 @@ class FakeServer {
         } else {
           _project['model'] = v;
         }
+      case _ when key == 'cloud' || key.startsWith('pin.') || key.startsWith('model.'):
+        if (v != null) {
+          if (key == 'cloud' && !['never', 'ask', 'allow'].contains(v)) {
+            return '`cloud` is never, ask or allow, not `$v`';
+          }
+          if (key.startsWith('pin.')) {
+            final cap = _capabilityDefs.where((c) => c['id'] == key.substring(4)).firstOrNull;
+            if (cap == null) return 'no installed capability `${key.substring(4)}`';
+            final m = (cap['methods'] as List).cast<Map<String, dynamic>>().where((m) => m['id'] == v).firstOrNull;
+            if (m == null) return '`${cap['id']}` has no method `$v`';
+            if (m['chain_only'] == true) return '`$v` only runs inside a chain of `${cap['id']}`';
+          }
+          if (key.startsWith('model.')) {
+            if (!['text', 'vision', 'image', 'embed'].contains(key.substring(6))) {
+              return '`$key`: the model capabilities are text, vision, image, embed';
+            }
+            if (!v.contains(':')) return 'write the model as provider:model';
+            if (!_providers.contains(v.split(':').first)) return 'no provider named `${v.split(':').first}`';
+          }
+        }
+        final m = scope == 'default' ? _capDefault : _capProject;
+        if (v == null) {
+          m.remove(key);
+        } else {
+          m[key] = v;
+        }
       default:
-        return 'unknown setting `$key` (mode, inherit_rules, provider or model)';
+        return 'unknown setting `$key` (mode, inherit_rules, provider, model, cloud, pin.<capability> or model.<ability>)';
     }
     record('setting.changed', {'key': key, 'scope': scope, 'to': v});
+    return null;
+  }
+
+  /// Capability settings in each layer (`cloud`, `pin.<capability>`, `model.<ability>`).
+  final _capDefault = <String, String>{}, _capProject = <String, String>{};
+  String get _cloud => _capProject['cloud'] ?? _capDefault['cloud'] ?? 'ask';
+
+  /// Saved connections: plain values by id; secrets are only remembered as set.
+  final _savedConnections = <String, Map<String, String>>{};
+  final _secretsSet = <String>{};
+
+  static const _capabilityDefs = <Map<String, dynamic>>[
+    {
+      'id': 'document.read',
+      'tool': 'document_read',
+      'summary': 'Read a PDF or Word document as text.',
+      'hirfa': 'documents',
+      'effect': 'read',
+      'methods': [
+        {
+          'id': 'pdf-text',
+          'kind': 'tool',
+          'run': 'local',
+          'good_for': ['text PDFs'],
+        },
+        {
+          'id': 'ocr',
+          'kind': 'model',
+          'run': 'cloud',
+          'needs': 'vision',
+          'good_for': ['scans', 'photos'],
+        },
+      ],
+    },
+    {
+      'id': 'web.search',
+      'tool': 'web_search',
+      'summary': 'Search the web and return links with snippets.',
+      'hirfa': 'web',
+      'effect': 'read',
+      'methods': [
+        {'id': 'searxng', 'kind': 'service', 'run': 'self', 'connection': 'searxng'},
+        {'id': 'brave', 'kind': 'service', 'run': 'cloud', 'connection': 'brave-search'},
+      ],
+    },
+    {
+      'id': 'image.create',
+      'tool': 'image_create',
+      'summary': 'Make a picture from a description.',
+      'hirfa': 'images',
+      'effect': 'write',
+      'methods': [
+        {'id': 'sketch', 'kind': 'tool', 'run': 'local', 'chain_only': true},
+        {'id': 'generate', 'kind': 'model', 'run': 'cloud', 'needs': 'image'},
+        {
+          'id': 'sketch-then-generate',
+          'kind': 'chain',
+          'run': 'cloud',
+          'steps': ['sketch', 'generate'],
+        },
+      ],
+    },
+  ];
+
+  static const _connectionDefs = <Map<String, dynamic>>[
+    {
+      'id': 'searxng',
+      'name': 'SearXNG',
+      'docs': 'A search server you run, such as `docker run -p 8888:8080 searxng/searxng`.',
+      'hirfa': 'web',
+      'kind': 'service',
+      'fields': [
+        {'name': 'url', 'label': 'Server URL', 'secret': false, 'default': 'http://localhost:8888'},
+      ],
+    },
+    {
+      'id': 'brave-search',
+      'name': 'Brave Search',
+      'docs': 'An API key from api.search.brave.com.',
+      'hirfa': 'web',
+      'kind': 'service',
+      'fields': [
+        {'name': 'api_key', 'label': 'API key', 'secret': true, 'default': null},
+      ],
+    },
+  ];
+
+  String? _cantRun(Map<String, dynamic> cap, Map<String, dynamic> m) {
+    if (m['run'] == 'cloud' && _cloud == 'never') return 'it runs in the cloud and this project says `cloud = never`';
+    final conn = m['connection'] as String?;
+    if (conn != null && !_savedConnections.containsKey(conn)) {
+      return '$conn isn\'t connected (`nasaq connect add $conn`)';
+    }
+    for (final step in (m['steps'] as List?)?.cast<String>() ?? const <String>[]) {
+      final why = _cantRun(
+        cap,
+        (cap['methods'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['id'] == step),
+      );
+      if (why != null) return 'step $step: $why';
+    }
+    return null;
+  }
+
+  Map<String, dynamic> _capability(Map<String, dynamic> cap) {
+    final methods = (cap['methods'] as List).cast<Map<String, dynamic>>();
+    final pin = _capProject['pin.${cap['id']}'] ?? _capDefault['pin.${cap['id']}'];
+    Map<String, dynamic>? picked;
+    final skipped = <Map<String, String>>[];
+    for (final m in [...methods.where((m) => m['id'] == pin), ...methods.where((m) => m['id'] != pin)]) {
+      if (m['chain_only'] == true) continue;
+      final why = _cantRun(cap, m);
+      if (why != null) {
+        skipped.add({'method': '${m['id']}', 'reason': why});
+      } else if (picked == null) {
+        final steps = m['kind'] == 'chain' ? (m['steps'] as List).cast<String>() : ['${m['id']}'];
+        picked = {
+          'method': m['id'],
+          'steps': steps,
+          'runs': [for (final st in steps) methods.firstWhere((x) => x['id'] == st)['run']],
+        };
+      } else {
+        skipped.add({'method': '${m['id']}', 'reason': 'a method earlier in the order can run'});
+      }
+    }
+    return {
+      ...cap,
+      'methods': [
+        for (final m in methods)
+          {'connection': null, 'needs': null, 'chain_only': false, 'steps': [], 'good_for': [], ...m},
+      ],
+      'picked': picked,
+      'skipped': skipped,
+    };
+  }
+
+  List<Map<String, dynamic>> get _connectionItems => [
+    for (final c in _connectionDefs)
+      {
+        ...c,
+        'connected': _savedConnections.containsKey(c['id']),
+        'fields': [
+          for (final f in (c['fields'] as List).cast<Map<String, dynamic>>())
+            {
+              ...f,
+              'value': f['secret'] == true ? null : _savedConnections[c['id']]?[f['name']],
+              'set': f['secret'] == true
+                  ? _secretsSet.contains('${c['id']}/${f['name']}')
+                  : _savedConnections[c['id']]?.containsKey(f['name']) == true,
+            },
+        ],
+      },
+  ];
+
+  /// Saves a connection like the engine: plain fields take their default, a secret is required.
+  String? _addConnection(String id, Map<String, dynamic> given) {
+    final def = _connectionDefs.where((c) => c['id'] == id).firstOrNull;
+    if (def == null) return 'no installed Hirfa defines the connection `$id`';
+    final fields = (def['fields'] as List).cast<Map<String, dynamic>>();
+    for (final k in given.keys) {
+      if (!fields.any((f) => f['name'] == k)) return '`$id` has no field `$k`';
+    }
+    final values = <String, String>{}, secrets = <String>[];
+    for (final f in fields) {
+      final raw = '${given[f['name']] ?? ''}'.trim();
+      final v = raw.isEmpty ? f['default'] as String? : raw;
+      if (v == null) return '`$id` needs ${f['label']}';
+      if (f['secret'] == true) {
+        secrets.add('$id/${f['name']}');
+      } else {
+        values['${f['name']}'] = v;
+      }
+    }
+    _savedConnections[id] = values;
+    _secretsSet.addAll(secrets);
+    record('connection.added', {'id': id});
     return null;
   }
 

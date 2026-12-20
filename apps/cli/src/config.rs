@@ -40,6 +40,12 @@ pub struct Config {
     /// the provider's and the manifest's. `<provider>` is a connection name or provider ID.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub prices: nasaq_providers::PriceOverrides,
+    /// Connections (Wasla) by id: plain values here, secret ones in the keychain.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub connections: std::collections::BTreeMap<String, crate::capabilities::ConnectionValues>,
+    /// Capability settings for every project: privacy, pinned methods, a model per capability.
+    #[serde(default, skip_serializing_if = "crate::capabilities::CapabilitySettings::is_empty")]
+    pub capabilities: crate::capabilities::CapabilitySettings,
 }
 
 fn schema_version() -> u32 {

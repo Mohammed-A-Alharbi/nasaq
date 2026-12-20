@@ -3,6 +3,7 @@
 //! Every path a tool touches is resolved inside the workspace root; paths
 //! that escape it (via `..`, absolute paths or symlinks) are refused.
 
+pub mod capability;
 mod fs;
 mod image;
 mod search;
@@ -19,6 +20,7 @@ use futures_util::future::BoxFuture;
 use nasaq_domain::{Capability, Subject, ToolSpec, Value};
 use serde::{Deserialize, Serialize};
 
+pub use capability::{Broker, CapabilityTool, McpReply, ModelCall, ModelReply};
 pub use shell::shell_name;
 pub use skill::skills_prompt;
 pub use todo::{Todo, TodoStatus, render as render_todos};
@@ -52,6 +54,10 @@ pub struct ToolContext {
     write_guard: bool,
     /// The note that the write guard is unavailable was shown this session.
     guard_note_shown: AtomicBool,
+    /// Connections, models and settings for capability tools; `None` runs only local scripts.
+    pub(crate) broker: Option<std::sync::Arc<dyn Broker>>,
+    /// Runtime and package checks, once per session.
+    pub(crate) facts: capability::FactCache,
 }
 
 impl ToolContext {
@@ -62,7 +68,15 @@ impl ToolContext {
             todos: Mutex::new(Vec::new()),
             write_guard: !nasaq_platform::process::write_guard_disabled_by_env(),
             guard_note_shown: AtomicBool::new(false),
+            broker: None,
+            facts: capability::FactCache::default(),
         })
+    }
+
+    /// Give capability tools the application's connections, models and settings.
+    pub fn with_broker(mut self, broker: std::sync::Arc<dyn Broker>) -> Self {
+        self.broker = Some(broker);
+        self
     }
 
     /// Turn the command write guard off when `on` is false (`--no-command-guard`). It is on
@@ -147,6 +161,11 @@ pub trait Tool: Send + Sync {
     /// The resource this call acts on, workspace-relative where possible.
     fn subject(&self, args: &Value, ctx: &ToolContext) -> Subject;
     fn execute<'a>(&'a self, args: Value, ctx: &'a ToolContext) -> BoxFuture<'a, ToolOutput>;
+    /// A reason the user must approve this call whatever the mode says (except bypass), e.g. data
+    /// leaving the machine when the project's privacy setting is "ask".
+    fn must_ask(&self, _args: &Value, _ctx: &ToolContext) -> Option<String> {
+        None
+    }
 }
 
 /// Read a string argument.
@@ -199,6 +218,16 @@ impl ToolRegistry {
             Box::new(todo::TodoWrite),
         ];
         Self { tools: list.into_iter().map(|t| (t.spec().name, t)).collect() }
+    }
+
+    /// The built-in tools plus one tool per capability the project's Hiraf declare.
+    pub fn for_project(root: &Path) -> Self {
+        let mut reg = Self::builtin();
+        let taken: Vec<String> = reg.tools.keys().cloned().collect();
+        for t in capability::tools_for(root, &taken) {
+            reg.tools.insert(t.spec().name, Box::new(t));
+        }
+        reg
     }
 
     pub fn get(&self, name: &str) -> Option<&dyn Tool> {

@@ -187,6 +187,14 @@ sealed class EngineMessage {
         readOnly: _bool(j, 'read_only'),
       ),
       'settings' => SettingsMessage.fromJson(j),
+      'capabilities' => CapabilitiesMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final c in _objects(j, 'items')) CapabilityInfo.fromJson(c)],
+      ),
+      'connections' => ConnectionsMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final c in _objects(j, 'items')) ConnectionInfo.fromJson(c)],
+      ),
       'dir' => DirMessage(
         req: _optStr(j, 'req'),
         path: _str(j, 'path'),
@@ -662,7 +670,7 @@ final class SettingItem {
     error: _optStr(j, 'error'),
   );
 
-  /// `mode`, `inherit_rules`, `provider` or `model`.
+  /// `mode`, `inherit_rules`, `provider`, `model`, `cloud`, `pin.<capability>` or `model.<ability>`.
   final String key;
   final Object? defaultValue, projectValue, effective;
 
@@ -705,6 +713,178 @@ final class SettingsMessage extends EngineMessage {
 
   /// The setting named [key], if the engine sent it.
   SettingItem? operator [](String key) => items.where((i) => i.key == key).firstOrNull;
+}
+
+/// One way to do a capability's job (`list_capabilities`).
+final class CapabilityMethod {
+  const CapabilityMethod({
+    required this.id,
+    required this.kind,
+    required this.run,
+    this.connection,
+    this.needs,
+    this.chainOnly = false,
+    this.steps = const [],
+    this.goodFor = const [],
+  });
+  factory CapabilityMethod.fromJson(Map<String, dynamic> j) => CapabilityMethod(
+    id: _str(j, 'id'),
+    kind: _str(j, 'kind', 'tool'),
+    run: _str(j, 'run', 'local'),
+    connection: _optStr(j, 'connection'),
+    needs: _optStr(j, 'needs'),
+    chainOnly: _bool(j, 'chain_only'),
+    steps: _strings(j, 'steps'),
+    goodFor: _strings(j, 'good_for'),
+  );
+  final String id;
+
+  /// `tool`, `service`, `mcp`, `model`, `instructions` or `chain`.
+  final String kind;
+
+  /// Where it runs: `local`, `self` (a server you run) or `cloud`.
+  final String run;
+
+  /// The connection a `service` or `mcp` method uses.
+  final String? connection;
+
+  /// The model ability a `model` method asks for (`text`, `vision`, `image`, `embed`).
+  final String? needs;
+
+  /// Only runs inside a chain; it can't be pinned.
+  final bool chainOnly;
+
+  /// A `chain`'s methods, in order.
+  final List<String> steps;
+  final List<String> goodFor;
+}
+
+/// The method a capability would use now: [method], the [steps] that run and where each runs ([runs]).
+final class CapabilityPick {
+  const CapabilityPick({required this.method, this.steps = const [], this.runs = const []});
+  factory CapabilityPick.fromJson(Map<String, dynamic> j) =>
+      CapabilityPick(method: _str(j, 'method'), steps: _strings(j, 'steps'), runs: _strings(j, 'runs'));
+  final String method;
+  final List<String> steps, runs;
+}
+
+/// A method passed over, and why.
+final class SkippedMethod {
+  const SkippedMethod(this.method, this.reason);
+  final String method, reason;
+}
+
+/// A job the agent can ask for (`document.read`, `image.create`…), with its methods and the one
+/// it would use now.
+final class CapabilityInfo {
+  const CapabilityInfo({
+    required this.id,
+    this.tool = '',
+    this.summary = '',
+    this.hirfa = '',
+    this.effect = 'write',
+    this.methods = const [],
+    this.picked,
+    this.skipped = const [],
+  });
+  factory CapabilityInfo.fromJson(Map<String, dynamic> j) => CapabilityInfo(
+    id: _str(j, 'id'),
+    tool: _str(j, 'tool'),
+    summary: _str(j, 'summary'),
+    hirfa: _str(j, 'hirfa'),
+    effect: _str(j, 'effect', 'write'),
+    methods: [for (final m in _objects(j, 'methods')) CapabilityMethod.fromJson(m)],
+    picked: j['picked'] is Map ? CapabilityPick.fromJson((j['picked'] as Map).cast<String, dynamic>()) : null,
+    skipped: [for (final s in _objects(j, 'skipped')) SkippedMethod(_str(s, 'method'), _str(s, 'reason'))],
+  );
+  final String id, tool, summary, hirfa;
+
+  /// `read` (reads documents, pages, search) or `write` (makes files).
+  final String effect;
+  final List<CapabilityMethod> methods;
+
+  /// What would run now; null when no method can run here.
+  final CapabilityPick? picked;
+
+  /// The methods that wouldn't run, with the reason.
+  final List<SkippedMethod> skipped;
+
+  /// Why [method] wouldn't run now, if it was skipped.
+  String? skippedReason(String method) => skipped.where((s) => s.method == method).firstOrNull?.reason;
+}
+
+/// Reply to `list_capabilities`.
+final class CapabilitiesMessage extends EngineMessage {
+  const CapabilitiesMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<CapabilityInfo> items;
+}
+
+/// One field of a connection's form. Secret values are never sent: only whether they're [set].
+final class ConnectionField {
+  const ConnectionField({
+    required this.name,
+    required this.label,
+    this.secret = false,
+    this.defaultValue,
+    this.value,
+    this.set = false,
+  });
+  factory ConnectionField.fromJson(Map<String, dynamic> j) => ConnectionField(
+    name: _str(j, 'name'),
+    label: _str(j, 'label', _str(j, 'name')),
+    secret: _bool(j, 'secret'),
+    defaultValue: _optStr(j, 'default'),
+    // Never keep a secret's value, even if an engine sent one.
+    value: _bool(j, 'secret') ? null : _optStr(j, 'value'),
+    set: _bool(j, 'set'),
+  );
+  final String name, label;
+  final bool secret;
+  final String? defaultValue;
+
+  /// The saved value of a plain field.
+  final String? value;
+
+  /// Whether a value is saved (for a secret, in the OS keychain).
+  final bool set;
+}
+
+/// A service or MCP server the skills can use, and whether it is set up.
+final class ConnectionInfo {
+  const ConnectionInfo({
+    required this.id,
+    required this.name,
+    this.docs = '',
+    this.hirfa = '',
+    this.kind = 'service',
+    this.connected = false,
+    this.fields = const [],
+  });
+  factory ConnectionInfo.fromJson(Map<String, dynamic> j) => ConnectionInfo(
+    id: _str(j, 'id'),
+    name: _str(j, 'name', _str(j, 'id')),
+    docs: _str(j, 'docs'),
+    hirfa: _str(j, 'hirfa'),
+    kind: _str(j, 'kind', 'service'),
+    connected: _bool(j, 'connected'),
+    fields: [for (final f in _objects(j, 'fields')) ConnectionField.fromJson(f)],
+  );
+  final String id, name, docs, hirfa;
+
+  /// `service` or `mcp`.
+  final String kind;
+  final bool connected;
+  final List<ConnectionField> fields;
+}
+
+/// Reply to `list_connections`.
+final class ConnectionsMessage extends EngineMessage {
+  const ConnectionsMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<ConnectionInfo> items;
 }
 
 /// One entry of a project folder (`list_dir`).
@@ -1203,6 +1383,19 @@ final class EngineCommand {
 
   /// Remove a provider and its keychain entry.
   factory EngineCommand.removeProvider(String name) => EngineCommand('remove_provider', {'name': name});
+
+  /// Ask for the capabilities and what each would use now → `capabilities`.
+  factory EngineCommand.listCapabilities() => const EngineCommand('list_capabilities');
+
+  /// Ask for the connections the skills define → `connections`.
+  factory EngineCommand.listConnections() => const EngineCommand('list_connections');
+
+  /// Save a connection: plain values go to `config.json`, secrets to the OS keychain → `ok`.
+  factory EngineCommand.addConnection(String id, Map<String, String> values) =>
+      EngineCommand('add_connection', {'id': id, 'values': values});
+
+  /// Remove a connection and its secrets → `ok`.
+  factory EngineCommand.removeConnection(String id) => EngineCommand('remove_connection', {'id': id});
 
   /// List one project folder ([path] relative; empty for the project) → `dir`.
   factory EngineCommand.listDir(String path) => EngineCommand('list_dir', {'path': path});

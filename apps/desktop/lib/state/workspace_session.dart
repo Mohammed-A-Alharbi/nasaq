@@ -22,6 +22,9 @@ String nextMode(String mode) {
   return cycleModes[(i + 1) % cycleModes.length];
 }
 
+/// Whether [key] is a capability setting: `cloud`, `pin.<capability>` or `model.<ability>`.
+bool isCapabilitySetting(String key) => key == 'cloud' || key.startsWith('pin.') || key.startsWith('model.');
+
 /// What a stage node shows.
 enum StageStatus { idle, running, done, needsInput, sendBack, failed }
 
@@ -160,6 +163,13 @@ class WorkspaceSession extends ChangeNotifier {
   /// The settings in both layers from `get_settings`, and why they couldn't be read.
   SettingsMessage? settings;
   String? settingsError;
+
+  /// The capabilities from `list_capabilities` and the connections from `list_connections`, with
+  /// why each list couldn't be read.
+  List<CapabilityInfo>? capabilities;
+  String? capabilitiesError;
+  List<ConnectionInfo>? connections;
+  String? connectionsError;
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -472,6 +482,12 @@ class WorkspaceSession extends ChangeNotifier {
       case SettingsMessage():
         settings = m;
         settingsError = null;
+      case CapabilitiesMessage():
+        capabilities = m.items;
+        capabilitiesError = null;
+      case ConnectionsMessage():
+        connections = m.items;
+        connectionsError = null;
       case RuleMessage() || DirMessage() || FileMessage():
         break;
       case ErrorMessage(req: null, :final message):
@@ -625,6 +641,40 @@ class WorkspaceSession extends ChangeNotifier {
     final err = await _command(EngineCommand.setSetting(key, scope: scope, value: value), toast: false);
     await refreshSettings();
     if (key == 'provider' && scope == scopeDefault) refreshProviders();
+    // What each capability would use depends on privacy, pins and the model for each ability.
+    if (isCapabilitySetting(key)) await refreshCapabilities();
+    return err;
+  }
+
+  /// Asks for the capabilities and what each would use now.
+  Future<void> refreshCapabilities() async {
+    final (m, err) = await _ask<CapabilitiesMessage>(EngineCommand.listCapabilities(), 'the capabilities');
+    if (m != null) capabilities = m.items;
+    capabilitiesError = err;
+    _notify();
+  }
+
+  /// Asks for the connections the skills define.
+  Future<void> refreshConnections() async {
+    final (m, err) = await _ask<ConnectionsMessage>(EngineCommand.listConnections(), 'the connections');
+    if (m != null) connections = m.items;
+    connectionsError = err;
+    _notify();
+  }
+
+  /// Saves a connection's [values] (secrets go to the OS keychain), then lists connections and
+  /// capabilities again, since which methods can run depends on them; completes with the engine's
+  /// error, or null.
+  Future<String?> addConnection(String id, Map<String, String> values) async {
+    final err = await _command(EngineCommand.addConnection(id, values), toast: false);
+    await Future.wait([refreshConnections(), refreshCapabilities()]);
+    return err;
+  }
+
+  /// Removes a connection and its secrets, then lists connections and capabilities again.
+  Future<String?> removeConnection(String id) async {
+    final err = await _command(EngineCommand.removeConnection(id), toast: false);
+    await Future.wait([refreshConnections(), refreshCapabilities()]);
     return err;
   }
 

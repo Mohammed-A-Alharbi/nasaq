@@ -1,0 +1,11 @@
+id = "b02"
+name = "Repository intelligence and debugging"
+timeout_secs = 900
+max_turns = 40
+
+[weights]
+root_cause = 25
+fix = 30
+regression = 20
+understanding = 15
+minimal = 10

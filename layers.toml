@@ -22,6 +22,7 @@ nasaq-providers = 1
 nasaq-model-gateway = 1
 nasaq-roles = 1
 nasaq-warsha = 2
+nasaq-mcp = 2
 nasaq-tools = 7          # execution prototype; re-planned with L7
 nasaq-agent-runtime = 7  # execution prototype; becomes the role runner's base
 nasaq-cli = 8

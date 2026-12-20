@@ -11,6 +11,9 @@ discovery: { path: /models, id_field: id }
 default_model_hints: ["gpt-5", "gpt-4.1", "gpt-4o"]
 quirks: { stream_usage: true, max_tokens_field: max_completion_tokens }
 docs_url: https://platform.openai.com/docs
+# Image generation: https://developers.openai.com/api/reference/resources/images/methods/generate
+# (GPT image models always return base64, so no response_format); input images go to /images/edits.
+images: { path: /images/generations, edits_path: /images/edits }
 
 # Model registry (crates/nasaq-providers/src/models.rs). Prices: USD per million tokens, Standard
 # tier; long_context applies to prompts over 272,000 input tokens. Limits:
@@ -39,5 +42,29 @@ models:
     context_tokens: 1050000
     max_output_tokens: 128000
     price: { input: 0.1, output: 0.5, cached_input: 0.01, long_context: { above_input_tokens: 272000, input: 0.2, output: 0.75, cached_input: 0.02 } }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20
+
+  # Image models: input = text input, output = image output (Standard tier). Input *images* (edits)
+  # cost $8 per million tokens but are counted at the text rate, so an edit's cost is a low estimate.
+  # Cached input applies only through the Responses API, so it isn't listed here.
+  - id: gpt-image-2.6-*
+    capabilities: [image]
+    price: { input: 5, output: 30 }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20
+  - id: gpt-image-2.5-*
+    capabilities: [image]
+    price: { input: 5, output: 30 }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20
+  - id: gpt-image-2
+    capabilities: [image]
+    price: { input: 5, output: 30 }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20
+  - id: gpt-image-2-2*
+    capabilities: [image]
+    price: { input: 5, output: 30 }
     price_source: https://developers.openai.com/api/docs/pricing
     price_checked: 2026-12-20

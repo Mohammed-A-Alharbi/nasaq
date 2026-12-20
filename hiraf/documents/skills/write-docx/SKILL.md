@@ -11,6 +11,12 @@ The user wants a `.docx`: a report, proposal, letter, handout, meeting notes, a 
 mixed Arabic and English. Use Markdown input for ordinary documents; use the JSON spec when you need
 page setup, header/footer, page numbers, images with captions, table column widths or exact runs.
 
+**The `document_write_docx` tool first.** If your tools include `document_write_docx`, call it with
+`{"path": "out/report.docx", "title": ..., "blocks": [...], "rtl": true}`; the blocks are the JSON
+spec's blocks below, built by the same script. For a PDF, use `document_write_pdf` with `markdown` or
+`html` (Arabic works through a local browser). Use the steps below for Markdown files, page setup and
+fonts.
+
 ## What you need
 
 - Python 3.10 or later (`python` on Windows, usually `python3` on Linux).

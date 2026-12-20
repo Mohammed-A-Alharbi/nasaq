@@ -61,6 +61,85 @@ const fakeRoleDefs = [
   },
 ];
 
+/// The capabilities a [FakeLink] knows, as the Hiraf declare them (without `picked` and `skipped`,
+/// which [FakeLink.capabilityItems] works out).
+const fakeCapabilityDefs = [
+  {
+    'id': 'document.read',
+    'tool': 'document_read',
+    'summary': 'Read a PDF or Word document as text.',
+    'hirfa': 'documents',
+    'effect': 'read',
+    'methods': [
+      {
+        'id': 'pdf-text',
+        'kind': 'tool',
+        'run': 'local',
+        'good_for': ['text PDFs'],
+      },
+      {
+        'id': 'ocr',
+        'kind': 'model',
+        'run': 'cloud',
+        'needs': 'vision',
+        'good_for': ['scans'],
+      },
+    ],
+  },
+  {
+    'id': 'web.search',
+    'tool': 'web_search',
+    'summary': 'Search the web.',
+    'hirfa': 'web',
+    'effect': 'read',
+    'methods': [
+      {'id': 'searxng', 'kind': 'service', 'run': 'self', 'connection': 'searxng'},
+      {'id': 'brave', 'kind': 'service', 'run': 'cloud', 'connection': 'brave-search'},
+    ],
+  },
+  {
+    'id': 'image.create',
+    'tool': 'image_create',
+    'summary': 'Make a picture from a description.',
+    'hirfa': 'images',
+    'effect': 'write',
+    'methods': [
+      {'id': 'sketch', 'kind': 'tool', 'run': 'local', 'chain_only': true},
+      {'id': 'generate', 'kind': 'model', 'run': 'cloud', 'needs': 'image'},
+      {
+        'id': 'sketch-then-generate',
+        'kind': 'chain',
+        'run': 'cloud',
+        'steps': ['sketch', 'generate'],
+      },
+    ],
+  },
+];
+
+/// The connections a [FakeLink] knows: `id`, name, docs, kind and fields.
+const fakeConnectionDefs = [
+  {
+    'id': 'searxng',
+    'name': 'SearXNG',
+    'docs': 'A search server you run, such as `docker run searxng/searxng`.',
+    'hirfa': 'web',
+    'kind': 'service',
+    'fields': [
+      {'name': 'url', 'label': 'Server URL', 'secret': false, 'default': 'http://localhost:8888'},
+    ],
+  },
+  {
+    'id': 'brave-search',
+    'name': 'Brave Search',
+    'docs': 'An API key from api.search.brave.com.',
+    'hirfa': 'web',
+    'kind': 'service',
+    'fields': [
+      {'name': 'api_key', 'label': 'API key', 'secret': true, 'default': null},
+    ],
+  },
+];
+
 /// The project folder a [FakeLink] lists and previews: text files by path, and a few others.
 Map<String, Object> fakeProjectTree() => {
   'src/main.rs': 'fn main() {\n    println!("hi");\n}\n',
@@ -84,8 +163,10 @@ Map<String, Object> fakeProjectTree() => {
 /// `get_layout` / `save_layout`, `run_stage`), rules in two layers (`list_rules`, `read_rule`,
 /// `write_rule`, `delete_rule` on [files] and [defaultFiles], with [policyProblem] as the permission
 /// check), settings (`get_settings`, `set_setting`, `remove_provider`), the project's files
-/// (`list_dir`, `read_file`, `open_path` on [tree]), roles and routes, and live events (see
-/// [record]). Everything else gets `ok`.
+/// (`list_dir`, `read_file`, `open_path` on [tree]), roles and routes, capabilities and
+/// connections (`list_capabilities`, `list_connections`, `add_connection`, `remove_connection`,
+/// and `cloud` / `pin.*` / `model.*` settings), and live events (see [record]). Everything else
+/// gets `ok`.
 class FakeLink implements EngineLink {
   FakeLink() {
     reply = answer;
@@ -155,6 +236,131 @@ class FakeLink implements EngineLink {
 
   /// Whether a role run is in progress (`run_role` then gives `busy`).
   bool roleRunning = false;
+
+  /// The capability settings in each layer: `cloud`, `pin.<capability>` and `model.<ability>`
+  /// (a missing key: not set).
+  final capabilityDefaults = <String, String>{};
+  final capabilityProject = <String, String>{};
+
+  /// The capabilities `list_capabilities` reports, and the connections `list_connections` does.
+  List<Map<String, dynamic>> capabilityDefs = fakeCapabilityDefs;
+  List<Map<String, dynamic>> connectionDefs = fakeConnectionDefs;
+
+  /// Saved connections: plain values by connection id. Their secrets are in [keychain].
+  final connectionValues = <String, Map<String, String>>{};
+
+  /// What the OS keychain holds: `<connection>/<field>` → secret.
+  final keychain = <String, String>{};
+
+  /// The privacy in force: the project's, else your default, else `ask`.
+  String get cloud => capabilityProject['cloud'] ?? capabilityDefaults['cloud'] ?? 'ask';
+
+  /// Why [m] of [cap] can't run now, or null when it can.
+  String? _cantRun(Map<String, dynamic> cap, Map<String, dynamic> m) {
+    if (m['run'] == 'cloud' && cloud == 'never') return 'it runs in the cloud and this project says `cloud = never`';
+    final conn = m['connection'] as String?;
+    if (conn != null && !connectionValues.containsKey(conn)) {
+      return '$conn isn\'t connected (`nasaq connect add $conn`)';
+    }
+    if (m['kind'] == 'chain') {
+      for (final step in (m['steps'] as List).cast<String>()) {
+        final sm = (cap['methods'] as List).cast<Map<String, dynamic>>().firstWhere((x) => x['id'] == step);
+        final why = _cantRun(cap, sm);
+        if (why != null) return 'step $step: $why';
+      }
+    }
+    return null;
+  }
+
+  /// The `capabilities` items: what each would use now (the pin when it can run, else the first
+  /// method that can), and why the others wouldn't.
+  List<Map<String, dynamic>> get capabilityItems => [for (final cap in capabilityDefs) _capabilityItem(cap)];
+
+  Map<String, dynamic> _capabilityItem(Map<String, dynamic> cap) {
+    final methods = (cap['methods'] as List).cast<Map<String, dynamic>>();
+    final pin = capabilityProject['pin.${cap['id']}'] ?? capabilityDefaults['pin.${cap['id']}'];
+    final order = [...methods.where((m) => m['id'] == pin), ...methods.where((m) => m['id'] != pin)];
+    Map<String, dynamic>? picked;
+    final skipped = <Map<String, String>>[];
+    for (final m in order) {
+      if (m['chain_only'] == true) continue;
+      final why = _cantRun(cap, m);
+      if (why != null) {
+        skipped.add({'method': m['id'] as String, 'reason': why});
+      } else if (picked == null) {
+        final steps = m['kind'] == 'chain' ? (m['steps'] as List).cast<String>() : [m['id'] as String];
+        picked = {
+          'method': m['id'],
+          'steps': steps,
+          'runs': [for (final st in steps) methods.firstWhere((x) => x['id'] == st)['run']],
+        };
+      } else {
+        skipped.add({'method': m['id'] as String, 'reason': 'a method earlier in the order can run'});
+      }
+    }
+    return {
+      ...cap,
+      'methods': [
+        for (final m in methods)
+          {'connection': null, 'needs': null, 'chain_only': false, 'steps': <String>[], 'good_for': <String>[], ...m},
+      ],
+      'picked': picked,
+      'skipped': skipped,
+    };
+  }
+
+  /// The `connections` items. Secret values are never sent, only whether they're set.
+  List<Map<String, dynamic>> get connectionItems => [
+    for (final c in connectionDefs)
+      {
+        ...c,
+        'connected': connectionValues.containsKey(c['id']),
+        'fields': [
+          for (final f in (c['fields'] as List).cast<Map<String, dynamic>>())
+            {
+              ...f,
+              'value': f['secret'] == true ? null : connectionValues[c['id']]?[f['name']],
+              'set': f['secret'] == true
+                  ? keychain.containsKey('${c['id']}/${f['name']}')
+                  : connectionValues[c['id']]?.containsKey(f['name']) == true,
+            },
+        ],
+      },
+  ];
+
+  /// `add_connection`, checked like the engine: plain fields take their default, a secret is required.
+  EngineMessage addConnection(Map<String, Object?> f, String? req) {
+    final id = f['id'] as String;
+    final def = connectionDefs.where((c) => c['id'] == id).firstOrNull;
+    if (def == null) return ErrorMessage(req: req, message: 'no installed Hirfa defines the connection `$id`');
+    final given = (f['values'] as Map).cast<String, String>();
+    final fields = (def['fields'] as List).cast<Map<String, dynamic>>();
+    for (final k in given.keys) {
+      if (!fields.any((x) => x['name'] == k)) return ErrorMessage(req: req, message: '`$id` has no field `$k`');
+    }
+    final values = <String, String>{}, secrets = <String, String>{};
+    for (final field in fields) {
+      final name = field['name'] as String;
+      final v = given[name]?.trim();
+      final value = v == null || v.isEmpty ? field['default'] as String? : v;
+      if (value == null) return ErrorMessage(req: req, message: '`$id` needs ${field['label']}');
+      (field['secret'] == true ? secrets : values)[name] = value;
+    }
+    connectionValues[id] = values;
+    for (final e in secrets.entries) {
+      keychain['$id/${e.key}'] = e.value;
+    }
+    record('connection.added', {'id': id});
+    return OkMessage(req);
+  }
+
+  /// `remove_connection`: its secrets leave the keychain.
+  EngineMessage removeConnection(String id, String? req) {
+    if (connectionValues.remove(id) == null) return ErrorMessage(req: req, message: '`$id` isn\'t connected');
+    keychain.removeWhere((k, _) => k.startsWith('$id/'));
+    record('connection.removed', {'id': id});
+    return OkMessage(req);
+  }
 
   /// What the model a role resolves to, following the engine: the binding as set, then the
   /// role's fallbacks; a route that isn't set, or a provider that isn't connected, is skipped.
@@ -375,6 +581,14 @@ class FakeLink implements EngineLink {
         return EngineMessage.fromJson(settingsJson(req));
       case 'set_setting':
         return setSetting(f, req);
+      case 'list_capabilities':
+        return EngineMessage.fromJson({'type': 'capabilities', 'req': req, 'items': capabilityItems});
+      case 'list_connections':
+        return EngineMessage.fromJson({'type': 'connections', 'req': req, 'items': connectionItems});
+      case 'add_connection':
+        return addConnection(f, req);
+      case 'remove_connection':
+        return removeConnection(f['id'] as String, req);
       case 'remove_provider':
         final name = f['name'] as String;
         if (providerModels.remove(name) == null) return ErrorMessage(req: req, message: 'no provider named `$name`');
@@ -533,6 +747,23 @@ class FakeLink implements EngineLink {
           'project': projectSettings['model'],
           'effective': projectSettings['model'] ?? modelOf(effectiveProvider),
         },
+        {
+          'key': 'cloud',
+          'default': capabilityDefaults['cloud'] ?? 'ask',
+          'project': capabilityProject['cloud'],
+          'effective': cloud,
+          'choices': ['never', 'ask', 'allow'],
+        },
+        for (final k in ({
+          ...capabilityDefaults.keys,
+          ...capabilityProject.keys,
+        }.where((k) => k != 'cloud').toList()..sort()))
+          {
+            'key': k,
+            'default': capabilityDefaults[k],
+            'project': capabilityProject[k],
+            'effective': capabilityProject[k] ?? capabilityDefaults[k],
+          },
       ],
       'files': {
         'default_policy': '/home/me/.config/nasaq/policy.toml',
@@ -589,11 +820,48 @@ class FakeLink implements EngineLink {
         }
         from = projectSettings[key];
         projectSettings[key] = v;
+      case _ when key == 'cloud' || key.startsWith('pin.') || key.startsWith('model.'):
+        final problem = _checkCapabilitySetting(key, v);
+        if (problem != null) return ErrorMessage(req: req, message: problem);
+        if (scope == 'project' && !isProject) {
+          return ErrorMessage(
+            req: req,
+            message: "this folder isn't a project yet: add it as a project first, or change the default instead",
+          );
+        }
+        final m = scope == 'default' ? capabilityDefaults : capabilityProject;
+        from = v == null ? m.remove(key) : m[key];
+        if (v != null) m[key] = v;
       default:
         return ErrorMessage(req: req, message: 'unknown setting `$key` (mode, inherit_rules, provider or model)');
     }
     record('setting.changed', {'key': key, 'scope': scope, 'from': from, 'to': v});
     return EngineMessage.fromJson({'type': 'ok', 'req': req, 'from': from});
+  }
+
+  /// What the engine says about [value] for a capability setting, or null when it is fine.
+  String? _checkCapabilitySetting(String key, String? value) {
+    if (value == null) return null;
+    if (key == 'cloud') {
+      return ['never', 'ask', 'allow'].contains(value) ? null : '`cloud` is never, ask or allow, not `$value`';
+    }
+    if (key.startsWith('pin.')) {
+      final cap = key.substring(4);
+      final def = capabilityDefs.where((c) => c['id'] == cap).firstOrNull;
+      if (def == null) return 'no installed capability `$cap`';
+      final m = (def['methods'] as List).cast<Map<String, dynamic>>().where((m) => m['id'] == value).firstOrNull;
+      if (m == null) return '`$cap` has no method `$value`';
+      if (m['chain_only'] == true) return '`$value` only runs inside a chain of `$cap`';
+      return null;
+    }
+    final needs = key.substring(6);
+    if (!['text', 'vision', 'image', 'embed'].contains(needs)) {
+      return '`model.$needs`: the model capabilities are text, vision, image, embed';
+    }
+    final i = value.indexOf(':');
+    if (i < 0) return 'write the model as provider:model';
+    if (!providerModels.containsKey(value.substring(0, i))) return 'no provider named `${value.substring(0, i)}`';
+    return null;
   }
 
   static bool _isSecret(String path) {

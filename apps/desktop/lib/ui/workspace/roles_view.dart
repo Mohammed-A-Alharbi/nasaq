@@ -264,7 +264,7 @@ class _RoleCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: NasaqSpace.s3),
-                _BindingButton(
+                BindingButton(
                   key: ValueKey('role-menu-${role.id}'),
                   session: session,
                   current: role.source == 'default' ? null : role.binding,
@@ -348,7 +348,7 @@ class _RouteRow extends StatelessWidget {
                   ],
                 ),
               ),
-              _BindingButton(
+              BindingButton(
                 key: ValueKey('route-menu-${route.route}'),
                 session: session,
                 current: route.model,
@@ -367,16 +367,21 @@ class _RouteRow extends StatelessWidget {
 
 /// "Change model": a menu of the routes (for roles) and every reachable `provider:model`, plus
 /// going back to the default. Picking calls [onPick] with the binding, or null for the default.
-class _BindingButton extends StatelessWidget {
-  const _BindingButton({
+/// The Capabilities view uses it for the model of each ability.
+class BindingButton extends StatelessWidget {
+  const BindingButton({
     super.key,
     required this.session,
     required this.current,
     required this.includeRoutes,
     required this.resetLabel,
     required this.onPick,
+    this.enabled = true,
   });
   final WorkspaceSession session;
+
+  /// Whether the menu opens (a project setting outside a project can't change).
+  final bool enabled;
 
   /// The binding set now (null: the default, or not set).
   final String? current;
@@ -453,7 +458,7 @@ class _BindingButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Builder(
     builder: (context) => OutlinedButton(
-      onPressed: () => _open(context),
+      onPressed: enabled ? () => _open(context) : null,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

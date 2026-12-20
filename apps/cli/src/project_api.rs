@@ -3,6 +3,7 @@
 //! read or write these files themselves (docs/plan/engine-protocol.md), so this module and its
 //! tests are where that behaviour lives.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -448,6 +449,20 @@ impl Live {
                     crate::settings_api::set(root, cmd["key"].as_str().unwrap_or(""), scope, cmd["value"].as_str())
                 })
                 .map(|from| json!({ "type": "ok", "from": from })),
+            "list_capabilities" => crate::capabilities::list_capabilities(root, &reqwest::Client::new())
+                .map(|items| json!({ "type": "capabilities", "items": items })),
+            "list_connections" => crate::capabilities::list_connections(root)
+                .map(|items| json!({ "type": "connections", "items": items })),
+            "add_connection" => {
+                let values: BTreeMap<String, String> = cmd["values"]
+                    .as_object()
+                    .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
+                    .unwrap_or_default();
+                crate::capabilities::add_connection(root, cmd["id"].as_str().unwrap_or(""), &values).map(|()| ok())
+            }
+            "remove_connection" => {
+                crate::capabilities::remove_connection(root, cmd["id"].as_str().unwrap_or("")).map(|()| ok())
+            }
             "remove_provider" => {
                 crate::settings_api::remove_provider(cmd["name"].as_str().unwrap_or("")).map(|()| ok())
             }

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "web.page.create",
+  "description": "Write a clean, accessible single-file web page (HTML with inline CSS, light and dark). Arabic pages are laid out right to left. A screenshot is returned to check the result when a browser is installed. Give sections (simplest) or html.",
+  "type": "object",
+  "properties": {
+    "path": { "type": "string", "description": "Where to write, relative to the project, ending in .html, e.g. \"site/index.html\"." },
+    "title": { "type": "string", "description": "Page title, shown as the main heading." },
+    "description": { "type": "string", "description": "One-sentence summary shown under the title and used as the meta description." },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The page's sections, in order. Text is plain (no HTML); blank lines start new paragraphs.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "heading": { "type": "string" },
+          "text": { "type": "string" },
+          "items": { "type": "array", "items": { "type": "string" }, "description": "A bulleted list." },
+          "code": { "type": "string", "description": "A code block (kept left to right)." },
+          "image": { "type": "string", "description": "Image path inside the project, or an https:// URL." },
+          "image_alt": { "type": "string", "description": "Required with image: what it shows (\"\" if decorative)." },
+          "link": {
+            "type": "object",
+            "properties": { "url": { "type": "string" }, "text": { "type": "string" } },
+            "required": ["url", "text"],
+            "description": "A call-to-action button."
+          },
+          "id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*$", "description": "Anchor id; default section-N." }
+        },
+        "additionalProperties": false
+      }
+    },
+    "html": { "type": "string", "description": "Instead of sections: the HTML that goes inside <main>." },
+    "footer": { "type": "string", "description": "Optional footer text." },
+    "lang": { "type": "string", "description": "Language tag, e.g. \"ar\" or \"en\". Default from the title." },
+    "dir": { "enum": ["ltr", "rtl"], "description": "Text direction. Default: rtl for Arabic, else ltr." },
+    "overwrite": { "type": "boolean", "description": "true to replace an existing file at path." }
+  },
+  "required": ["path", "title"],
+  "oneOf": [{ "required": ["sections"] }, { "required": ["html"] }],
+  "additionalProperties": false
+}

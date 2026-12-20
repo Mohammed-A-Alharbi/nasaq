@@ -29,3 +29,5 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 | [0011](0011-command-guard.md) | Command guard: Job Objects and process groups, plus Landlock on Linux | accepted |
 | [0012](0012-structured-output-as-a-forced-tool-call.md) | Structured output as a forced tool call, checked with JSON Schema | accepted |
 | [0013](0013-landing-page.md) | Landing page: a React + Vite app, with Thmanyah only for local preview | accepted |
+| [0014](0014-capabilities-and-methods.md) | Skills declare capabilities and methods; code picks the method | accepted |
+| [0015](0015-benchmark-harness.md) | Benchmarks: fixtures in `bench/`, scored by `cargo xtask bench` | accepted |

@@ -11,6 +11,11 @@ The user points at a `.pdf` (a spec, contract, invoice, paper, scanned form) and
 summarised, searched or quoted. Read it on this computer first. Send pages to a model only when local
 reading is not enough, and only the pages you need.
 
+**The `document_read` tool first.** If your tools include `document_read`, call it with `{"path": ...,
+"pages": "1-5"}`: NASAQ runs this ladder for you (text layer, then OCR, then a vision model only for
+pages without text) and returns the text page by page. Use the steps below when you need more: the
+outline, tables, renders of chosen pages, or a password.
+
 ## What you need
 
 - Python 3.10 or later. On Windows the command is `python`; on Linux it is usually `python3`. The

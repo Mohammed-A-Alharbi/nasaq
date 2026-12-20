@@ -1,0 +1,12 @@
+id = "b01"
+name = "End-to-end engineering"
+timeout_secs = 900
+max_turns = 40
+
+[weights]
+functional = 35
+quality = 20
+requirements = 15
+testing = 15
+integration = 10
+docs = 5

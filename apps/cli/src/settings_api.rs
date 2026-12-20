@@ -163,8 +163,9 @@ pub fn get(root: &Path) -> Result<Value> {
     let model_default = model_of(provider_default.as_ref());
     let model_effective = model_project.clone().or_else(|| model_of(provider_effective.as_ref()));
     let providers: Vec<&str> = cfg.providers.iter().map(|p| p.name.as_str()).collect();
+    let capability_items = crate::capabilities::settings_items(root, &cfg);
 
-    Ok(json!({
+    let mut out = json!({
         "type": "settings",
         "project": project_toml(root).is_file(),
         "items": [
@@ -179,7 +180,11 @@ pub fn get(root: &Path) -> Result<Value> {
             "default_policy": user_policy, "default_instructions": defaults_file("NASAQ.md")?,
             "project_policy": project_policy(root), "project": project_toml(root),
         },
-    }))
+    });
+    if let Some(items) = out["items"].as_array_mut() {
+        items.extend(capability_items);
+    }
+    Ok(out)
 }
 
 /// Changes one setting; `None` removes it (a project setting then inherits the default).
@@ -187,6 +192,9 @@ pub fn get(root: &Path) -> Result<Value> {
 pub fn set(root: &Path, key: &str, scope: Scope, value: Option<&str>) -> Result<Option<String>> {
     let value = value.map(str::trim).filter(|v| !v.is_empty());
     let before = match (key, scope) {
+        (k, _) if crate::capabilities::is_setting(k) => {
+            crate::capabilities::set_setting(root, k, scope == Scope::Project, value)?
+        }
         ("mode", _) => {
             if let Some(v) = value
                 && !MODES.contains(&v)
@@ -252,7 +260,10 @@ pub fn set(root: &Path, key: &str, scope: Scope, value: Option<&str>) -> Result<
             before
         }
         ("inherit_rules", Scope::Default) => bail!("`inherit_rules` is a project setting"),
-        (other, _) => bail!("unknown setting `{other}` (mode, inherit_rules, provider or model)"),
+        (other, _) => bail!(
+            "unknown setting `{other}` (mode, inherit_rules, provider, model, cloud, pin.<capability> or \
+             model.<text|vision|image|embed>)"
+        ),
     };
     if let Ok(log) = store::events(root) {
         let _ = log.append(NewEvent::new("setting.changed").payload(json!({

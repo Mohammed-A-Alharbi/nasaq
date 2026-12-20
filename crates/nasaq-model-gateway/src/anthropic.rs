@@ -42,6 +42,12 @@ pub fn body(req: &ChatRequest) -> Value {
             json!({ "role": role_str(m.role), "content": blocks })
         })
         .collect();
+    let mut messages = messages;
+    // Prompt caching: a breakpoint on the newest block lets the next call in this loop read the
+    // whole conversation so far from the cache (the multi-turn pattern).
+    if let Some(last) = messages.last_mut().and_then(|m| m["content"].as_array_mut()).and_then(|c| c.last_mut()) {
+        last["cache_control"] = json!({ "type": "ephemeral" });
+    }
     let mut body = json!({
         "model": req.model,
         "max_tokens": req.max_tokens,
@@ -49,7 +55,9 @@ pub fn body(req: &ChatRequest) -> Value {
         "stream": true,
     });
     if !system.is_empty() {
-        body["system"] = json!(system.join("\n\n"));
+        // The second breakpoint covers the tools and system prompt, which don't change in a session.
+        body["system"] =
+            json!([{ "type": "text", "text": system.join("\n\n"), "cache_control": { "type": "ephemeral" } }]);
     }
     if !req.tools.is_empty() {
         body["tools"] = req
@@ -79,6 +87,7 @@ pub fn decode(data: &str, st: &mut DecodeState) -> Decoded {
                     + u["cache_read_input_tokens"].as_u64().unwrap_or(0),
                 output_tokens: u["output_tokens"].as_u64().unwrap_or(0),
                 cached_input_tokens: u["cache_read_input_tokens"].as_u64().unwrap_or(0),
+                cache_write_input_tokens: u["cache_creation_input_tokens"].as_u64().unwrap_or(0),
             });
             vec![]
         }
@@ -175,7 +184,17 @@ mod tests {
             ],
         };
         let b = body(&req);
-        assert_eq!(b["system"], "be brief");
+        assert_eq!(b["system"][0]["text"], "be brief");
+        assert_eq!(b["system"][0]["cache_control"]["type"], "ephemeral");
+        let msgs = b["messages"].as_array().unwrap();
+        let last = msgs.last().unwrap()["content"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!(last["cache_control"]["type"], "ephemeral", "the newest block is a breakpoint");
+        let marked = msgs
+            .iter()
+            .flat_map(|m| m["content"].as_array().unwrap())
+            .filter(|c| c.get("cache_control").is_some())
+            .count();
+        assert_eq!(marked, 1, "two breakpoints in all, well under the limit of four");
         let content = &b["messages"][0]["content"];
         assert_eq!(content[0]["type"], "tool_result");
         assert_eq!(content[1]["type"], "text");

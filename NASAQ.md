@@ -21,6 +21,7 @@ Each kind of information lives in exactly one place. Everything else links to it
 | Provider definitions | [`providers/*.yaml`](providers/) | Data, not code |
 | Built-in skills | [`hiraf/`](hiraf/) | Copied to the library by `scripts/install` |
 | Engine protocol for front ends | [`docs/plan/engine-protocol.md`](docs/plan/engine-protocol.md) | `nasaq serve --stdio` |
+| Benchmarks: suites, scoring, results | [`docs/plan/benchmarks.md`](docs/plan/benchmarks.md) | Run with `cargo xtask bench` |
 
 ## 2. Repository map
 
@@ -32,6 +33,7 @@ apps/desktop/        Flutter desktop app (UI only) over the same engine via `nas
 crates/<name>/       Rust crates, one layer each (layers.toml)
 providers/           model provider manifests
 hiraf/               built-in Hiraf (skills): instructions and scripts NASAQ loads when a task needs them
+bench/               benchmark fixtures and results, scored by `cargo xtask bench` (ADR 0015)
 brand/               brand system 1.0: tokens, CSS, Flutter theme, icons, logos, fonts
 status/              roadmap.yaml, attention.yaml, log.yaml (source of truth for progress)
 docs/plan/           architecture.md, pipeline.md, mimar.md, roadmap.md (generated)

@@ -8,10 +8,10 @@ use serde_json::json;
 use crate::{Tool, ToolContext, ToolOutput, arg_str, path_subject};
 
 /// Providers accept about 5 MB of base64, so 3.5 MB of picture.
-const MAX_BYTES: u64 = 3_500_000;
+pub(crate) const MAX_BYTES: u64 = 3_500_000;
 
 /// The media type of a picture, from its first bytes (the file name may lie).
-fn sniff(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn sniff(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
         [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),

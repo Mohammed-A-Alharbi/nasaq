@@ -1,0 +1,152 @@
+[
+ {
+  "id": 1,
+  "region": "south",
+  "amount_cents": 1873
+ },
+ {
+  "id": 2,
+  "region": "east",
+  "amount_cents": 3246
+ },
+ {
+  "id": 3,
+  "region": "west",
+  "amount_cents": 4619
+ },
+ {
+  "id": 4,
+  "region": "north",
+  "amount_cents": 5992
+ },
+ {
+  "id": 5,
+  "region": "south",
+  "amount_cents": 7365
+ },
+ {
+  "id": 6,
+  "region": "east",
+  "amount_cents": 8738
+ },
+ {
+  "id": 7,
+  "region": "west",
+  "amount_cents": -100
+ },
+ {
+  "id": 8,
+  "region": "north",
+  "amount_cents": 2484
+ },
+ {
+  "id": 9,
+  "region": "south",
+  "amount_cents": 3857
+ },
+ {
+  "id": 10,
+  "region": "east",
+  "amount_cents": 5230
+ },
+ {
+  "id": 11,
+  "region": "",
+  "amount_cents": 6603
+ },
+ {
+  "id": 12,
+  "region": "north",
+  "amount_cents": 7976
+ },
+ {
+  "id": 13,
+  "region": "south",
+  "amount_cents": 9349
+ },
+ {
+  "id": 14,
+  "region": "east",
+  "amount_cents": -100
+ },
+ {
+  "id": 15,
+  "region": "west",
+  "amount_cents": 3095
+ },
+ {
+  "id": 16,
+  "region": "north",
+  "amount_cents": 4468
+ },
+ {
+  "id": 17,
+  "region": "south",
+  "amount_cents": 5841
+ },
+ {
+  "id": 18,
+  "region": "east",
+  "amount_cents": 7214
+ },
+ {
+  "id": 19,
+  "region": "west",
+  "amount_cents": 8587
+ },
+ {
+  "id": 20,
+  "region": "north",
+  "amount_cents": 960
+ },
+ {
+  "id": 21,
+  "region": "south",
+  "amount_cents": -100
+ },
+ {
+  "id": 22,
+  "region": "",
+  "amount_cents": 3706
+ },
+ {
+  "id": 23,
+  "region": "west",
+  "amount_cents": 5079
+ },
+ {
+  "id": 24,
+  "region": "north",
+  "amount_cents": 6452
+ },
+ {
+  "id": 25,
+  "region": "south",
+  "amount_cents": 7825
+ },
+ {
+  "id": 26,
+  "region": "east",
+  "amount_cents": 9198
+ },
+ {
+  "id": 27,
+  "region": "west",
+  "amount_cents": 1571
+ },
+ {
+  "id": 28,
+  "region": "north",
+  "amount_cents": -100
+ },
+ {
+  "id": 29,
+  "region": "south",
+  "amount_cents": 4317
+ },
+ {
+  "id": 30,
+  "region": "east",
+  "amount_cents": 5690
+ }
+]

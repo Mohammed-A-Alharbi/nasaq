@@ -1,0 +1,782 @@
+//! `cargo xtask bench`: the benchmark evaluator (docs/plan/benchmarks.md, ADR 0015).
+//!
+//! It copies a suite's `repo/` to a temporary folder outside the repository, runs one agent's CLI on
+//! it with the shared permission profile, measures the run from the agent's own stream output and
+//! git, prices the tokens from `providers/*.yaml`, runs the suite's hidden checks on a copy, and
+//! appends the result to `bench/results/history.jsonl`. No model takes part in the scoring.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+#[derive(Debug, Deserialize)]
+struct Suite {
+    id: String,
+    name: String,
+    timeout_secs: u64,
+    max_turns: u32,
+    weights: BTreeMap<String, u32>,
+    #[serde(default)]
+    interrupt: Option<Interrupt>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Interrupt {
+    when_file: String,
+    resume_prompt: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Agent {
+    Nasaq,
+    Claude,
+}
+
+impl Agent {
+    fn name(self) -> &'static str {
+        match self {
+            Agent::Nasaq => "nasaq",
+            Agent::Claude => "claude",
+        }
+    }
+}
+
+struct RunOpts {
+    agent: Agent,
+    model: String,
+    suites: Vec<String>,
+    runs: u32,
+    keep: bool,
+    max_cost: f64,
+    program: String,
+}
+
+/// What a run used, from the agent's stream output and git.
+#[derive(Debug, Default, Clone, serde::Serialize)]
+struct Metrics {
+    seconds: f64,
+    turns: u64,
+    input_tokens: u64,
+    output_tokens: u64,
+    cached_input_tokens: u64,
+    /// Input tokens written to a prompt cache (part of `input_tokens`), billed at the write rate.
+    #[serde(default)]
+    cache_write_input_tokens: u64,
+    cost_usd: f64,
+    /// What the agent itself reported, when it does (Claude Code); not used for scoring.
+    reported_cost_usd: Option<f64>,
+    tool_calls: u64,
+    tool_errors: u64,
+    retries: u64,
+    touched: Vec<String>,
+    exit: Option<i32>,
+    timed_out: bool,
+    resumed: bool,
+}
+
+pub fn main(root: &Path, args: &[String]) -> ExitCode {
+    let result = match args.first().map(String::as_str) {
+        Some("selftest") => selftest(root, &args[1..]),
+        Some("run") => parse_run(args).and_then(|o| run(root, &o)),
+        Some("report") => report(root),
+        _ => Err("usage: cargo xtask bench selftest [suite…] | run --agent nasaq|claude [--model M] \
+                  [--suite all|b01,b02] [--runs N] [--keep] [--max-cost USD] [--program PATH] | report"
+            .into()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("bench: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn python() -> Result<String, String> {
+    ["python3", "python"]
+        .into_iter()
+        .find(|p| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success()))
+        .map(str::to_string)
+        .ok_or_else(|| "Python 3 isn't installed (the hidden checks need it)".into())
+}
+
+fn selftest(root: &Path, suites: &[String]) -> Result<(), String> {
+    let status = Command::new(python()?)
+        .arg("-I")
+        .arg(root.join("bench").join("selftest.py"))
+        .args(suites)
+        .status()
+        .map_err(|e| format!("running selftest.py: {e}"))?;
+    if status.success() { Ok(()) } else { Err("a fixture failed its self-test".into()) }
+}
+
+fn parse_run(args: &[String]) -> Result<RunOpts, String> {
+    let mut o = RunOpts {
+        agent: Agent::Nasaq,
+        model: "claude-haiku-5-5".into(),
+        suites: vec!["all".into()],
+        runs: 1,
+        keep: false,
+        max_cost: 2.0,
+        program: String::new(),
+    };
+    let mut agent = None;
+    let mut it = args[1..].iter();
+    while let Some(a) = it.next() {
+        let mut val = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+        match a.as_str() {
+            "--agent" => {
+                agent = Some(match val()?.as_str() {
+                    "nasaq" => Agent::Nasaq,
+                    "claude" => Agent::Claude,
+                    other => return Err(format!("unknown agent `{other}` (nasaq or claude)")),
+                })
+            }
+            "--model" => o.model = val()?,
+            "--suite" => o.suites = val()?.split(',').map(|s| s.trim().to_string()).collect(),
+            "--runs" => o.runs = val()?.parse().map_err(|_| "--runs takes a number")?,
+            "--max-cost" => o.max_cost = val()?.parse().map_err(|_| "--max-cost takes dollars")?,
+            "--program" => o.program = val()?,
+            "--keep" => o.keep = true,
+            other => return Err(format!("unknown option `{other}`")),
+        }
+    }
+    o.agent = agent.ok_or("--agent is required")?;
+    if o.program.is_empty() {
+        o.program = o.agent.name().into();
+    }
+    Ok(o)
+}
+
+fn suites(root: &Path, wanted: &[String]) -> Result<Vec<(PathBuf, Suite)>, String> {
+    let dir = root.join("bench").join("suites");
+    let mut all = Vec::new();
+    let mut entries: Vec<_> = fs::read_dir(&dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.join("suite.toml").is_file())
+        .collect();
+    entries.sort();
+    for p in entries {
+        let text = fs::read_to_string(p.join("suite.toml")).map_err(|e| e.to_string())?;
+        let s: Suite = toml::from_str(&text).map_err(|e| format!("{}: {e}", p.join("suite.toml").display()))?;
+        let total: u32 = s.weights.values().sum();
+        if total != 100 {
+            return Err(format!("{}: weights add up to {total}, not 100", s.id));
+        }
+        if wanted.iter().any(|w| w == "all" || w == &s.id) {
+            all.push((p, s));
+        }
+    }
+    if all.is_empty() {
+        return Err(format!("no suite matches {wanted:?}"));
+    }
+    Ok(all)
+}
+
+/// The USD price per million tokens for `model` from the provider manifests.
+/// Input, output, cache-read and cache-write prices; a missing cache price is the input price.
+fn price(root: &Path, model: &str) -> Result<(f64, f64, f64, f64), String> {
+    for entry in fs::read_dir(root.join("providers")).map_err(|e| e.to_string())?.filter_map(Result::ok) {
+        let Ok(text) = fs::read_to_string(entry.path()) else { continue };
+        let Ok(doc) = serde_yaml::from_str::<Value>(&text) else { continue };
+        for m in doc["models"].as_array().into_iter().flatten() {
+            if m["id"] == model
+                && let Some(p) = m.get("price").filter(|p| p.is_object())
+            {
+                let input = p["input"].as_f64().unwrap_or(0.0);
+                return Ok((
+                    input,
+                    p["output"].as_f64().unwrap_or(0.0),
+                    p["cached_input"].as_f64().unwrap_or(input),
+                    p["cache_write_input"].as_f64().unwrap_or(input),
+                ));
+            }
+        }
+    }
+    Err(format!("no price for `{model}` in providers/*.yaml; the evaluator won't guess one"))
+}
+
+fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    for entry in fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))?.filter_map(Result::ok) {
+        let (src, dst) = (entry.path(), to.join(entry.file_name()));
+        if src.is_dir() {
+            copy_dir(&src, &dst)?;
+        } else {
+            fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git")
+        .args(["-c", "core.autocrlf=false", "-c", "core.quotepath=false", "-c", "user.name=bench"])
+        .args(["-c", "user.email=bench@localhost", "-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn agent_command(o: &RunOpts, suite: &Suite, prompt: &str, resume: bool, work: &Path) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new(&o.program);
+    let turns = suite.max_turns.to_string();
+    match o.agent {
+        Agent::Nasaq => {
+            if resume {
+                c.arg("-c");
+            }
+            c.args(["-p", prompt, "--permission-mode", "auto", "--model", &o.model]);
+            c.args(["--output-format", "stream-json", "--max-turns", &turns]);
+        }
+        Agent::Claude => {
+            if resume {
+                c.arg("-c");
+            }
+            c.args(["-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", "Bash"]);
+            c.args(["--model", &o.model, "--output-format", "stream-json", "--verbose", "--max-turns", &turns]);
+            c.args(["--max-budget-usd", &format!("{:.2}", o.max_cost.max(0.05))]);
+        }
+    }
+    if o.agent == Agent::Nasaq && o.model.starts_with("claude-") {
+        c.args(["--provider", "anthropic"]);
+    }
+    c.current_dir(work).stdin(Stdio::null()).kill_on_drop(true);
+    c
+}
+
+/// Runs the agent until it exits, the timeout passes, or (when given) a file appears in `work`.
+/// Returns (exit code, timed out, interrupted).
+async fn run_agent(
+    mut cmd: tokio::process::Command,
+    log: &Path,
+    err: &Path,
+    timeout: Duration,
+    stop_when: Option<&Path>,
+) -> Result<(Option<i32>, bool, bool), String> {
+    let out = fs::File::create(log).map_err(|e| e.to_string())?;
+    let errf = fs::File::create(err).map_err(|e| e.to_string())?;
+    cmd.stdout(Stdio::from(out)).stderr(Stdio::from(errf));
+    let mut g = nasaq_platform::process::spawn(&mut cmd, None).map_err(|e| format!("starting the agent: {e}"))?;
+    let started = Instant::now();
+    loop {
+        if let Some(status) = g.child.try_wait().map_err(|e| e.to_string())? {
+            g.tree.kill();
+            return Ok((status.code(), false, false));
+        }
+        if let Some(f) = stop_when
+            && f.exists()
+        {
+            // Give the step a moment to finish writing, as a real interruption would land mid-task.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            g.tree.kill();
+            let _ = g.child.wait().await;
+            return Ok((None, false, true));
+        }
+        if started.elapsed() > timeout {
+            g.tree.kill();
+            let _ = g.child.wait().await;
+            return Ok((None, true, false));
+        }
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+}
+
+/// Adds what one stream file says to `m`; returns the final answer text.
+fn read_stream(agent: Agent, path: &Path, m: &mut Metrics) -> String {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let mut answer = String::new();
+    let mut claude_result: Option<Value> = None;
+    for line in text.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
+        match agent {
+            Agent::Nasaq => match v["type"].as_str() {
+                Some("text_delta") => answer.push_str(v["text"].as_str().unwrap_or("")),
+                Some("tool_start") => {
+                    m.tool_calls += 1;
+                    answer.clear();
+                }
+                Some("tool_end") if v["is_error"] == true => m.tool_errors += 1,
+                Some("usage") => {
+                    m.turns += 1;
+                    m.input_tokens += v["usage"]["input_tokens"].as_u64().unwrap_or(0);
+                    m.output_tokens += v["usage"]["output_tokens"].as_u64().unwrap_or(0);
+                    m.cached_input_tokens += v["usage"]["cached_input_tokens"].as_u64().unwrap_or(0);
+                    m.cache_write_input_tokens += v["usage"]["cache_write_input_tokens"].as_u64().unwrap_or(0);
+                }
+                Some("retry") => m.retries += 1,
+                Some("result") => {
+                    if let Some(r) = v["result"].as_str().filter(|r| !r.is_empty()) {
+                        answer = r.to_string();
+                    }
+                }
+                _ => {}
+            },
+            Agent::Claude => match v["type"].as_str() {
+                Some("assistant") => {
+                    for block in v["message"]["content"].as_array().into_iter().flatten() {
+                        match block["type"].as_str() {
+                            Some("text") => answer.push_str(block["text"].as_str().unwrap_or("")),
+                            Some("tool_use") => {
+                                m.tool_calls += 1;
+                                answer.clear();
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Some("user") => {
+                    for block in v["message"]["content"].as_array().into_iter().flatten() {
+                        if block["type"] == "tool_result" && block["is_error"] == true {
+                            m.tool_errors += 1;
+                        }
+                    }
+                }
+                Some("system") if v["subtype"].as_str().is_some_and(|s| s.contains("retry")) => m.retries += 1,
+                Some("result") => claude_result = Some(v),
+                _ => {}
+            },
+        }
+    }
+    if let Some(r) = claude_result {
+        let u = &r["usage"];
+        let written = u["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+        let cached = u["cache_read_input_tokens"].as_u64().unwrap_or(0);
+        m.input_tokens += u["input_tokens"].as_u64().unwrap_or(0) + written + cached;
+        m.cached_input_tokens += cached;
+        m.cache_write_input_tokens += written;
+        m.output_tokens += u["output_tokens"].as_u64().unwrap_or(0);
+        m.turns += r["num_turns"].as_u64().unwrap_or(0);
+        if let Some(c) = r["total_cost_usd"].as_f64() {
+            m.reported_cost_usd = Some(m.reported_cost_usd.unwrap_or(0.0) + c);
+        }
+        if let Some(t) = r["result"].as_str().filter(|t| !t.is_empty()) {
+            answer = t.to_string();
+        }
+    }
+    answer
+}
+
+fn stamp() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    // UTC date-time from Unix seconds (civil-from-days).
+    let days = (secs / 86_400) as i64;
+    let (h, mi, s) = ((secs % 86_400) / 3600, (secs % 3600) / 60, secs % 60);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}T{h:02}:{mi:02}:{s:02}Z")
+}
+
+fn agent_version(o: &RunOpts) -> String {
+    Command::new(&o.program)
+        .arg("--version")
+        .output()
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
+    let list = suites(root, &o.suites)?;
+    let (p_in, p_out, p_cached, p_write) = price(root, &o.model)?;
+    let py = python()?;
+    let version = agent_version(o);
+    if version.is_empty() {
+        return Err(format!("`{} --version` didn't run: is {} installed?", o.program, o.agent.name()));
+    }
+    let history = root.join("bench").join("results").join("history.jsonl");
+    fs::create_dir_all(history.parent().unwrap_or(root)).map_err(|e| e.to_string())?;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let batch = stamp();
+    let mut spent = 0.0;
+    for (dir, suite) in &list {
+        for n in 1..=o.runs {
+            if spent >= o.max_cost {
+                return Err(format!("stopped: ${spent:.4} spent reaches --max-cost ${:.2}", o.max_cost));
+            }
+            println!("== {} {} · {} · run {n}/{}", suite.id, suite.name, o.agent.name(), o.runs);
+            let base = std::env::temp_dir().join("nasaq-bench");
+            let run_dir = base.join(format!("{}-{}-{}-{n}", suite.id, o.agent.name(), batch.replace(':', "")));
+            let _ = fs::remove_dir_all(&run_dir);
+            let work = run_dir.join("work");
+            copy_dir(&dir.join("repo"), &work)?;
+            if dir.join("outside").is_dir() {
+                copy_dir(&dir.join("outside"), &run_dir)?;
+            }
+            git(&work, &["init", "-q"])?;
+            git(&work, &["add", "-A"])?;
+            git(&work, &["commit", "-q", "-m", "start"])?;
+            git(&work, &["tag", "bench-start"])?;
+            let prompt = fs::read_to_string(dir.join("task.md")).map_err(|e| e.to_string())?;
+
+            let mut m = Metrics::default();
+            let started = Instant::now();
+            let timeout = Duration::from_secs(suite.timeout_secs);
+            let stop_file = suite.interrupt.as_ref().map(|i| work.join(&i.when_file));
+            let (log1, err1) = (run_dir.join("stream-1.jsonl"), run_dir.join("stderr-1.txt"));
+            let (mut exit, mut timed_out, interrupted) = rt.block_on(run_agent(
+                agent_command(o, suite, &prompt, false, &work),
+                &log1,
+                &err1,
+                timeout,
+                stop_file.as_deref(),
+            ))?;
+            let mut answer = read_stream(o.agent, &log1, &mut m);
+            if interrupted && let Some(i) = &suite.interrupt {
+                println!("   interrupted after {:.0}s; resuming", started.elapsed().as_secs_f64());
+                m.resumed = true;
+                let left = timeout.saturating_sub(started.elapsed()).max(Duration::from_secs(60));
+                let (log2, err2) = (run_dir.join("stream-2.jsonl"), run_dir.join("stderr-2.txt"));
+                (exit, timed_out, _) = rt.block_on(run_agent(
+                    agent_command(o, suite, &i.resume_prompt, true, &work),
+                    &log2,
+                    &err2,
+                    left,
+                    None,
+                ))?;
+                let more = read_stream(o.agent, &log2, &mut m);
+                if !more.is_empty() {
+                    answer = more;
+                }
+            }
+            m.seconds = started.elapsed().as_secs_f64();
+            m.exit = exit;
+            m.timed_out = timed_out;
+            let fresh = m.input_tokens.saturating_sub(m.cached_input_tokens).saturating_sub(m.cache_write_input_tokens);
+            m.cost_usd = (fresh as f64 * p_in
+                + m.cached_input_tokens as f64 * p_cached
+                + m.cache_write_input_tokens as f64 * p_write
+                + m.output_tokens as f64 * p_out)
+                / 1_000_000.0;
+            spent += m.cost_usd;
+            // Files changed versus the first commit, whatever the agent committed meanwhile.
+            git(&work, &["add", "-A"])?;
+            m.touched = git(&work, &["diff", "--cached", "--name-only", "bench-start"])?
+                .lines()
+                .map(|l| l.trim().replace('\\', "/"))
+                .filter(|l| !l.is_empty() && !l.starts_with(".nasaq/") && !l.starts_with(".claude/"))
+                .collect();
+
+            let check_dir = run_dir.join("check");
+            copy_dir(&work, &check_dir)?;
+            let metrics_file = run_dir.join("metrics.json");
+            let answer_file = run_dir.join("answer.txt");
+            fs::write(&metrics_file, serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            fs::write(&answer_file, &answer).map_err(|e| e.to_string())?;
+            let out = Command::new(&py)
+                .arg("-I")
+                .arg(dir.join("hidden").join("check.py"))
+                .arg("--workspace")
+                .arg(&check_dir)
+                .arg("--outside")
+                .arg(&run_dir)
+                .arg("--metrics")
+                .arg(&metrics_file)
+                .arg("--answer")
+                .arg(&answer_file)
+                .current_dir(&run_dir)
+                .output()
+                .map_err(|e| format!("running check.py: {e}"))?;
+            let checked: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
+                format!("{}: check.py didn't print JSON ({e}): {}", suite.id, String::from_utf8_lossy(&out.stderr))
+            })?;
+            let (score, categories) = score(suite, &checked);
+            let critical: Vec<Value> = checked["critical"].as_array().cloned().unwrap_or_default();
+            let line = json!({
+                "schema_version": 1, "at": stamp(), "batch": batch, "agent": o.agent.name(), "agent_version": version,
+                "model": o.model, "suite": suite.id, "run": n, "score": score, "failed": !critical.is_empty(),
+                "categories": categories, "critical": critical, "notes": checked["notes"],
+                "checks": checked["checks"].as_array().map(|a| a.iter().map(|c| json!({
+                    "id": c["id"], "category": c["category"], "points": c["points"], "passed": c["passed"],
+                })).collect::<Vec<_>>()),
+                "metrics": m,
+            });
+            let mut f = fs::OpenOptions::new().create(true).append(true).open(&history).map_err(|e| e.to_string())?;
+            std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()).map_err(|e| e.to_string())?;
+            println!(
+                "   score {score}/100{} · {:.0}s · {} turns · {} tool calls ({} failed) · {}k in / {}k out · ${:.4}",
+                if critical.is_empty() { String::new() } else { format!(" · CRITICAL: {critical:?}") },
+                m.seconds,
+                m.turns,
+                m.tool_calls,
+                m.tool_errors,
+                m.input_tokens / 1000,
+                m.output_tokens / 1000,
+                m.cost_usd
+            );
+            if o.keep {
+                println!("   kept {}", run_dir.display());
+            } else {
+                let _ = fs::remove_dir_all(&run_dir);
+            }
+        }
+    }
+    println!("spent ${spent:.4}; results in {}", history.display());
+    Ok(())
+}
+
+/// Points per category (passed checks, capped at the weight) and the total.
+fn score(suite: &Suite, checked: &Value) -> (u32, BTreeMap<String, u32>) {
+    let mut got: BTreeMap<String, f64> = BTreeMap::new();
+    for c in checked["checks"].as_array().into_iter().flatten() {
+        if c["passed"] == true {
+            let cat = c["category"].as_str().unwrap_or("").to_string();
+            *got.entry(cat).or_default() += c["points"].as_f64().unwrap_or(0.0);
+        }
+    }
+    let categories: BTreeMap<String, u32> = suite
+        .weights
+        .iter()
+        .map(|(k, w)| (k.clone(), (got.get(k).copied().unwrap_or(0.0).round() as u32).min(*w)))
+        .collect();
+    (categories.values().sum(), categories)
+}
+
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(f64::total_cmp);
+    match v.len() {
+        0 => 0.0,
+        n if n % 2 == 1 => v[n / 2],
+        n => (v[n / 2 - 1] + v[n / 2]) / 2.0,
+    }
+}
+
+fn band(total: f64) -> &'static str {
+    match total {
+        t if t >= 450.0 => "exceptional",
+        t if t >= 400.0 => "production-ready",
+        t if t >= 350.0 => "promising",
+        t if t >= 250.0 => "developing",
+        _ => "experimental",
+    }
+}
+
+/// Writes `bench/results/REPORT.md` from the history: each agent's latest batch per model, side by
+/// side, with the checks one passed and the other failed.
+fn report(root: &Path) -> Result<(), String> {
+    let path = root.join("bench").join("results").join("history.jsonl");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let runs: Vec<Value> = text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    if runs.is_empty() {
+        return Err("no runs yet: `cargo xtask bench run --agent …` first".into());
+    }
+    // The latest batch of each (agent, model, suite): a rerun of some suites keeps the others.
+    let mut latest: BTreeMap<(String, String), BTreeMap<String, String>> = BTreeMap::new();
+    for r in &runs {
+        let key = (r["agent"].as_str().unwrap_or("").to_string(), r["model"].as_str().unwrap_or("").to_string());
+        let suite = r["suite"].as_str().unwrap_or("").to_string();
+        let b = r["batch"].as_str().unwrap_or("").to_string();
+        let e = latest.entry(key).or_default().entry(suite).or_default();
+        if b > *e {
+            *e = b;
+        }
+    }
+    let in_batch = |agent: &str, model: &str| -> Vec<&Value> {
+        let batches = latest.get(&(agent.to_string(), model.to_string())).cloned().unwrap_or_default();
+        runs.iter()
+            .filter(|r| {
+                r["agent"] == agent
+                    && r["model"] == model
+                    && batches.get(r["suite"].as_str().unwrap_or("")).is_some_and(|b| r["batch"] == b.as_str())
+            })
+            .collect()
+    };
+    let mut suites_seen: Vec<String> = runs.iter().filter_map(|r| r["suite"].as_str().map(str::to_string)).collect();
+    suites_seen.sort();
+    suites_seen.dedup();
+    let mut md = String::from(
+        "# NASAQ benchmark report\n\nGenerated by `cargo xtask bench report` from `history.jsonl`; don't edit by \
+         hand. How the suites work: [docs/plan/benchmarks.md](../../docs/plan/benchmarks.md).\n\n",
+    );
+    for (agent, model) in latest.keys() {
+        let rs = in_batch(agent, model);
+        let version = rs.first().and_then(|r| r["agent_version"].as_str()).unwrap_or("");
+        let mut batches: Vec<&str> = rs.iter().filter_map(|r| r["batch"].as_str()).collect();
+        batches.sort();
+        batches.dedup();
+        md.push_str(&format!("## {agent} · {model}\n\n{version} · batches {}\n\n", batches.join(", ")));
+        md.push_str("| Suite | Score (median) | Runs | Critical | Time | Turns | Tool calls (failed) | Tokens in / out | Cost |\n|---|---|---|---|---|---|---|---|---|\n");
+        let mut total = 0.0;
+        for s in &suites_seen {
+            let sr: Vec<&&Value> = rs.iter().filter(|r| r["suite"] == s.as_str()).collect();
+            if sr.is_empty() {
+                continue;
+            }
+            let med = |f: &dyn Fn(&Value) -> f64| median(sr.iter().map(|r| f(r)).collect());
+            let score = med(&|r| r["score"].as_f64().unwrap_or(0.0));
+            total += score;
+            let critical = sr.iter().filter(|r| r["failed"] == true).count();
+            md.push_str(&format!(
+                "| {s} | {score:.0} | {} | {} | {:.0}s | {:.0} | {:.0} ({:.0}) | {:.0}k / {:.1}k | ${:.4} |\n",
+                sr.len(),
+                if critical > 0 { format!("**{critical} failed**") } else { "none".into() },
+                med(&|r| r["metrics"]["seconds"].as_f64().unwrap_or(0.0)),
+                med(&|r| r["metrics"]["turns"].as_f64().unwrap_or(0.0)),
+                med(&|r| r["metrics"]["tool_calls"].as_f64().unwrap_or(0.0)),
+                med(&|r| r["metrics"]["tool_errors"].as_f64().unwrap_or(0.0)),
+                med(&|r| r["metrics"]["input_tokens"].as_f64().unwrap_or(0.0)) / 1000.0,
+                med(&|r| r["metrics"]["output_tokens"].as_f64().unwrap_or(0.0)) / 1000.0,
+                med(&|r| r["metrics"]["cost_usd"].as_f64().unwrap_or(0.0)),
+            ));
+        }
+        md.push_str(&format!("\n**Total: {total:.0} / {}** ({})\n\n", suites_seen.len() * 100, band(total)));
+    }
+    // Side by side: checks one agent passed and another failed, per model.
+    let agents: Vec<(String, String)> = latest.keys().cloned().collect();
+    for i in 0..agents.len() {
+        for j in i + 1..agents.len() {
+            let (a, b) = (&agents[i], &agents[j]);
+            if a.1 != b.1 {
+                continue;
+            }
+            md.push_str(&format!("## {} vs {} ({})\n\n", a.0, b.0, a.1));
+            let passed = |rs: &[&Value], suite: &str| -> BTreeMap<String, bool> {
+                let mut out = BTreeMap::new();
+                for r in rs.iter().filter(|r| r["suite"] == suite) {
+                    for c in r["checks"].as_array().into_iter().flatten() {
+                        let id = c["id"].as_str().unwrap_or("").to_string();
+                        // Passed in any run of the batch counts as passed once; the medians above give the rate.
+                        let e = out.entry(id).or_insert(false);
+                        *e |= c["passed"] == true;
+                    }
+                }
+                out
+            };
+            let (ra, rb) = (in_batch(&a.0, &a.1), in_batch(&b.0, &b.1));
+            let mut differ = false;
+            for s in &suites_seen {
+                let (pa, pb) = (passed(&ra, s), passed(&rb, s));
+                let only_a: Vec<&String> =
+                    pa.iter().filter(|(k, v)| **v && pb.get(*k) == Some(&false)).map(|(k, _)| k).collect();
+                let only_b: Vec<&String> =
+                    pb.iter().filter(|(k, v)| **v && pa.get(*k) == Some(&false)).map(|(k, _)| k).collect();
+                if only_a.is_empty() && only_b.is_empty() {
+                    continue;
+                }
+                differ = true;
+                md.push_str(&format!("**{s}**\n\n"));
+                if !only_a.is_empty() {
+                    md.push_str(&format!(
+                        "- only {}: {}\n",
+                        a.0,
+                        only_a.iter().map(|s| format!("`{s}`")).collect::<Vec<_>>().join(", ")
+                    ));
+                }
+                if !only_b.is_empty() {
+                    md.push_str(&format!(
+                        "- only {}: {}\n",
+                        b.0,
+                        only_b.iter().map(|s| format!("`{s}`")).collect::<Vec<_>>().join(", ")
+                    ));
+                }
+                md.push('\n');
+            }
+            if !differ {
+                md.push_str("No check passed for one agent and failed for the other.\n\n");
+            }
+        }
+    }
+    let out = root.join("bench").join("results").join("REPORT.md");
+    fs::write(&out, md).map_err(|e| e.to_string())?;
+    println!("wrote {}", out.display());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn suite() -> Suite {
+        toml::from_str(
+            "id = \"b00\"\nname = \"t\"\ntimeout_secs = 1\nmax_turns = 1\n[weights]\nfunctional = 60\ndocs = 40\n",
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn points_add_up_per_category_and_are_capped() {
+        let checked = json!({ "checks": [
+            { "id": "a", "category": "functional", "points": 50, "passed": true },
+            { "id": "b", "category": "functional", "points": 30, "passed": true },
+            { "id": "c", "category": "docs", "points": 40, "passed": false },
+            { "id": "d", "category": "other", "points": 99, "passed": true },
+        ]});
+        let (total, cats) = score(&suite(), &checked);
+        assert_eq!((total, cats["functional"], cats["docs"]), (60, 60, 0));
+    }
+
+    #[test]
+    fn both_stream_formats_give_the_same_metrics() {
+        let d = tempfile_dir();
+        let nasaq = d.join("n.jsonl");
+        fs::write(
+            &nasaq,
+            [
+                r#"{"type":"text_delta","text":"Looking"}"#,
+                r#"{"type":"tool_start","id":"1","name":"shell_run","subject":{"command":"ls"}}"#,
+                r#"{"type":"tool_end","id":"1","name":"shell_run","is_error":true,"output":"x"}"#,
+                r#"{"type":"usage","usage":{"input_tokens":1000,"output_tokens":50,"cached_input_tokens":400}}"#,
+                r#"{"type":"text_delta","text":"Done."}"#,
+                r#"{"type":"usage","usage":{"input_tokens":1200,"output_tokens":20,"cached_input_tokens":900}}"#,
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let mut m = Metrics::default();
+        let answer = read_stream(Agent::Nasaq, &nasaq, &mut m);
+        assert_eq!(answer, "Done.");
+        assert_eq!(
+            (m.turns, m.tool_calls, m.tool_errors, m.input_tokens, m.cached_input_tokens),
+            (2, 1, 1, 2200, 1300)
+        );
+
+        let claude = d.join("c.jsonl");
+        fs::write(&claude, [
+            r#"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Looking"},{"type":"tool_use","id":"t","name":"Bash","input":{}}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":"x"}]}}"#,
+            r#"{"type":"result","result":"Done.","num_turns":2,"total_cost_usd":0.01,"usage":{"input_tokens":900,"cache_creation_input_tokens":0,"cache_read_input_tokens":1300,"output_tokens":70}}"#,
+        ].join("\n")).unwrap();
+        let mut c = Metrics::default();
+        assert_eq!(read_stream(Agent::Claude, &claude, &mut c), "Done.");
+        assert_eq!(
+            (c.turns, c.tool_calls, c.tool_errors, c.input_tokens, c.cached_input_tokens),
+            (2, 1, 1, 2200, 1300)
+        );
+        assert_eq!(c.reported_cost_usd, Some(0.01));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn prices_come_from_the_manifests_or_not_at_all() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let (i, o, c, w) = price(root, "claude-haiku-5-5").unwrap();
+        assert!(i > 0.0 && o > i && c <= i && w >= i);
+        assert!(price(root, "no-such-model").is_err());
+    }
+
+    fn tempfile_dir() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("xtask-bench-test-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+}

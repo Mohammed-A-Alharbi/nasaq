@@ -131,6 +131,8 @@ pub fn decode(data: &str, st: &mut DecodeState) -> Decoded {
             input_tokens: u["prompt_tokens"].as_u64().unwrap_or(0),
             output_tokens: u["completion_tokens"].as_u64().unwrap_or(0),
             cached_input_tokens: u["prompt_tokens_details"]["cached_tokens"].as_u64().unwrap_or(0),
+            // OpenRouter reports writes for providers that charge for them.
+            cache_write_input_tokens: u["prompt_tokens_details"]["cache_write_tokens"].as_u64().unwrap_or(0),
         });
     }
     out
@@ -158,7 +160,7 @@ mod tests {
         ]);
         assert_eq!(texts(&all), "مرحبا world");
         assert!(all.contains(&Ok(StreamEvent::Usage {
-            usage: Usage { input_tokens: 5, output_tokens: 2, cached_input_tokens: 0 }
+            usage: Usage { input_tokens: 5, output_tokens: 2, cached_input_tokens: 0, cache_write_input_tokens: 0 }
         })));
         assert_eq!(all.last().unwrap(), &Ok(StreamEvent::Done { stop_reason: Some("stop".into()) }));
     }

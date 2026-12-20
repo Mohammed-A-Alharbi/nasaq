@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "image.create",
+  "description": "Make an image file. For shapes, icons, badges, simple diagrams and text, fill `spec` and it is drawn locally for free. Example, a white circle on green: {\"spec\": {\"width\": 512, \"height\": 512, \"background\": \"green\", \"shapes\": [{\"type\": \"circle\", \"x\": 256, \"y\": 256, \"r\": 150, \"fill\": \"white\"}]}}. For photos and illustrations, give only `prompt`.",
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "description": "Where to write, relative to the project: .png (default), .jpg, .webp, .gif, .bmp or .svg. Omit to write to NASAQ's output folder."
+    },
+    "prompt": {
+      "type": "string",
+      "description": "What the picture shows, in words. Used by image models; also enough on its own for 'a <colour> <shape> on a <colour> background'."
+    },
+    "spec": {
+      "type": "object",
+      "description": "A drawing: canvas plus shapes, in pixels from the top-left corner. Later shapes are drawn on top. Colours are names ('white', 'green') or hex ('#1a7f37', '#00000080' with transparency).",
+      "properties": {
+        "width": { "type": "integer", "minimum": 1, "maximum": 8192, "description": "Canvas width in pixels. Default 512." },
+        "height": { "type": "integer", "minimum": 1, "maximum": 8192, "description": "Canvas height in pixels. Default 512." },
+        "background": { "type": "string", "description": "Canvas colour, or \"transparent\". Default \"white\"." },
+        "shapes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "enum": ["circle", "ellipse", "rect", "line", "polygon", "text"],
+                "description": "circle: x, y (centre), r. ellipse: x, y, rx, ry. rect: x, y (top-left), w, h, radius (rounded corners). line: points, color, width. polygon: points. text: x, y, text, size, color, align."
+              },
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "r": { "type": "number", "minimum": 0 },
+              "rx": { "type": "number", "minimum": 0 },
+              "ry": { "type": "number", "minimum": 0 },
+              "w": { "type": "number", "minimum": 0 },
+              "h": { "type": "number", "minimum": 0 },
+              "radius": { "type": "number", "minimum": 0, "description": "rect: corner radius." },
+              "points": {
+                "type": "array",
+                "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                "description": "line, polygon: [[x, y], [x, y], ...]."
+              },
+              "fill": { "type": "string", "description": "Inside colour (circle, ellipse, rect, polygon)." },
+              "outline": { "type": "string", "description": "Edge colour." },
+              "stroke_width": { "type": "number", "minimum": 0, "description": "Edge width in pixels. Default 2 when outline is set." },
+              "color": { "type": "string", "description": "line and text colour. Default black." },
+              "width": { "type": "number", "minimum": 0, "description": "line: width in pixels. Default 2." },
+              "text": { "type": "string", "description": "text: what to write (Arabic works)." },
+              "size": { "type": "number", "minimum": 1, "description": "text: font size in pixels. Default 32." },
+              "bold": { "type": "boolean" },
+              "align": { "enum": ["start", "center", "end"], "description": "text: where x is: start, centre (default) or end of the text; y is its middle." }
+            }
+          }
+        }
+      }
+    },
+    "svg": {
+      "type": "string",
+      "description": "Instead of spec: complete SVG markup (no scripts), saved as .svg."
+    },
+    "overwrite": { "type": "boolean", "description": "true to replace an existing file at path." }
+  },
+  "anyOf": [{ "required": ["spec"] }, { "required": ["svg"] }, { "required": ["prompt"] }],
+  "additionalProperties": false
+}

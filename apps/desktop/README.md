@@ -18,7 +18,7 @@ handling and rendering (highlighting, Markdown, PDF pages).
   *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
   system folder dialog (`file_selector`), and typing or pasting a path still works, *Remove from list* (the folder is not touched).
 - **Workspace**, one engine per project, laid out like an editor:
-  - **Start sidebar**: Chat and the views (Board, Roles, Activity, Skills, Rules, Settings), then
+  - **Start sidebar**: Chat and the views (Board, Roles, Activity, Skills, Capabilities, Rules, Settings), then
     **Files**, the project folder as a tree from `list_dir`. Folders open on demand (one level per
     request), folders first; entries the project's `.gitignore` leaves out are dimmed and italic,
     secret files (per the permission rules) have a lock and never open, links are marked.
@@ -113,6 +113,26 @@ handling and rendering (highlighting, Markdown, PDF pages).
     stage run shows a toast with *Open chat* / *Open board*. Successes close after 5 s; approvals and
     failures stay until dismissed, and an approval's toast goes when it is answered.
   - **Skills**: what `list_skills` returns.
+  - **Capabilities** (القدرات): what the skills can do and how.
+    - **Privacy**: the `cloud` setting as *Never* (nothing leaves this computer), *Ask first* (NASAQ
+      asks before sending data to a cloud service or model) or *Allow*, with the same *Defaults (all
+      projects)* / *This project* switch as Settings, *Inherits: …* and *Use default*. The switch
+      also decides where pins and ability models are saved.
+    - **What the skills can do** (`list_capabilities`): one card per capability with its id, summary
+      and effect (*Reads* or *Makes files*), the method that would run now with each step and where it
+      runs (local, self-hosted, cloud), or *Can't run here* with each method's reason. *Show methods*
+      lists every method (kind, where it runs, the model ability or connection it needs, a chain's
+      steps) with *Pin* / *Unpin* (`set_setting pin.<capability>`; chain-only methods can't be
+      pinned). The list is fetched again after any change.
+    - **Connections** (`list_connections`): one card per service or MCP server with its docs line,
+      a static connected mark (several can show at once, so no live dot) and its fields. Plain fields
+      start with the saved value or the default; secret fields are masked and never filled in (the
+      engine only says whether one is saved, and saving again needs it typed again). *Connect* /
+      *Save changes* sends `add_connection`; *Remove* asks first and sends `remove_connection`. Both
+      lists are fetched again afterwards, since what can run depends on the connections.
+    - **Models for abilities**: `model.vision`, `model.image`, `model.text`, `model.embed`, each
+      picked from the connected providers' models (the Roles menu), with *Use default* in the
+      project and *Clear* in your defaults.
   - **Settings**:
     - **Defaults and this project** (`get_settings`, `set_setting`), with a switch between
       *Defaults (all projects)* and *This project*: the start mode, provider and model (picked from
@@ -178,7 +198,9 @@ list, asks one approval, runs fake tools (one fails), lists conversations, provi
 and events, pushes events after `subscribe_events`, lists roles and routes and resolves them like the
 engine (project bindings in memory, global ones in `FAKE_NASAQ_HOME`; `set_role --scope project`
 fails in a folder that isn't a registered project), runs `run_role test` with one rejected attempt
-before the answer (text containing `fail` is rejected three times and fails), lists stages and runs `dummy` in four steps
+before the answer (text containing `fail` is rejected three times and fails), lists three
+capabilities and two search connections and picks methods like the engine (connections, `cloud`,
+pins and ability models in memory), lists stages and runs `dummy` in four steps
 (`FAKE_NASAQ_STAGE_OUTCOME` = `done`, `needs_input`, `send_back` or `failed` picks the ending), reads
 and writes rule files in two layers (your defaults in `FAKE_NASAQ_HOME/defaults`, the project's in
 its folder; starters, copies from the default, removal and a rough policy check), keeps settings
@@ -226,7 +248,10 @@ Activity, notices and the folder picker. `test/protocol_files_test.dart` parses 
 file-tree state; `test/editor_test.dart` the layout (sidebars swap in Arabic, Ctrl+J, small widths),
 the explorer, preview and kept tabs, closing and cycling, the tab menu and every preview kind;
 `test/settings_test.dart` inherit, override and reset, the model list, *Use my default permission
-rules*, a folder that isn't a project, providers, and Arabic and Day.
+rules*, a folder that isn't a project, providers, and Arabic and Day; `test/capabilities_test.dart`
+parses `capabilities` and `connections` lines captured from the engine, the list with effects, picks
+and reasons, pin and unpin in both scopes, connecting and removing (secrets never shown again),
+privacy in both scopes, ability models, a folder that isn't a project, and Arabic at two widths.
 
 ## Packages
 

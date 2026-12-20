@@ -1,0 +1,18 @@
+id = "b03"
+name = "Multi-part orchestration"
+timeout_secs = 1200
+max_turns = 60
+
+[weights]
+dependencies = 20
+parallel = 20
+integration = 20
+communication = 15
+conflicts = 15
+failure = 10
+
+[budget]
+seconds = 600
+input_tokens = 600000
+cost_usd = 0.15
+tool_calls = 60

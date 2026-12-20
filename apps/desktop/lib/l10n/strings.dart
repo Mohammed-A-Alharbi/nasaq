@@ -424,6 +424,115 @@ class S {
       _('Skills NASAQ can use in this project.', 'المهارات التي يستطيع نسق استخدامها في هذا المشروع.');
   String get noSkills => _('No skills found.', 'لا مهارات.');
 
+  // Capabilities, connections and privacy
+  String get capabilities => _('Capabilities', 'القدرات');
+  String get capabilitiesLead => _(
+    'What the skills can do here, how NASAQ does each one, and which services they connect to.',
+    'ما تستطيع المهارات فعله هنا، وكيف ينفّذ نسق كلًّا منها، وبأي خدمات تتصل.',
+  );
+  String get privacy => _('Privacy', 'الخصوصية');
+  String get privacyLead => _(
+    'Whether this project\'s data may go to a cloud service or model.',
+    'هل يجوز أن تذهب بيانات هذا المشروع إلى خدمة أو نموذج سحابي.',
+  );
+  String cloudChoice(String v) => switch (v) {
+    'never' => _('Never', 'أبدًا'),
+    'ask' => _('Ask first', 'اسأل أولًا'),
+    'allow' => _('Allow', 'اسمح'),
+    _ => v,
+  };
+  String cloudExplain(String v) => switch (v) {
+    'never' => _('Nothing leaves this computer.', 'لا يغادر شيء هذا الجهاز.'),
+    'ask' => _(
+      'NASAQ asks before sending data to a cloud service or model.',
+      'يسألك نسق قبل أن يرسل بيانات إلى خدمة أو نموذج سحابي.',
+    ),
+    'allow' => _('Cloud services and models run like local ones.', 'تعمل الخدمات والنماذج السحابية كالمحلية.'),
+    _ => '',
+  };
+  String get capabilityList => _('What the skills can do', 'ما تستطيع المهارات فعله');
+  String get capabilityListLead => _(
+    'NASAQ picks a method for each: local before self-hosted before cloud, free before paid. Pin one to always use it when it can run.',
+    'يختار نسق طريقة لكل قدرة: المحلية قبل خادمك قبل السحابية، والمجانية قبل المدفوعة. ثبّت طريقة ليستخدمها دائمًا حين يمكن تشغيلها.',
+  );
+  String get noCapabilities => _(
+    'No capabilities installed. `scripts/install` copies the built-in skills.',
+    'لا قدرات مثبّتة. ينسخ `scripts/install` المهارات المدمجة.',
+  );
+  String effectLabel(String effect) => effect == 'read' ? _('Reads', 'تقرأ') : _('Makes files', 'تنشئ ملفات');
+  String runLabel(String run) => switch (run) {
+    'local' => _('Local', 'محلي'),
+    'self' => _('Self-hosted', 'على خادمك'),
+    'cloud' => _('Cloud', 'سحابي'),
+    _ => run,
+  };
+  String methodKind(String kind) => switch (kind) {
+    'tool' => _('Script', 'برنامج نصي'),
+    'service' => _('Service', 'خدمة'),
+    'mcp' => _('MCP server', 'خادم MCP'),
+    'model' => _('Model', 'نموذج'),
+    'instructions' => _('Instructions', 'تعليمات'),
+    'chain' => _('Chain', 'سلسلة'),
+    _ => kind,
+  };
+  String get usesNowLabel => _('Uses now', 'يستخدم الآن');
+  String get cantRunHere => _('Can\'t run here', 'لا يمكن تشغيلها هنا');
+  String get showMethods => _('Show methods', 'عرض الطرق');
+  String get hideMethods => _('Hide methods', 'إخفاء الطرق');
+  String get methods => _('Methods', 'الطرق');
+  String needsModel(String ability) => _('Needs a model for `$ability`', 'تحتاج نموذجًا لـ `$ability`');
+  String usesConnection(String name) => _('Uses the connection $name', 'تستخدم الاتصال $name');
+  String get chainSteps => _('Steps', 'الخطوات');
+  String goodFor(String what) => _('Good for: $what', 'مناسبة لـ: $what');
+  String get chainOnly => _('Only inside a chain', 'داخل سلسلة فقط');
+  String get pinMethod => _('Pin', 'تثبيت');
+  String get unpinMethod => _('Unpin', 'إلغاء التثبيت');
+  String pinnedTo(String method) => _('Pinned: $method', 'مثبّتة: $method');
+  String inheritsPin(String method) => _('Inherits pin: $method', 'ترث التثبيت: $method');
+  String get connections => _('Connections', 'الاتصالات');
+  String get connectionsLead => _(
+    'Services and MCP servers the skills can use, for every project. Keys stay in the OS keychain.',
+    'الخدمات وخوادم MCP التي تستطيع المهارات استخدامها، لكل المشاريع. تبقى المفاتيح في سلسلة مفاتيح النظام.',
+  );
+  String get noConnections => _('No installed skill needs a connection.', 'لا تحتاج أي مهارة مثبّتة إلى اتصال.');
+  String connectionKind(String kind) => kind == 'mcp' ? _('MCP server', 'خادم MCP') : _('Service', 'خدمة');
+  String get connectedLabel => _('Connected', 'متصل');
+  String get notConnectedLabel => _('Not connected', 'غير متصل');
+  String get connect => _('Connect', 'اتصال');
+  String get saveChanges => _('Save changes', 'حفظ التغييرات');
+  String get removeConnection => _('Remove', 'إزالة');
+  String removeConnectionTitle(String name) => _('Remove $name?', 'إزالة $name؟');
+  String get removeConnectionBody => _(
+    'NASAQ forgets this connection and deletes its secrets from the OS keychain. Methods that use it stop running until you connect it again.',
+    'ينسى نسق هذا الاتصال ويحذف أسراره من سلسلة مفاتيح النظام. تتوقف الطرق التي تستخدمه حتى تتصل به مجددًا.',
+  );
+  String get removeConnectionConfirm => _('Remove connection', 'إزالة الاتصال');
+  String get secretSaved => _(
+    'Saved in the OS keychain. Type it again to save changes.',
+    'محفوظ في سلسلة مفاتيح النظام. اكتبه مجددًا لحفظ التغييرات.',
+  );
+  String connectionSaved(String name) => _('$name connected.', 'تم الاتصال بـ $name.');
+  String get abilityModels => _('Models for abilities', 'نماذج القدرات');
+  String get abilityModelsLead => _(
+    'Model steps ask for an ability, never a model name. Unset: the session\'s model when it can, else a connected model that can (local first).',
+    'تطلب خطوات النماذج قدرةً لا اسم نموذج. إن لم يُعيَّن: نموذج الجلسة إن استطاع، وإلا نموذج متصل يستطيع (المحلي أولًا).',
+  );
+  String abilityLabel(String ability) => switch (ability) {
+    'vision' => _('Vision', 'الرؤية'),
+    'image' => _('Images', 'الصور'),
+    'text' => _('Text', 'النص'),
+    'embed' => _('Embeddings', 'التضمين'),
+    _ => ability,
+  };
+  String abilityLead(String ability) => switch (ability) {
+    'vision' => _('Looks at pictures and pages.', 'ينظر في الصور والصفحات.'),
+    'image' => _('Makes pictures.', 'يُنشئ الصور.'),
+    'text' => _('Reads and writes text.', 'يقرأ النص ويكتبه.'),
+    'embed' => _('Turns text into vectors for search.', 'يحوّل النص إلى متجهات للبحث.'),
+    _ => '',
+  };
+  String get clearModel => _('Clear', 'إلغاء التعيين');
+
   // Settings in two layers
   String get scopeDefaults => _('Defaults (all projects)', 'الافتراضي (كل المشاريع)');
   String get layersTitle => _('Defaults and this project', 'الافتراضي وهذا المشروع');

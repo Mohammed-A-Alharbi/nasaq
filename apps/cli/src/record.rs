@@ -76,6 +76,8 @@ pub(crate) struct Recording<'a> {
     pub(crate) inner: &'a mut dyn AgentIo,
     pub(crate) rec: &'a Recorder,
     pub(crate) conversation: String,
+    /// When saving is on: a copy of the conversation, saved after every finished step.
+    pub(crate) saver: Option<crate::transcript::Transcript>,
 }
 
 impl AgentIo for Recording<'_> {
@@ -99,6 +101,16 @@ impl AgentIo for Recording<'_> {
             _ => {}
         }
         self.inner.event(ev);
+    }
+
+    fn checkpoint(&mut self, messages: &[nasaq_domain::Message], usage: nasaq_domain::Usage) {
+        if let Some(t) = &mut self.saver {
+            t.messages = messages.to_vec();
+            t.usage = usage;
+            // A failed save shows when the request ends (Session::persist); don't stop the work.
+            let _ = t.save();
+        }
+        self.inner.checkpoint(messages, usage);
     }
 
     fn approve<'a>(&'a mut self, req: &'a ApprovalRequest) -> BoxFuture<'a, Approval> {

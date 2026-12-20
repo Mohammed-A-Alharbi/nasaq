@@ -80,7 +80,7 @@ to the service is a later step.
 | `role_rejected` | `role`, `attempt`, `errors`: `[…]` | The answer didn't match the role's schema; the errors go back to the model |
 | `role_finished` | `role`, `outcome` (`done`, `failed`), `provider`, `model`, `source`, `skipped`, `output` (for `done`, valid against the role's schema), `attempts`, `input_tokens`, `output_tokens`, `cost_usd` (`null` when the price is unknown), `error` (for `failed`) | A role run ends; also recorded as `role.started` / `role.finished` events |
 | `rule` | `req`, `scope`, `name`, `path`, `text` (empty when the file doesn't exist), `read_only` (true for `.nasaq/project.toml`) | Reply to `read_rule` |
-| `settings` | `req`, `project` (whether the folder is a project), `items`: `[{"key","default","project","effective","choices"?,"error"?}]` for `mode`, `inherit_rules`, `provider`, `model`; `project` is `null` when the project inherits the default; `files`: where each layer lives | Reply to `get_settings` |
+| `settings` | `req`, `project` (whether the folder is a project), `items`: `[{"key","default","project","effective","choices"?,"error"?}]` for `mode`, `inherit_rules`, `provider`, `model`, `cloud`, and each `pin.<capability>` and `model.<ability>` that is set in either layer; `project` is `null` when the project inherits the default; `files`: where each layer lives | Reply to `get_settings` |
 | `dir` | `req`, `path` (relative, `""` for the project folder), `items`: `[{"name","path","kind":"dir"\|"file","size","ignored","secret","link"}]` (folders first; `ignored`: left out by `.gitignore`; `secret`: never previewed), `truncated` (over 2000 entries) | Reply to `list_dir` |
 | `file` | `req`, `path`, `name`, `size`, `kind`: `text` (`text`, `language`, `lines`, `truncated`), `image` (`media_type`, `data` base64; SVG also has `text`), `pdf` (`media_type`, `data` base64), `binary`, `secret` or `too_large` | Reply to `read_file`. Limits: text 512 KB by default (`max_bytes` up to 4 MB), images 8 MB, PDFs 32 MB |
 | `layout` | `req`, `layout`: `{"schema":1,"nodes":{"<id>":{"x","y"}},"viewport":{"x","y","zoom"}}` | Reply to `get_layout`: the canvas layout from `.nasaq/canvas/layout.json` (defaults when missing) |
@@ -111,8 +111,12 @@ to the service is a later step.
 | `write_rule` | `name`, `scope`, `text`; or `create: true` to write the starter, with `from: "default"` to start a project's NASAQ.md or policy from a copy of your default | → `ok`, or `error`. Permission rules are checked first; the file is written atomically (also while busy). Front ends never write rule files themselves |
 | `delete_rule` | `name`, `scope` | → `ok`; a project's file is removed and the project inherits the default again (also while busy) |
 | `get_settings` | | → `settings` (also while busy) |
-| `set_setting` | `key` (`mode`, `inherit_rules`, `provider`, `model`), `scope` (`default` or `project`), `value` (text, or `null` to remove: a project then inherits the default) | → `ok` with `from`, or `error` (a bad value, or a project setting outside a project). Files are edited in place, keeping comments; recorded as `setting.changed`. New sessions use it; the open one keeps going (use `set_mode` / `set_model` for it) |
+| `set_setting` | `key` (`mode`, `inherit_rules`, `provider`, `model`, `cloud`, `pin.<capability>`, `model.<text\|vision\|image\|embed>`), `scope` (`default` or `project`), `value` (text, or `null` to remove: a project then inherits the default) | → `ok` with `from`, or `error` (a bad value, or a project setting outside a project). Files are edited in place, keeping comments; recorded as `setting.changed`. New sessions use it; the open one keeps going (use `set_mode` / `set_model` for it) |
 | `remove_provider` | `name` | → `ok`; the provider and its keychain entry are removed |
+| `list_capabilities` | | → `capabilities`: `items` of `{id, tool, summary, hirfa, effect, pinned: {default, project}, methods: [{id, kind, run, connection, needs, chain_only, steps, good_for}], picked: {method, steps, runs} \| null, skipped: [{method, reason}]}`: what each would use now, and why the others wouldn't (also while busy) |
+| `list_connections` | | → `connections`: `items` of `{id, name, docs, hirfa, kind (service\|mcp), connected, fields: [{name, label, secret, default, value, set}]}`. Secret values are never sent, only whether they're `set` (also while busy) |
+| `add_connection` | `id`, `values` (`{field: text}`) | → `ok`; plain values go to `config.json`, secrets to the OS keychain; a field left out keeps its saved value (no need to type a key again to change a URL); recorded as `connection.added` |
+| `remove_connection` | `id` | → `ok`; its secrets are deleted from the keychain; recorded as `connection.removed` |
 | `list_dir` | `path` (relative; `""` for the project folder) | → `dir` (also while busy). Only inside the project |
 | `read_file` | `path`, `max_bytes` (optional) | → `file` (also while busy). Secret files (per the permission rules) are never sent |
 | `open_path` | `path`, `reveal` (optional: show it in the file manager) | → `ok`: opens it in the system's app |
@@ -142,6 +146,8 @@ them or sets its own:
 | Start mode | `policy.toml` `[defaults] mode` | `.nasaq/policy.toml` `[defaults] mode` | The project's wins; flags win over both |
 | Provider and model | `config.json` default provider and its model | `.nasaq/project.toml` `[defaults] provider`, `model` | The project's wins; `--provider` / `--model` win over both |
 | Role and route models | `config.json` `roles`, `routes` | `.nasaq/project.toml` `[roles]`, `[routes]` | The narrowest wins (`set_role`, `set_route`) |
+| Privacy (`cloud`: never, ask, allow) | `config.json` `capabilities.cloud` (`ask` when unset) | `.nasaq/project.toml` `[capabilities] cloud` | The project's wins. `ask` makes every call that sends data to a cloud service or model need approval, in any mode but bypass |
+| Pinned methods, a model per model capability | `config.json` `capabilities.pins`, `capabilities.models` | `[capabilities.pins]`, `[capabilities.models]` | The project's wins, key by key |
 
 ## Logic lives in the engine
 

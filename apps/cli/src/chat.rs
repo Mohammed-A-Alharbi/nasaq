@@ -256,12 +256,15 @@ pub(crate) fn open_with(
         tools_enabled: !opts.no_tools,
     };
     let transcript = Transcript::new(&root, &prov.name, &cfg.model);
+    let session_model = cfg.model.clone();
     let rec = Recorder::open(&root, opts.persist);
     let agent = Agent::new(
         GatewayModel { http: http.clone(), conn },
         cfg,
         policy,
-        ToolContext::new(&root)?.with_write_guard(!opts.no_command_guard),
+        ToolContext::new(&root)?
+            .with_write_guard(!opts.no_command_guard)
+            .with_broker(crate::capabilities::AppBroker::new(&root, http, Some((prov.clone(), session_model)))),
     );
     Ok(Session {
         agent,
@@ -500,7 +503,13 @@ pub(crate) async fn run_turn(s: &mut Session, input: &str, io: &mut dyn AgentIo)
             "chars": input.chars().count(),
         }),
     );
-    let mut recording = Recording { inner: io, rec: &s.rec, conversation: s.transcript.id.clone() };
+    let saver = s.persist.then(|| {
+        let mut t = s.transcript.clone();
+        t.provider = s.provider_name.clone();
+        t.model = s.agent.cfg.model.clone();
+        t
+    });
+    let mut recording = Recording { inner: io, rec: &s.rec, conversation: s.transcript.id.clone(), saver };
     let mut costing = Costing { inner: &mut recording, info: s.model_info.as_ref(), tally: &mut s.cost };
     let result = s.agent.run(input, &mut costing).await.map_err(|e| match &s.key {
         Some(k) => anyhow!(redact(&e.to_string(), k)),
@@ -511,6 +520,7 @@ pub(crate) async fn run_turn(s: &mut Session, input: &str, io: &mut dyn AgentIo)
         input_tokens: after.input_tokens.saturating_sub(before.input_tokens),
         output_tokens: after.output_tokens.saturating_sub(before.output_tokens),
         cached_input_tokens: after.cached_input_tokens.saturating_sub(before.cached_input_tokens),
+        cache_write_input_tokens: after.cache_write_input_tokens.saturating_sub(before.cache_write_input_tokens),
     };
     let cost = s.cost.since(&cost_before).total();
     s.requests.push(RequestCost { model: s.agent.cfg.model.clone(), usage: turn, cost });

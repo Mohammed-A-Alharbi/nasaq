@@ -12,6 +12,7 @@ members = [
     "crates/nasaq-secrets",
     "crates/nasaq-model-gateway",
     "crates/nasaq-warsha",
+    "crates/nasaq-mcp",
     "crates/nasaq-policy",
     "crates/nasaq-tools",
     "crates/nasaq-agent-runtime",
@@ -37,6 +38,7 @@ nasaq-providers = { path = "crates/nasaq-providers" }
 nasaq-secrets = { path = "crates/nasaq-secrets" }
 nasaq-model-gateway = { path = "crates/nasaq-model-gateway" }
 nasaq-warsha = { path = "crates/nasaq-warsha" }
+nasaq-mcp = { path = "crates/nasaq-mcp" }
 nasaq-policy = { path = "crates/nasaq-policy" }
 nasaq-tools = { path = "crates/nasaq-tools" }
 nasaq-agent-runtime = { path = "crates/nasaq-agent-runtime" }

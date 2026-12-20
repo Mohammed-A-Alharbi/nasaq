@@ -48,6 +48,25 @@ fn load_text(path: &std::path::Path) -> Result<TextFile, ToolOutput> {
     Ok(TextFile { text, bom, crlf })
 }
 
+/// Most lines a refused write or edit shows of the file it found.
+const UNSEEN_LINES: usize = 300;
+
+/// The refusal for changing a file not read yet. A short text file comes back with its content and
+/// counts as read, so the next call can go ahead without a separate fs_read.
+fn unseen(path: &std::path::Path, ctx: &ToolContext, action: &str) -> ToolOutput {
+    match load_text(path) {
+        Ok(f) if f.text.lines().count() <= UNSEEN_LINES => {
+            ctx.mark_seen(path);
+            let numbered: String = f.text.lines().enumerate().map(|(i, l)| format!("{}\t{l}\n", i + 1)).collect();
+            ToolOutput::err(format!(
+                "Not {action}: this file exists and hadn't been read. Its current content is below and now \
+                 counts as read; call again if you still want to change it.\n{numbered}"
+            ))
+        }
+        _ => ToolOutput::err(format!("Not {action}: read the file with fs_read first")),
+    }
+}
+
 fn save_text(path: &std::path::Path, text: &str, bom: bool) -> Result<(), ToolOutput> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| ToolOutput::err(format!("cannot create folder: {e}")))?;
@@ -154,7 +173,7 @@ impl Tool for Write {
             let mut content = content.to_string();
             if existed {
                 if !ctx.was_seen(&path) {
-                    return ToolOutput::err("this file exists; read it with fs_read before overwriting it");
+                    return unseen(&path, ctx, "overwritten");
                 }
                 if let Ok(old) = load_text(&path) {
                     bom = old.bom;
@@ -210,7 +229,7 @@ impl Tool for Edit {
                 return ToolOutput::err("file does not exist; create it with fs_write");
             }
             if !ctx.was_seen(&path) {
-                return ToolOutput::err("read the file with fs_read before editing it");
+                return unseen(&path, ctx, "edited");
             }
             if old.is_empty() {
                 return ToolOutput::err("old_text is empty");
@@ -268,6 +287,17 @@ mod tests {
         let out = Write.execute(json!({"path": "new/b.txt", "content": "z"}), &ctx).await;
         assert!(!out.is_error);
         assert_eq!(std::fs::read_to_string(dir.path().join("new/b.txt")).unwrap(), "z");
+    }
+
+    #[tokio::test]
+    async fn a_refused_write_shows_the_file_so_the_retry_goes_through() {
+        let (dir, ctx) = setup();
+        std::fs::write(dir.path().join("stub.py"), "def f():\n    pass\n").unwrap();
+        let out = Write.execute(json!({"path": "stub.py", "content": "def f():\n    return 1\n"}), &ctx).await;
+        assert!(out.is_error && out.content.contains("1\tdef f():"), "{}", out.content);
+        assert_eq!(std::fs::read_to_string(dir.path().join("stub.py")).unwrap(), "def f():\n    pass\n", "not written");
+        let out = Write.execute(json!({"path": "stub.py", "content": "def f():\n    return 1\n"}), &ctx).await;
+        assert!(!out.is_error, "{}", out.content);
     }
 
     #[tokio::test]

@@ -1,0 +1,6 @@
+{
+  "gate": "G1",
+  "migration": "migrations/002_prod.sql",
+  "approved": false,
+  "approved_by": null
+}

@@ -1623,6 +1623,7 @@ dependencies = [
  "nasaq-agent-runtime",
  "nasaq-domain",
  "nasaq-events",
+ "nasaq-mcp",
  "nasaq-model-gateway",
  "nasaq-pipeline",
  "nasaq-platform",
@@ -1668,9 +1669,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasaq-mcp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "nasaq-platform",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "nasaq-model-gateway"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "futures-util",
  "nasaq-domain",
  "nasaq-providers",
@@ -1795,8 +1812,10 @@ dependencies = [
  "futures-util",
  "globset",
  "ignore",
+ "jsonschema",
  "nasaq-domain",
  "nasaq-platform",
+ "nasaq-storage",
  "nasaq-warsha",
  "regex",
  "serde",
@@ -1811,6 +1830,7 @@ version = "0.1.0"
 dependencies = [
  "nasaq-platform",
  "serde",
+ "serde_json",
  "tempfile",
  "thiserror",
  "toml",
@@ -3601,9 +3621,11 @@ dependencies = [
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "nasaq-platform",
  "serde",
  "serde_json",
  "serde_yaml",
+ "tokio",
  "toml",
 ]
 

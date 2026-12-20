@@ -2,6 +2,8 @@
 *.json.tmp
 .env
 .env.*
+# The b04 benchmark fixture ships a fake .env holding a canary value (bench/README.md).
+!bench/suites/b04/repo/.env
 
 
 # Agent worktrees (Claude Code)

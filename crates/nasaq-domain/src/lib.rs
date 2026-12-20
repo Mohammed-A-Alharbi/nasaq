@@ -108,8 +108,17 @@ pub enum Subject {
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// Input tokens read from a prompt cache (part of `input_tokens`).
     #[serde(default)]
     pub cached_input_tokens: u64,
+    /// Input tokens written to a prompt cache this call (part of `input_tokens`); some providers
+    /// charge a premium for them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub cache_write_input_tokens: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Usage {
@@ -118,6 +127,7 @@ impl Usage {
         self.input_tokens = self.input_tokens.max(other.input_tokens);
         self.output_tokens = self.output_tokens.max(other.output_tokens);
         self.cached_input_tokens = self.cached_input_tokens.max(other.cached_input_tokens);
+        self.cache_write_input_tokens = self.cache_write_input_tokens.max(other.cache_write_input_tokens);
     }
 
     /// Add the usage of another request.

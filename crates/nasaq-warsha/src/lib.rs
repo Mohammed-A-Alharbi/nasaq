@@ -21,6 +21,12 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+pub mod capability;
+
+pub use capability::{
+    Capability, Choice, CloudPolicy, ConnectionDef, Cost, Effect, Facts, Field, McpDef, Method, MethodKind, Run, pick,
+};
+
 /// Where a Hirfa was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
@@ -63,6 +69,8 @@ struct Manifest {
     provides: Provides,
     #[serde(default)]
     requires: Requires,
+    #[serde(default)]
+    connections: Vec<ConnectionDef>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,6 +88,8 @@ struct Header {
 struct Provides {
     #[serde(default)]
     skills: Vec<String>,
+    #[serde(default, rename = "capability")]
+    capabilities: Vec<capability::CapabilitySpec>,
 }
 
 /// One installed Hirfa.
@@ -122,6 +132,10 @@ pub enum WarshaError {
 pub struct Catalog {
     pub hiraf: Vec<Hirfa>,
     pub skills: Vec<Skill>,
+    /// Capabilities, first Hirfa wins on an id clash (pipeline.md §10.9).
+    pub capabilities: Vec<Capability>,
+    /// Connections the Hiraf's methods use.
+    pub connections: Vec<ConnectionDef>,
     /// Hiraf or skills that couldn't be read, for `nasaq skills` and `doctor`.
     pub problems: Vec<WarshaError>,
 }
@@ -231,6 +245,21 @@ impl Catalog {
                 }),
             }
         }
+        for spec in manifest.provides.capabilities {
+            if self.capabilities.iter().any(|c| c.id == spec.id) {
+                continue;
+            }
+            match capability::build(spec, &manifest.hirfa.id, dir) {
+                Ok(c) => self.capabilities.push(c),
+                Err(message) => self.problems.push(WarshaError::Bad { path: path.clone(), message }),
+            }
+        }
+        for mut c in manifest.connections {
+            if !self.connections.iter().any(|o| o.id == c.id) {
+                c.hirfa = manifest.hirfa.id.clone();
+                self.connections.push(c);
+            }
+        }
         let h = manifest.hirfa;
         self.hiraf.push(Hirfa {
             name: if h.name.is_empty() { h.id.clone() } else { h.name },
@@ -241,6 +270,16 @@ impl Catalog {
             source,
             requires: manifest.requires,
         });
+    }
+
+    /// The capability with this id, or whose tool name is this (`image_create`).
+    pub fn capability(&self, id_or_tool: &str) -> Option<&Capability> {
+        self.capabilities.iter().find(|c| c.id == id_or_tool || c.tool_name() == id_or_tool)
+    }
+
+    /// The connection definition with this id.
+    pub fn connection(&self, id: &str) -> Option<&ConnectionDef> {
+        self.connections.iter().find(|c| c.id == id)
     }
 
     /// The skill called `name`.

@@ -1,0 +1,3 @@
+logo.svg      4f1c2a
+banner.png    9be07d
+fonts/        shared by the web and mobile teams

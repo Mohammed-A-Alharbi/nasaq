@@ -6,10 +6,10 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Milestone | Layer | Progress |
 |---|---|---|
-| [F Foundations](#f-foundations) | repo | 7/9 |
+| [F Foundations](#f-foundations) | repo | 8/10 |
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 8/9 |
-| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 2/10 |
+| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 7/14 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 1/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
@@ -36,6 +36,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Owner hub app (apps/hub) | Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007) |
 | ✅ done | Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit | Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10) |
 | ✅ done | GitHub repository, labels and merge settings | github.com/Mohammed-A-Alharbi/nasaq (private) |
+| ✅ done | Benchmarks: five suites, hidden checks, independent evaluator (cargo xtask bench), NASAQ vs Claude Code | docs/plan/benchmarks.md, ADR 0015, bench/results/REPORT.md. 2026-12-20, Claude Haiku 5.5, 3 runs each: both 500/500; NASAQ $0.033 a round, Claude Code $0.048. Not yet: the plain-agent baseline and provider-failure injection in b05 |
 | ⛔ blocked | Branch rulesets for main and v* tags | Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo |
 
 ## M0 Kernel
@@ -95,11 +96,15 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web | Scripts tested on Windows and WSL; hosted Supabase/Cloudflare/GitHub steps not run against real accounts |
 | ✅ done | image_view tool: pictures to vision-capable models |  |
 | ⚪ to do | Importers: SKILL.md folders, MCP JSON configs |  |
+| ✅ done | Capabilities and methods in hirfa.toml; method picker (local first, privacy, cost), one typed tool per capability | pipeline.md §10.9, ADR 0014; `nasaq capabilities`; privacy `cloud` and pins in two layers; capability.used events |
+| ✅ done | Typed script tools in the tool host (Python/JS with a JSON-Schema input) | JSON over stdin/stdout, command guard, timeout, fall-through, secrets redacted |
+| ✅ done | Model capability `image` (image generation) in the registry and gateway | OpenAI, OpenRouter, Gemini Images APIs; Anthropic says it can't |
+| ✅ done | Built-in capabilities: document.read/write (pdf, docx), image.read/create, web.page.create, web.search (SearXNG, MCP, mainstream API), web.search.site (Stack Exchange, docs MCP), web.fetch | 41 script tests with fake servers; real search services not called yet; Linux not run |
 | ⚪ to do | Search index and capability summary |  |
 | ⚪ to do | Project pinning (hiraf.lock) |  |
 | ⚪ to do | core-agents Hirfa with the three roles |  |
-| ⚪ to do | Wasla: manifests, connect flow, connections.toml, test calls |  |
-| ⚪ to do | MCP client: start from a definition, list tools, health |  |
+| 🟡 in progress | Wasla: manifests, connect flow, connections.toml, test calls | Connections declared in hirfa.toml; `nasaq connect add\|list\|remove` and engine commands; plain values in config.json, secrets in the keychain. Test calls to do |
+| ✅ done | MCP client: start from a definition, list tools, health | crates/nasaq-mcp: stdio and Streamable HTTP, MCP 2026-07-28 with fallback to older versions; capability mcp methods use it |
 | ⚪ to do | Toolchain screen in the desktop app |  |
 
 ## M3 Istilam (intake)

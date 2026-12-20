@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "document.write.pdf",
+  "description": "Write a PDF from HTML or Markdown. Arabic and right-to-left text work (set rtl or write Arabic text). Give exactly one of html or markdown.",
+  "type": "object",
+  "properties": {
+    "path": {
+      "type": "string",
+      "description": "Where to write, relative to the project, ending in .pdf, e.g. \"out/report.pdf\"."
+    },
+    "markdown": {
+      "type": "string",
+      "description": "The content as Markdown: # headings, paragraphs, - lists, 1. lists, | tables |, ``` code, > quotes, ![caption](image.png), <!-- pagebreak -->."
+    },
+    "html": {
+      "type": "string",
+      "description": "The content as HTML: a body fragment, or a full document with its own <style>. Only local files and inline data load (no network)."
+    },
+    "title": { "type": "string", "description": "Optional title, shown at the top and stored in the PDF." },
+    "rtl": { "type": "boolean", "description": "true: right-to-left page (Arabic). Omit to decide from the text." },
+    "lang": { "type": "string", "description": "Optional language tag, e.g. \"ar\" or \"en\"." },
+    "overwrite": { "type": "boolean", "description": "true to replace an existing file at path." }
+  },
+  "required": ["path"],
+  "oneOf": [{ "required": ["markdown"] }, { "required": ["html"] }],
+  "additionalProperties": false
+}

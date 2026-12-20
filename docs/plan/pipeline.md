@@ -125,7 +125,7 @@ L0  Kernel: domain · storage · events · projects · platform layer · daemon/
 |---|---|---|
 | L0 | `nasaq-domain`, `nasaq-storage`, `nasaq-events`, `nasaq-projects`, `nasaq-platform`, `nasaq-daemon` | A project registry with an event log |
 | L1 | `nasaq-providers`, `nasaq-model-gateway`, `nasaq-roles` | A multi-provider chat client with paste-a-key setup |
-| L2 | `nasaq-warsha`, `nasaq-wasla` | A manager for skills, tools, MCP servers, and connections |
+| L2 | `nasaq-warsha`, `nasaq-wasla`, `nasaq-mcp` | A manager for skills, tools, MCP servers, and connections; an MCP client |
 | L3 | `nasaq-intake`, `nasaq-sources` | A task inbox that reads and digests files |
 | L4 | `nasaq-mimar`, `nasaq-planner` | An AI planner that produces validated MIMAR plans |
 | L5 | `nasaq-assigner` | A planner that also picks models, tools, and parallel waves |
@@ -483,7 +483,7 @@ meta:
 |---|---|
 | `mimar.yaml` at an approved revision | Stage 1 |
 | Hirfa catalog (skills, tools, MCP servers, agents, rules) | Al-Warsha |
-| Model registry: models reachable with the user's keys, prices, context limits, capabilities, measured quality | Providers layer |
+| Model registry: models reachable with the user's keys, prices, context limits, capabilities (`text`, `vision`, `tools`, `embed`, `image` = generates images), measured quality | Providers layer |
 | Wasla catalog: which services are connected for this project | Wasla |
 | Policy and budgets: caps, allowed providers, "local-only" flags | Project settings |
 
@@ -933,6 +933,97 @@ NASAQ can wrap existing formats in a generated `hirfa.toml`, so the existing eco
 `discover → verify signature → install → build environments → test → enable → pin (per project) → update → disable → remove`
 
 Installing a Hirfa shows its permissions. Any later version that asks for **more** permissions needs fresh approval.
+
+## 10.9 Capabilities and methods: one job, several ways to do it
+
+Everything the agent uses is a skill, big or small. A Hirfa says **what it can do** (a *capability*)
+and **how** (one or more *methods*). NASAQ picks the method; the model never has to know which
+library, script, service or model does the work. This keeps every skill usable with any model, and
+lets a local script do what doesn't need a model at all (a white circle on green is a Pillow call,
+not an image model). Decision record: [ADR 0014](../adr/0014-capabilities-and-methods.md).
+
+```toml
+# hirfa.toml
+[[provides.capability]]
+id = "image.create"
+summary = "Make an image: shapes, charts and diagrams locally; pictures with a model."
+input = "schemas/image-create.json"          # JSON Schema for the arguments
+
+  [[provides.capability.method]]
+  kind = "tool"                                # a typed tool: a script with a JSON schema
+  run = "local"
+  entry = "tools/draw.py"
+  good_for = ["shapes", "charts", "diagrams", "icons"]
+
+  [[provides.capability.method]]
+  kind = "model"                               # asks for a model capability, never a model name
+  run = "cloud"
+  needs = "image"
+  good_for = ["photos", "illustrations"]
+
+[[provides.capability]]
+id = "web.search"
+summary = "Search the web and return results with links."
+
+  [[provides.capability.method]]
+  kind = "service"                             # an HTTP API through a Wasla connection
+  run = "self"                                 # self-hosted (SearXNG)
+  connection = "searxng"
+
+  [[provides.capability.method]]
+  kind = "mcp"                                 # a tool on an MCP server
+  run = "cloud"
+  connection = "tavily"
+  tool = "search"
+
+  [[provides.capability.method]]
+  kind = "service"
+  run = "cloud"
+  connection = "brave-search"
+  cost = "per_call"
+```
+
+**Method kinds**
+
+| Kind | What runs | Example |
+|---|---|---|
+| `tool` | A script (Python or JS) with a JSON-Schema input, through the tool host | Draw shapes with Pillow, HTML to PDF, read a DOCX |
+| `instructions` | A `SKILL.md` the model follows with the general tools | GitHub workflow, Supabase migrations |
+| `service` | An HTTP API through a Wasla connection (keys from the keychain) | Brave Search, Stack Exchange API |
+| `mcp` | A tool on an MCP server | Search built for agents, a vendor's docs server |
+| `model` | A model **capability** (`text`, `vision`, `image`, `embed`), resolved by the model registry (§7.1) | Describe a photo, generate an illustration |
+| `chain` | Methods in order, each on part of the job | Scanned PDF: text layer locally, then vision for pages without text |
+
+**Picking a method** (code, not the model):
+1. Drop methods that can't run: missing runtime or package, connection not set up, no model with the
+   capability, or not allowed by the project's privacy setting (`sources.cloud = never | ask | allow`,
+   §5.5) or permissions.
+2. Prefer, in order: `run = "local"` → `"self"` → `"cloud"`; free → paid; the Hirfa's own order.
+   `good_for` breaks ties when the request says what it's for. The user can pin a method per
+   capability globally or per project (same two layers as other settings).
+3. Run it. On failure, try the next method if the error is about the method (not the input), and say so.
+4. Record what ran: capability, method, connection or model, cost, and why others were skipped
+   (`capability.used` event), like role bindings do.
+
+**What the model sees.** One typed tool per capability (`image_create`, `web_search`,
+`document_read`, …) with the capability's input schema, plus a one-line summary in the capability
+summary (§7). Weak models fill in fields instead of writing script command lines; strong models can
+still load the `SKILL.md` for detail. The model registry gains the `image` capability (image
+generation) beside `text`, `vision` and `embed`.
+
+**Starter catalog** (built-in Hiraf; each row lists its methods in preference order):
+
+| Capability | Methods |
+|---|---|
+| `document.read` (pdf, docx, txt…) | tool: text layer / python-docx → tool: OCR → model: `vision` for hard pages (a `chain`) |
+| `document.write.pdf` | tool: HTML → PDF; tool: reportlab |
+| `document.write.docx` | tool: python-docx (right-to-left Arabic) |
+| `image.read` | tool: size, EXIF, OCR → model: `vision` |
+| `image.create` | tool: Pillow/SVG for shapes, charts, icons → model: `image` |
+| `web.page.create` | instructions + tool: HTML/CSS template, checked in a headless browser |
+| `web.search` | service: SearXNG (self-hosted) → mcp: search built for agents → service: mainstream search API |
+| `web.search.site` | service: Stack Exchange API; mcp: a vendor's docs server; `site:` filter through `web.search` |
+| `web.fetch` | tool: fetch and extract readable text → model: `text` to summarise when asked |
 
 ---
 

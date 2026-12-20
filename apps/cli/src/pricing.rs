@@ -167,6 +167,10 @@ impl AgentIo for Costing<'_> {
         self.inner.event(ev);
     }
 
+    fn checkpoint(&mut self, messages: &[nasaq_domain::Message], usage: Usage) {
+        self.inner.checkpoint(messages, usage);
+    }
+
     fn approve<'a>(&'a mut self, req: &'a ApprovalRequest) -> BoxFuture<'a, Approval> {
         self.inner.approve(req)
     }
@@ -189,7 +193,7 @@ mod tests {
     }
 
     fn price(input: f64) -> Price {
-        Price { input, output: input, cached_input: None, long_context: None }
+        Price { input, output: input, cached_input: None, cache_write_input: None, long_context: None }
     }
 
     #[test]
@@ -222,7 +226,7 @@ mod tests {
 
     #[test]
     fn saved_conversations_without_costs_are_unknown() {
-        let used = Usage { input_tokens: 5, output_tokens: 1, cached_input_tokens: 0 };
+        let used = Usage { input_tokens: 5, output_tokens: 1, cached_input_tokens: 0, cache_write_input_tokens: 0 };
         assert_eq!(CostTally::of_saved(None, &used).total(), None);
         assert_eq!(CostTally::of_saved(None, &Usage::default()).total(), Some(0.0));
         let saved = CostTally { usd: 0.5, priced: 2, unpriced: 0 };
@@ -246,7 +250,12 @@ mod tests {
         let info = nasaq_providers::model_info("anthropic", "claude-opus-5-5", None, &PriceOverrides::new());
         let mut sink = Sink(0);
         let mut tally = CostTally::default();
-        let call = Usage { input_tokens: 1_000_000, output_tokens: 0, cached_input_tokens: 500_000 };
+        let call = Usage {
+            input_tokens: 1_000_000,
+            output_tokens: 0,
+            cached_input_tokens: 500_000,
+            cache_write_input_tokens: 0,
+        };
         {
             let mut io = Costing { inner: &mut sink, info: Some(&info), tally: &mut tally };
             io.event(&AgentEvent::Usage { usage: call });

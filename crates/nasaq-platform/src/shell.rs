@@ -54,6 +54,9 @@ impl Shell {
     /// The arguments that run `script` non-interactively.
     ///
     /// PowerShell gets UTF-8 output and a real exit code for both native commands and cmdlets.
+    /// Windows PowerShell 5.1 turns a native program's stderr into errors when it's redirected
+    /// (`2>&1`), which sets `$?` false; that alone doesn't make a run fail when the program's own
+    /// exit code was 0 and no cmdlet failed.
     pub fn args(&self, script: &str) -> Vec<String> {
         match self.kind {
             ShellKind::PowerShell => {
@@ -61,7 +64,8 @@ impl Shell {
                     "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8\n\
                      {script}\n\
                      $__nasaq_ok = $?; $__nasaq_code = $LASTEXITCODE\n\
-                     if ($__nasaq_code) {{ exit $__nasaq_code }} elseif (-not $__nasaq_ok) {{ exit 1 }}"
+                     $__nasaq_failed = @($Error | Where-Object {{ $_.FullyQualifiedErrorId -notlike 'NativeCommandError*' }}).Count -gt 0\n\
+                     if ($__nasaq_code) {{ exit $__nasaq_code }} elseif (-not $__nasaq_ok -and ($null -eq $__nasaq_code -or $__nasaq_failed)) {{ exit 1 }}"
                 );
                 ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"]
                     .into_iter()
@@ -95,6 +99,26 @@ mod tests {
             assert_eq!(s.args("echo hi")[5], "-Command");
         } else {
             assert_eq!(s.args("echo hi"), ["-c", "echo hi"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn exit_codes_are_the_programs_own() {
+        let sh = Shell::detect();
+        let code = |script: &'static str| {
+            let sh = sh.clone();
+            async move { sh.command(script).output().await.unwrap().status.code() }
+        };
+        // A program that writes to stderr and succeeds, with stderr redirected (PowerShell 5.1
+        // makes those lines errors), still succeeds.
+        let ok =
+            if cfg!(windows) { "cmd /c \"echo warn 1>&2\" 2>&1 | Select-Object -Last 1" } else { "echo warn 1>&2" };
+        assert_eq!(code(ok).await, Some(0));
+        let fail = if cfg!(windows) { "cmd /c exit 3" } else { "exit 3" };
+        assert_eq!(code(fail).await, Some(3));
+        if cfg!(windows) {
+            assert_eq!(code("Get-Item C:\\no\\such\\file").await, Some(1), "a failing cmdlet still fails");
+            assert_eq!(code("cmd /c exit 0; Get-Item C:\\no\\such\\file").await, Some(1));
         }
     }
 
