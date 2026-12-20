@@ -129,6 +129,7 @@ pub fn list(root: &Path) -> Vec<Value> {
                 "folder": folder(h).display().to_string(),
                 "can_pin": h.source == nasaq_warsha::Source::Library,
                 "can_remove": h.source != nasaq_warsha::Source::Env,
+                "env": env_state(&h.requires),
                 "enabled": h.enabled,
                 "disabled_everywhere": off_everywhere.contains(&h.id),
                 "project_enabled": pin.and_then(|p| p.enabled),
@@ -139,6 +140,63 @@ pub fn list(root: &Path) -> Vec<Value> {
             })
         })
         .collect()
+}
+
+/// Whether a Hirfa's packages are prepared: `{state: none|ready|missing, packages, failed, python}`.
+fn env_state(r: &nasaq_warsha::Requires) -> Value {
+    use nasaq_warsha::env::{Kind, find};
+    let mut packages: Vec<String> = r.python_packages.clone();
+    packages.extend(r.node_packages.iter().cloned());
+    if packages.is_empty() {
+        return json!({ "state": "none", "packages": [] });
+    }
+    let py = (!r.python_packages.is_empty()).then(|| find(Kind::Py, &r.python_packages));
+    let node = (!r.node_packages.is_empty()).then(|| find(Kind::Node, &r.node_packages));
+    let ready = py.as_ref().is_none_or(Option::is_some) && node.as_ref().is_none_or(Option::is_some);
+    let mut failed: Vec<String> = Vec::new();
+    for e in [&py, &node].into_iter().flatten().flatten() {
+        failed.extend(e.marker.failed.iter().cloned());
+    }
+    json!({
+        "state": if ready { "ready" } else { "missing" },
+        "packages": packages,
+        "failed": failed,
+        "python": py.flatten().and_then(|e| e.python()).map(|p| p.display().to_string()),
+    })
+}
+
+/// Prepare the package environments of the given Hiraf (all when `ids` is empty): each package set
+/// is installed once per user and shared by every project. Blocking; minutes the first time.
+pub fn prepare_envs(root: &Path, ids: &[String]) -> Result<Vec<Value>> {
+    use nasaq_warsha::env::{Kind, ensure};
+    let cat = Catalog::discover(root);
+    for id in ids {
+        if cat.hirfa(id).is_none() {
+            bail!("no Hirfa `{id}` here (see `nasaq hirfa list`)");
+        }
+    }
+    let base = ["python3", "python"]
+        .into_iter()
+        .find(|p| std::process::Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success()));
+    let mut out = Vec::new();
+    for h in cat.hiraf.iter().filter(|h| h.enabled && (ids.is_empty() || ids.contains(&h.id))) {
+        let r = &h.requires;
+        for (kind, pkgs) in [(Kind::Py, &r.python_packages), (Kind::Node, &r.node_packages)] {
+            if pkgs.is_empty() {
+                continue;
+            }
+            let started = std::time::Instant::now();
+            let kind_name = if kind == Kind::Py { "python" } else { "node" };
+            let item = match ensure(kind, pkgs, base) {
+                Ok(e) => json!({ "id": h.id, "kind": kind_name, "ok": true, "dir": e.dir.display().to_string(),
+                    "failed": e.marker.failed, "tool": e.marker.tool, "secs": started.elapsed().as_secs() }),
+                Err(e) => json!({ "id": h.id, "kind": kind_name, "ok": false, "error": e.to_string() }),
+            };
+            log(root, "hirfa.env.prepared", item.clone());
+            out.push(item);
+        }
+    }
+    Ok(out)
 }
 
 /// The folder holding every installed version of `h`: `<library>/<id>/` for the library, the

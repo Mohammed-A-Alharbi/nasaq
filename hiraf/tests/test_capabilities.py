@@ -515,6 +515,23 @@ class FakeServer:
                 self.end_headers()
                 self.wfile.write(body)
 
+            def do_POST(self):
+                parts = urllib.parse.urlsplit(self.path)
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length) or b"{}")
+                owner.requests.append(("POST", parts.path, dict(self.headers), body))
+                if parts.path == "/v1/web-search":
+                    if self.headers.get("Authorization") != f"Bearer {SECRET}":
+                        return self.send(401, json.dumps({"code": "401", "message": f"bad key {self.headers.get('Authorization')}"}).encode())
+                    if not body.get("query") or int(body.get("count", 10)) > 50:
+                        return self.send(400, json.dumps({"code": "400", "message": "invalid"}).encode())
+                    value = [{"id": "r0", "name": "<b>Lang</b> one", "url": "https://lang.example/1",
+                              "snippet": "A snippet.", "datePublished": "2026-01-02"},
+                             {"id": "r1", "name": None, "url": "https://lang.example/2", "text": "Full text."}]
+                    return self.send(200, json.dumps({"code": 200, "log_id": "x", "msg": None,
+                                                      "data": {"webPages": {"value": value}}}).encode())
+                return self.send(404, b"{}")
+
             def do_GET(self):
                 parts = urllib.parse.urlsplit(self.path)
                 query = dict(urllib.parse.parse_qsl(parts.query))
@@ -644,6 +661,25 @@ class Network(ScriptCase):
         result = self.run_script("web", "brave.py", {"query": "x"}, connection=conn)
         self.assertEqual((result["ok"], result["retry"]), (False, "next"))
         self.assertIn("[redacted]", result["error"])  # the fake server echoed the key in its error body
+
+    def test_langsearch_posts_with_the_key_and_reads_web_pages(self):
+        conn = {"key": SECRET, "url": f"{self.server.url}/v1/web-search"}
+        result = self.run_script("web", "langsearch.py", {"query": "rust borrow", "site": "docs.rs", "count": 99},
+                                 connection=conn)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([r["title"] for r in result["data"]["results"]], ["Lang one", "https://lang.example/2"])
+        self.assertEqual(result["data"]["results"][1]["snippet"], "Full text.")
+        method, path, headers, body = self.server.requests[-1]
+        self.assertEqual((method, path, headers.get("Authorization")), ("POST", "/v1/web-search", f"Bearer {SECRET}"))
+        self.assertEqual((body["includeDomains"], body["count"]), (["docs.rs"], 50))
+        self.assertNotIn(SECRET, result["text"])
+
+    def test_langsearch_rejected_key_is_redacted_and_falls_through(self):
+        wrong = "sk-wrong-key-ABCDEFGHIJ"
+        conn = {"key": wrong, "url": f"{self.server.url}/v1/web-search"}
+        result = self.run_script("web", "langsearch.py", {"query": "x"}, connection=conn)
+        self.assertEqual((result["ok"], result["retry"]), (False, "next"))
+        self.assertNotIn(wrong, result["error"])
 
     def test_brave_without_key(self):
         result = self.run_script("web", "brave.py", {"query": "x"}, connection={})

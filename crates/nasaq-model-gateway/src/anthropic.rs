@@ -63,7 +63,10 @@ pub fn body(req: &ChatRequest) -> Value {
         body["tools"] = req
             .tools
             .iter()
-            .map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.input_schema }))
+            .map(|t| {
+                let (description, schema) = crate::portable_tool(&t.description, &t.input_schema);
+                json!({ "name": t.name, "description": description, "input_schema": schema })
+            })
             .collect();
     }
     if let Some(name) = &req.force_tool {

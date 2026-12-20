@@ -60,6 +60,16 @@ input = "capabilities/web-search.json"
   map = { count = "max_results" }
   cost = "per_call"
 
+  # LangSearch (https://docs.langsearch.com/api/web-search-api): free plan with daily token limits.
+  [[provides.capability.method]]
+  id = "langsearch"
+  kind = "service"
+  run = "cloud"
+  entry = "tools/langsearch.py"
+  connection = "langsearch"
+  cost = "free"
+  timeout_secs = 30
+
   [[provides.capability.method]]
   id = "brave"
   kind = "service"
@@ -107,6 +117,15 @@ input = "capabilities/web-search-site.json"
   timeout_secs = 30
 
   [[provides.capability.method]]
+  id = "langsearch-site"
+  kind = "service"
+  run = "cloud"
+  entry = "tools/langsearch.py"
+  connection = "langsearch"
+  cost = "free"
+  timeout_secs = 30
+
+  [[provides.capability.method]]
   id = "brave-site"
   kind = "service"
   run = "cloud"
@@ -127,6 +146,15 @@ name = "Tavily (MCP)"
 docs = "https://docs.tavily.com/documentation/mcp"
 fields = [{ name = "key", secret = true, label = "API key" }]
 mcp = { url = "https://mcp.tavily.com/mcp/", headers = { Authorization = "Bearer ${key}" } }
+
+[[connections]]
+id = "langsearch"
+name = "LangSearch Web Search API"
+docs = "https://docs.langsearch.com/api/web-search-api"
+fields = [
+  { name = "key", secret = true, label = "API key" },
+  { name = "url", secret = false, label = "Endpoint", default = "https://api.langsearch.com/v1/web-search" },
+]
 
 [[connections]]
 id = "brave-search"

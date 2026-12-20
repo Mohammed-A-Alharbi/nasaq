@@ -1,6 +1,19 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: Shared per-user package environments for Hiraf; LangSearch search; portable tool schemas
+    branch: feat/hiraf-envs
+    areas: [L1, L2, L7, L8, hiraf, docs]
+    summary: >-
+      A Hirfa's python_packages and node_packages are installed once per user into a shared
+      environment (<data>/warsha/envs, uv when present else venv + pip; npm --prefix) and reused by
+      every project; capability scripts run with it. `nasaq hirfa env` / prepare_hirfa_env prepare
+      them ahead of time, otherwise the first call that needs a missing package does. Web search
+      gains LangSearch (free plan) beside Brave, Tavily and SearXNG; the owner's key is in the
+      keychain and a real search returned the right pages. Fixed a bug that broke every request to
+      Anthropic once the documents, images or web Hiraf were installed: their schemas had a top-level
+      oneOf/anyOf, which Anthropic rejects; the gateway now sends every tool schema in a portable form.
+  - date: 2026-12-21
     title: Hirfa install, versions, pins, on/off; MCP config import and connection tests
     branch: feat/m2-hiraf-install
     areas: [L2, L7, L8, desktop, hiraf, docs]

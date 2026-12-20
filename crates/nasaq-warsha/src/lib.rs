@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 pub mod capability;
+pub mod env;
 pub mod install;
 pub mod mcp_import;
 
@@ -362,7 +363,10 @@ impl Catalog {
                 continue;
             }
             match capability::build(spec, &manifest.hirfa.id, dir) {
-                Ok(c) => self.capabilities.push(c),
+                Ok(mut c) => {
+                    c.requires = manifest.requires.clone();
+                    self.capabilities.push(c)
+                }
                 Err(message) => self.problems.push(WarshaError::Bad { path: path.clone(), message }),
             }
         }
@@ -435,6 +439,27 @@ impl Catalog {
                 out.push_str(&format!(
                     "Needs: {}. Check before use; installing anything goes through the user's approval.\n",
                     needs.join("; ")
+                ));
+            }
+            // A shared environment with the packages already installed: use it, install nothing.
+            if !r.python_packages.is_empty() {
+                match env::find(env::Kind::Py, &r.python_packages).and_then(|e| e.python()) {
+                    Some(py) => out.push_str(&format!(
+                        "Its Python packages are installed: run this skill's Python scripts with `{}`.\n",
+                        py.to_string_lossy().replace('\\', "/")
+                    )),
+                    None => out.push_str(&format!(
+                        "Its packages aren't prepared yet: `nasaq hirfa env {}` installs them once for every project.\n",
+                        h.id
+                    )),
+                }
+            }
+            if !r.node_packages.is_empty()
+                && let Some(e) = env::find(env::Kind::Node, &r.node_packages)
+            {
+                out.push_str(&format!(
+                    "Its Node packages are installed: set NODE_PATH={} when running its scripts.\n",
+                    e.node_modules().to_string_lossy().replace('\\', "/")
                 ));
             }
         }

@@ -494,6 +494,21 @@ impl Live {
             "pin_hirfa" => crate::hiraf::pin(root, cmd["id"].as_str().unwrap_or(""), cmd["version"].as_str())
                 .map(|p| json!({ "type": "ok", "pin": p })),
             "unpin_hirfa" => crate::hiraf::unpin(root, cmd["id"].as_str().unwrap_or("")).map(|()| ok()),
+            "prepare_hirfa_env" => {
+                let (root, emit, req) = (root.clone(), self.emit, cmd["req"].clone());
+                let ids: Vec<String> = cmd["id"].as_str().map(|s| vec![s.to_string()]).unwrap_or_default();
+                tokio::task::spawn_blocking(move || {
+                    let mut v = match crate::hiraf::prepare_envs(&root, &ids) {
+                        Ok(items) => json!({ "type": "hirfa_env_prepared", "items": items }),
+                        Err(e) => json!({ "type": "error", "code": "failed", "message": format!("{e:#}") }),
+                    };
+                    if !req.is_null() {
+                        v["req"] = req;
+                    }
+                    emit(v);
+                });
+                Ok(Value::Null)
+            }
             "verify_hiraf" => {
                 crate::hiraf::verify(root).map(|items| json!({ "type": "hiraf_verified", "items": items }))
             }

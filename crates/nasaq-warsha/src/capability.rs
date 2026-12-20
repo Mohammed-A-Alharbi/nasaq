@@ -134,6 +134,8 @@ pub struct Capability {
     /// The Hirfa that provides it, and its folder.
     pub hirfa: String,
     pub dir: PathBuf,
+    /// The Hirfa's `[requires]`: its packages go in a shared environment ([`crate::env`]).
+    pub requires: crate::Requires,
 }
 
 impl Capability {
@@ -267,6 +269,7 @@ pub(crate) fn build(spec: CapabilitySpec, hirfa: &str, dir: &Path) -> Result<Cap
         methods: spec.methods,
         hirfa: hirfa.to_string(),
         dir: dir.to_path_buf(),
+        requires: crate::Requires::default(),
     })
 }
 

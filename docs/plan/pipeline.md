@@ -943,6 +943,13 @@ NASAQ can wrap existing formats in a generated `hirfa.toml`, so the existing eco
 
 Installing a Hirfa shows its permissions. Any later version that asks for **more** permissions needs fresh approval.
 
+**Build environments** (built): a Hirfa's `python_packages` and `node_packages` go into one shared
+environment per package set, per user (`<data>/warsha/envs/{py,node}/<hash>`), made with `uv` when it
+is installed, else `venv` + `pip`, and `npm install --prefix` for Node. Every project reuses it;
+nothing is installed system-wide or needs admin rights. `nasaq hirfa env` (engine: `prepare_hirfa_env`)
+prepares them ahead of time; the first capability call that needs a missing package does it otherwise.
+A package that fails is recorded and the rest stay installed.
+
 ## 10.9 Capabilities and methods: one job, several ways to do it
 
 Everything the agent uses is a skill, big or small. A Hirfa says **what it can do** (a *capability*)

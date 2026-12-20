@@ -227,6 +227,12 @@ one connection and one capability, `mcp.<name>`, whose method is `kind = "mcp"`,
 model names the tool and passes its `arguments`. Values that look secret never reach the generated
 `hirfa.toml`; they become `secret = true` fields stored in the keychain and used as `${field}`.
 
+Packages in `[requires]` are installed once per user, not per project: `nasaq hirfa env` (or the
+first capability call that needs them) makes a shared environment at `<data>/warsha/envs/py/<key>/`
+(`node/<key>/` for Node), where `<key>` is a hash of the package list, so Hiraf with the same
+packages share it. Capability scripts then run with that environment's Python (and `NODE_PATH`), and
+skills are told the interpreter to use. A package that won't install is recorded and the rest stay.
+
 ## Adding a Hirfa
 
 1. Create `hiraf/<id>/hirfa.toml` and one folder per skill under `skills/`.

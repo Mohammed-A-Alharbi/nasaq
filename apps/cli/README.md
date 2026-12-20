@@ -184,10 +184,21 @@ nasaq hirfa disable web-search             # off for every project; --project fo
 nasaq hirfa pin documents 1.2.0            # this project keeps 1.2.0 (.nasaq/hiraf.lock, with a hash)
 nasaq hirfa verify                         # pinned versions installed and unchanged?
 nasaq hirfa remove documents --version 1.1.0
+nasaq hirfa env                            # install Hiraf's Python/Node packages once, for every project
 
 nasaq connect import ~/.cursor/mcp.json    # each server becomes a Hirfa; secrets go to the keychain
 nasaq connect test github                  # connect, list its tools, note them for the model
 ```
+
+Packages a Hirfa lists (`python_packages`, `node_packages`) are installed once per user into a
+shared environment (`<data>/warsha/envs/`, a venv made with `uv` when it's there, else `venv` + `pip`;
+`npm install --prefix` for Node) and reused by every project and every Hirfa that needs the same set.
+`nasaq hirfa env` prepares them ahead of time; otherwise the first capability call that needs a
+missing package prepares them. Nothing is installed system-wide and nothing needs admin rights.
+
+Web search works as soon as one search connection is set up: `nasaq connect add langsearch`,
+`brave-search`, `tavily` or `searxng` (keys go to the keychain). `nasaq capabilities` shows which one
+`web.search` will use.
 
 Installing shows what the Hirfa provides, what it needs, which services it connects to and whether
 it sends data to the cloud, and asks first (`--yes` skips the question). Versions sit side by side in

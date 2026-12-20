@@ -77,9 +77,10 @@ pub fn body(req: &ChatRequest, quirks: &Quirks) -> Value {
             .tools
             .iter()
             .map(|t| {
+                let (description, schema) = crate::portable_tool(&t.description, &t.input_schema);
                 json!({
                     "type": "function",
-                    "function": { "name": t.name, "description": t.description, "parameters": t.input_schema },
+                    "function": { "name": t.name, "description": description, "parameters": schema },
                 })
             })
             .collect();

@@ -403,6 +403,13 @@ enum HirfaCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Install the Python and Node packages Hiraf need, once per user for every project (all
+    /// Hiraf, or the ones named). Uses uv when it's installed, else venv + pip; npm for Node.
+    Env {
+        ids: Vec<String>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -1495,6 +1502,39 @@ fn hirfa_cmd(cmd: HirfaCmd) -> Result<()> {
         HirfaCmd::Unpin { id } => {
             hiraf::unpin(&root, &id)?;
             println!("{id} follows the newest installed version again");
+        }
+        HirfaCmd::Env { ids, json } => {
+            if !json {
+                println!("{}", paint(p().muted, "Preparing packages (the first time can take a few minutes)…"));
+            }
+            let items = hiraf::prepare_envs(&root, &ids)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&items)?);
+                return Ok(());
+            }
+            if items.is_empty() {
+                println!("{}", paint(p().muted, "No Hirfa here needs packages."));
+            }
+            let mut bad = 0;
+            for i in &items {
+                let id = i["id"].as_str().unwrap_or("");
+                let kind = i["kind"].as_str().unwrap_or("");
+                if i["ok"] == true {
+                    let failed = list(&i["failed"]);
+                    let tail = if failed.is_empty() { String::new() } else { format!(" · didn't install: {failed}") };
+                    println!(
+                        "{} {id} ({kind}) {}{tail}",
+                        paint(p().success, "✓"),
+                        paint(p().subtle, i["dir"].as_str().unwrap_or(""))
+                    );
+                } else {
+                    bad += 1;
+                    println!("{} {id} ({kind}): {}", paint(p().warning, "✗"), i["error"].as_str().unwrap_or(""));
+                }
+            }
+            if bad > 0 {
+                bail!("{bad} environment(s) couldn't be prepared");
+            }
         }
         HirfaCmd::Verify { json } => {
             let items = hiraf::verify(&root)?;

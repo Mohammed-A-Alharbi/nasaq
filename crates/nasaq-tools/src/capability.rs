@@ -14,6 +14,7 @@ use base64::Engine as _;
 use futures_util::future::BoxFuture;
 use nasaq_domain::{Capability as Cap, Part, Subject, ToolSpec, Value};
 use nasaq_platform::process::{self, GuardedChild, WriteGuard};
+use nasaq_warsha::env;
 use nasaq_warsha::{Capability, Catalog, Choice, CloudPolicy, ConnectionDef, Effect, Facts, Method, MethodKind, Run};
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
@@ -130,19 +131,82 @@ struct ContextFacts<'a> {
     ctx: &'a ToolContext,
     broker: Option<&'a dyn Broker>,
     exclude: &'a [String],
+    /// The Python this capability's scripts run with: its Hirfa's shared environment when that's
+    /// ready, else the system one.
+    python: Option<String>,
+}
+
+impl<'a> ContextFacts<'a> {
+    fn new(cap: &Capability, ctx: &'a ToolContext, broker: Option<&'a dyn Broker>, exclude: &'a [String]) -> Self {
+        Self { ctx, broker, exclude, python: python_for(cap, ctx) }
+    }
+}
+
+/// The Python for `cap`'s scripts: its shared environment when ready, else the system Python.
+fn python_for(cap: &Capability, ctx: &ToolContext) -> Option<String> {
+    if !cap.requires.python_packages.is_empty()
+        && let Some(py) = nasaq_warsha::env::find(env::Kind::Py, &cap.requires.python_packages).and_then(|e| e.python())
+    {
+        return Some(py.to_string_lossy().to_string());
+    }
+    ctx.facts.python()
+}
+
+/// `NODE_PATH` for `cap`'s scripts, when its Node packages are prepared.
+fn node_path_for(cap: &Capability) -> Option<PathBuf> {
+    if cap.requires.node_packages.is_empty() {
+        return None;
+    }
+    nasaq_warsha::env::find(env::Kind::Node, &cap.requires.node_packages).map(|e| e.node_modules())
+}
+
+/// Builds `cap`'s shared environment the first time one of its methods needs a package the system
+/// Python lacks. Returns a note for the answer, or `None` when nothing was needed.
+async fn prepare_env(cap: &Capability, ctx: &ToolContext, broker: Option<&dyn Broker>) -> Option<String> {
+    let pkgs = cap.requires.python_packages.clone();
+    if pkgs.is_empty() || nasaq_warsha::env::find(env::Kind::Py, &pkgs).is_some() {
+        return None;
+    }
+    let base = ctx.facts.python()?;
+    let modules: Vec<String> = cap.methods.iter().flat_map(|m| m.imports.iter().cloned()).collect();
+    let probe = ContextFacts { ctx, broker, exclude: &[], python: Some(base.clone()) };
+    if modules.is_empty() || probe.imports(&modules) {
+        return None; // The system Python already has everything.
+    }
+    let started = std::time::Instant::now();
+    let built = tokio::task::spawn_blocking(move || nasaq_warsha::env::ensure(env::Kind::Py, &pkgs, Some(&base))).await;
+    let secs = started.elapsed().as_secs();
+    match built {
+        Ok(Ok(e)) => {
+            if let Some(b) = broker {
+                b.record(
+                    "hirfa.env.prepared",
+                    json!({ "hirfa": cap.hirfa, "packages": e.marker.packages, "failed": e.marker.failed, "secs": secs }),
+                );
+            }
+            let failed = if e.marker.failed.is_empty() {
+                String::new()
+            } else {
+                format!(" ({} wouldn't install)", e.marker.failed.join(", "))
+            };
+            Some(format!("prepared {}'s Python packages once for every project in {secs}s{failed}", cap.hirfa))
+        }
+        Ok(Err(e)) => Some(format!("couldn't prepare {}'s packages: {e}", cap.hirfa)),
+        Err(e) => Some(format!("couldn't prepare {}'s packages: {e}", cap.hirfa)),
+    }
 }
 
 impl Facts for ContextFacts<'_> {
     fn runtime(&self, name: &str) -> bool {
         match name {
-            "python" => self.ctx.facts.python().is_some(),
+            "python" => self.python.is_some(),
             "node" => self.ctx.facts.check("node", || succeeds("node", &["--version"])),
             _ => false,
         }
     }
     fn imports(&self, modules: &[String]) -> bool {
-        let Some(py) = self.ctx.facts.python() else { return false };
-        let key = format!("import:{}", modules.join(","));
+        let Some(py) = self.python.clone() else { return false };
+        let key = format!("import:{py}:{}", modules.join(","));
         self.ctx.facts.check(&key, || {
             let code = format!("import {}", modules.join(", "));
             succeeds(&py, &["-c", &code])
@@ -246,7 +310,7 @@ impl CapabilityTool {
 
     fn choice(&self, ctx: &ToolContext) -> Option<(Capability, Choice)> {
         let cap = self.lookup(ctx)?;
-        let facts = ContextFacts { ctx, broker: ctx.broker.as_deref(), exclude: &[] };
+        let facts = ContextFacts::new(&cap, ctx, ctx.broker.as_deref(), &[]);
         let choice = choose(&cap, &facts).ok()?;
         Some((cap, choice))
     }
@@ -346,8 +410,11 @@ async fn run(cap: &Capability, input: Value, ctx: &ToolContext) -> ToolOutput {
         Ok(d) => d,
         Err(e) => return ToolOutput::err(format!("couldn't create the output folder: {e}")),
     };
+    if let Some(note) = prepare_env(cap, ctx, broker).await {
+        notes.push(note);
+    }
     for _ in 0..MAX_METHODS {
-        let facts = ContextFacts { ctx, broker, exclude: &failed };
+        let facts = ContextFacts::new(cap, ctx, broker, &failed);
         let choice = match choose(cap, &facts) {
             Ok(c) => c,
             Err(skipped) => {
@@ -478,7 +545,7 @@ async fn run_method(
             });
             let secrets: Vec<String> =
                 connection.map(|c| c.into_values().filter(|v| v.len() >= 6).collect()).unwrap_or_default();
-            run_script(&cap.dir, m, &stdin, &secrets, ctx, timeout).await
+            run_script(cap, m, &stdin, &secrets, ctx, timeout).await
         }
         MethodKind::Model => {
             let Some(b) = broker else { return Step::fail("no model is available here", true) };
@@ -607,7 +674,7 @@ async fn read_pipe(pipe: Option<impl tokio::io::AsyncRead + Unpin>) -> Vec<u8> {
 
 /// Runs a `tool` or `service` script with the JSON protocol.
 async fn run_script(
-    dir: &Path,
+    cap: &Capability,
     m: &Method,
     stdin: &Value,
     secrets: &[String],
@@ -615,9 +682,9 @@ async fn run_script(
     timeout: Duration,
 ) -> Step {
     let Some(entry) = &m.entry else { return Step::fail("no script", false) };
-    let script = dir.join(entry);
+    let script = cap.dir.join(entry);
     let program = match script.extension().and_then(|e| e.to_str()) {
-        Some("py") => match ctx.facts.python() {
+        Some("py") => match python_for(cap, ctx) {
             Some(p) => p,
             None => return Step::fail("Python isn't installed", true),
         },
@@ -633,6 +700,9 @@ async fn run_script(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    if let Some(nm) = node_path_for(cap) {
+        cmd.env("NODE_PATH", nm);
+    }
     let guard = ctx.write_guard().then(|| WriteGuard::for_project(ctx.root()));
     let GuardedChild { mut child, tree, .. } = match process::spawn(&mut cmd, guard.as_ref()) {
         Ok(g) => g,
@@ -743,7 +813,7 @@ fn output(cap: &Capability, choice: &Choice, step: Step, skipped: &[String], ctx
 
 /// What would run for `cap` here now, or why nothing can.
 pub fn preview(cap: &Capability, ctx: &ToolContext) -> Result<Choice, Vec<(String, String)>> {
-    choose(cap, &ContextFacts { ctx, broker: ctx.broker.as_deref(), exclude: &[] })
+    choose(cap, &ContextFacts::new(cap, ctx, ctx.broker.as_deref(), &[]))
 }
 
 /// One tool per capability in the project's catalog, skipping names the built-in tools use.

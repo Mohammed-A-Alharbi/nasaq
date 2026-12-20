@@ -7,6 +7,57 @@ mod images;
 mod openai;
 mod sse;
 
+/// A tool's schema in the shape every provider accepts, and its description to match.
+///
+/// Providers' function-calling APIs take one plain object schema: Anthropic rejects
+/// `oneOf`/`anyOf`/`allOf` at the top level (HTTP 400), OpenAI's strict mode does too, and
+/// several OpenAI-compatible servers choke on `$schema` or a missing `type`. A Hirfa or MCP
+/// server may still write the natural schema; this keeps every property and says the rule in
+/// words instead. NASAQ itself still checks the full schema when the tool runs.
+pub fn portable_tool(description: &str, schema: &Value) -> (String, Value) {
+    let Some(obj) = schema.as_object() else {
+        return (description.to_string(), serde_json::json!({ "type": "object" }));
+    };
+    let mut out = obj.clone();
+    out.remove("$schema");
+    out.remove("$id");
+    out.remove("title");
+    let mut notes: Vec<String> = Vec::new();
+    for (key, word) in [("oneOf", "exactly one of"), ("anyOf", "at least one of"), ("allOf", "all of")] {
+        let Some(branches) = out.remove(key) else { continue };
+        let mut options: Vec<String> = Vec::new();
+        for b in branches.as_array().into_iter().flatten() {
+            // Fold each branch's properties in, so nothing the model may send goes missing.
+            if let Some(props) = b.get("properties").and_then(Value::as_object) {
+                let all = out.entry("properties").or_insert_with(|| serde_json::json!({}));
+                if let Some(all) = all.as_object_mut() {
+                    for (k, v) in props {
+                        all.entry(k.clone()).or_insert_with(|| v.clone());
+                    }
+                }
+            }
+            let req: Vec<&str> =
+                b.get("required").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+            if !req.is_empty() {
+                options.push(req.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(" + "));
+            } else if let Some(d) = b.get("description").and_then(Value::as_str) {
+                options.push(d.to_string());
+            }
+        }
+        if !options.is_empty() {
+            notes.push(format!("Give {word}: {}.", options.join("; ")));
+        }
+    }
+    out.entry("type").or_insert_with(|| serde_json::json!("object"));
+    out.entry("properties").or_insert_with(|| serde_json::json!({}));
+    let description = if notes.is_empty() {
+        description.to_string()
+    } else {
+        format!("{} {}", description.trim_end(), notes.join(" "))
+    };
+    (description, Value::Object(out))
+}
+
 pub use images::{GeneratedImage, ImageRequest, ImageResult, InputImage, MAX_IMAGES, generate_image};
 
 use std::collections::BTreeMap;
@@ -198,5 +249,54 @@ pub(crate) mod test_util {
                 _ => None,
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod portable_tests {
+    use super::portable_tool;
+    use serde_json::json;
+
+    #[test]
+    fn top_level_combinators_become_words_and_keep_every_property() {
+        let schema = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "x",
+            "type": "object",
+            "properties": { "path": { "type": "string" } },
+            "oneOf": [ { "required": ["html"], "properties": { "html": { "type": "string" } } }, { "required": ["markdown"] } ],
+        });
+        let (d, s) = portable_tool("Make a PDF.", &schema);
+        assert!(s.get("oneOf").is_none() && s.get("$schema").is_none() && s.get("title").is_none());
+        assert_eq!(s["type"], "object");
+        assert!(s["properties"]["html"].is_object() && s["properties"]["path"].is_object());
+        assert_eq!(d, "Make a PDF. Give exactly one of: `html`; `markdown`.");
+    }
+
+    #[test]
+    fn a_plain_schema_is_left_as_it_is() {
+        let schema = json!({ "type": "object", "properties": { "q": { "type": "string" } }, "required": ["q"] });
+        assert_eq!(portable_tool("d", &schema), ("d".to_string(), schema));
+        assert_eq!(portable_tool("d", &json!(true)).1, json!({ "type": "object" }));
+    }
+
+    /// Every built-in Hirfa's capability schemas must reach providers in a form they accept.
+    #[test]
+    fn every_built_in_capability_schema_is_portable() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hiraf");
+        let mut n = 0;
+        for hirfa in std::fs::read_dir(&root).unwrap().flatten() {
+            let Ok(files) = std::fs::read_dir(hirfa.path().join("capabilities")) else { continue };
+            for f in files.flatten() {
+                let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f.path()).unwrap()).unwrap();
+                let (_, s) = portable_tool("d", &v);
+                for k in ["oneOf", "anyOf", "allOf", "$schema"] {
+                    assert!(s.get(k).is_none(), "{}: {k} left at the top", f.path().display());
+                }
+                assert_eq!(s["type"], "object", "{}", f.path().display());
+                n += 1;
+            }
+        }
+        assert!(n >= 8, "found only {n} capability schemas");
     }
 }

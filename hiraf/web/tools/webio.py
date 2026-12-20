@@ -120,6 +120,29 @@ def get_json(url: str, headers: dict[str, str] | None = None, timeout: float = 2
         raise Fail("the service did not answer with JSON", "next") from None
 
 
+def post_json(url: str, payload: Any, headers: dict[str, str] | None = None, timeout: float = 20) -> Any:
+    """POST `payload` as JSON to `url` and parse the JSON answer. Raises HttpError or OSError."""
+    request = urllib.request.Request(
+        url, data=json.dumps(payload).encode("utf-8"), method="POST",
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json",
+                 "Accept-Encoding": "gzip, deflate", **(headers or {})})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(DEFAULT_MAX_BYTES)
+            encoding = response.headers.get("Content-Encoding")
+    except urllib.error.HTTPError as exc:
+        body = b""
+        try:
+            body = _decode_body(exc.read(4096), exc.headers.get("Content-Encoding"))
+        except (OSError, zlib.error, EOFError):
+            pass
+        raise HttpError(exc.code, str(exc.reason), body.decode("utf-8", "replace")[:500]) from None
+    try:
+        return json.loads(_decode_body(raw, encoding).decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError, OSError, zlib.error):
+        raise Fail("the service did not answer with JSON", "next") from None
+
+
 def service_fail(exc: Exception, service: str) -> Fail:
     """Turn a network or HTTP error into a protocol failure for `service`."""
     if isinstance(exc, Fail):
