@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Saved conversations
+    branch: feat/cli-saved-sessions
+    areas: [L8]
+    summary: >-
+      Every conversation is saved after each request, per project folder, as one JSON file (atomic
+      write, schema version, no keys). `nasaq -c` continues the latest, `nasaq -r [id]` resumes one
+      (a list to choose from without an id), `/resume` does the same inside a session and shows where
+      it left off, `/clear` starts a new conversation, `nasaq sessions` lists them, and
+      `--no-session-persistence` turns saving off. Token counts are per conversation.
+
+  - date: 2026-12-20
     title: NASAQ Hub as plain HTML/CSS/JS with JSON data files
     branch: feat/hub-plain-web
     areas: [hub, docs, ci]

@@ -37,6 +37,7 @@ scripts/install.sh                                             # Linux
 ```bash
 nasaq provider add                    # paste any API key; the provider is detected
 cd ~/code/my-app && nasaq             # interactive session in this folder
+nasaq -c                              # continue the last conversation here (nasaq -r to choose)
 nasaq --skip-permissions              # no approval prompts (deny rules still apply)
 nasaq -p "How is this project structured?" --permission-mode plan
 nasaq --help                          # every option

@@ -7,7 +7,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Milestone | Layer | Progress |
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
-| [M0 Kernel](#m0-kernel) | L0 | 4/14 |
+| [M0 Kernel](#m0-kernel) | L0 | 5/15 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/8 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 0/8 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/5 |
@@ -51,6 +51,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts | Windows verified end to end; Linux in CI |
 | ✅ done | Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt | Driven in ConPTY on Windows; Linux terminal to check by hand |
 | ✅ done | Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q | Driven in ConPTY on Windows; Linux terminal to check by hand |
+| ✅ done | Saved conversations: --continue, --resume, /resume, nasaq sessions | JSON file per conversation for now; moves into nasaq-storage with M0 |
 | ⚪ to do | CLI: project new / list / open |  |
 | ⚪ to do | Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme |  |
 | ⚪ to do | Canvas C1: pan/zoom surface, static nodes and edges, minimap |  |

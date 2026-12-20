@@ -90,6 +90,9 @@ and `sudo -n`, and gives you the command when a password is needed.
 |---|---|---|
 | `[PROMPT]` | | First message; with `-p`, the whole task |
 | `-p`, `--print` | | Answer once and exit. Piped stdin is appended to the prompt |
+| `-c`, `--continue` | | Continue the most recent conversation in this folder |
+| `-r`, `--resume [ID]` | | Resume a saved conversation by ID (or the start of it); with no ID, choose from a list |
+| `--no-session-persistence` | | Don't save this conversation |
 | `-C`, `--cwd <DIR>` | | Folder to work in (default: current folder) |
 | `--provider <NAME>` | `NASAQ_PROVIDER` | Which connected provider to use |
 | `--model <ID>` | `NASAQ_MODEL` | Model ID (default: the provider's default) |
@@ -108,8 +111,19 @@ and `sudo -n`, and gives you the command when a password is needed.
 | `--theme <T>` | `NASAQ_THEME` | `night` (dark terminals, default) or `day` (light terminals) |
 | `--color <WHEN>` | `NASAQ_COLOR` | `auto` (default), `always`, `never`. `NO_COLOR` also turns colour off |
 | | `NASAQ_CONFIG` | Use another config file (tests, separate profiles) |
+| | `NASAQ_DATA` | Use another data folder for saved conversations |
 
-Subcommands: `nasaq provider add | list | models | default | remove | catalog`, `nasaq doctor`.
+Subcommands: `nasaq provider add | list | models | default | remove | catalog`, `nasaq sessions`,
+`nasaq doctor`.
+
+## Saved conversations
+
+Every conversation is saved after each request, per project folder, in
+`%LOCALAPPDATA%\nasaq\sessions\` (Windows) or `~/.local/share/nasaq/sessions/` (Linux). They hold
+the messages, model and token counts, never keys. `nasaq sessions` lists them for the current folder;
+`nasaq -c` continues the latest and `nasaq -r` lets you pick one. A resumed conversation keeps its own
+provider and model unless you pass `--provider` or `--model`. With `-p --output-format json`, the result
+includes `session_id`.
 
 ## Permissions
 
@@ -158,9 +172,10 @@ Type `/` to open the command list; ↑ ↓ and Enter (or Tab) to pick.
 | `/model` | Choose from the provider's models (filter by typing); saved as the default. `/model <id>` sets one directly |
 | `/provider` | Switch to another connected provider, or add one by pasting an API key |
 | `/mode` | Choose the permission mode (`/mode auto` sets it directly) |
-| `/clear` | Start the conversation over and clear the screen |
+| `/resume` | Choose an earlier conversation in this folder (`/resume <id>` opens one directly) |
+| `/clear` | Start a new conversation and clear the screen (the old one stays saved) |
 | `/copy` | Copy the last answer |
-| `/usage` | Tokens used in this session |
+| `/usage` | Tokens used in this conversation |
 | `/help` | Commands and keys |
 | `/exit` | Quit (also Ctrl+Q) |
 

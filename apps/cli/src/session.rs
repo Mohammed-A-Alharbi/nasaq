@@ -13,16 +13,17 @@ use anyhow::Result;
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures_util::future::BoxFuture;
 use nasaq_agent_runtime::{AgentEvent, AgentIo, Approval, ApprovalRequest, StopReason};
-use nasaq_domain::Subject;
+use nasaq_domain::{Message, Part, Role, Subject};
 use nasaq_policy::Mode;
 use nasaq_providers::{ProviderManifest, Registry};
 use nasaq_tools::render_todos;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
-use crate::chat::{ChatOpts, Session, build_system, open_with, run_turn};
+use crate::chat::{ChatOpts, Resume, Session, build_system, open_for, open_with, run_turn, wanted_transcript};
 use crate::config::Config;
 use crate::provider;
+use crate::transcript;
 use crate::tui::buf::{Buf, layout};
 use crate::tui::picker::{Item, Picker};
 use crate::tui::term::{self, Clipboard, Frame, Live, fit, spread, wrap};
@@ -35,15 +36,16 @@ const COMMANDS: &[(&str, &str)] = &[
     ("/model", "choose the model"),
     ("/provider", "switch provider or paste a new API key"),
     ("/mode", "choose the permission mode"),
-    ("/clear", "start the conversation over"),
+    ("/resume", "continue an earlier conversation"),
+    ("/clear", "start a new conversation"),
     ("/copy", "copy the last answer"),
-    ("/usage", "tokens used in this session"),
+    ("/usage", "tokens used in this conversation"),
     ("/help", "commands and keys"),
     ("/exit", "quit (ctrl+q)"),
 ];
 
 /// Commands that run as soon as they are picked from the list (the others take an argument).
-const NO_ARGS: &[&str] = &["/model", "/provider", "/mode", "/clear", "/copy", "/usage", "/help", "/exit"];
+const NO_ARGS: &[&str] = &["/model", "/provider", "/mode", "/resume", "/clear", "/copy", "/usage", "/help", "/exit"];
 
 const HELP: &str = "\
 Keys
@@ -58,7 +60,8 @@ Keys
 
 Commands
   /model             choose the model         /provider    switch provider or add a key
-  /mode              permission mode          /clear       start over
+  /mode              permission mode          /clear       new conversation
+  /resume            earlier conversations    (saved after every request; `nasaq -c` continues the last)
   /copy              copy the last answer     /usage       tokens used
   /exit              quit";
 
@@ -123,6 +126,7 @@ enum InputKind {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum PickKind {
+    Resume,
     Approval,
     Trust,
     Mode,
@@ -1068,13 +1072,22 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
             ]);
         }
     }
+    if let Some(warning) = s.persist() {
+        app.say(warning, pal.warning);
+    }
 }
 
 /// Switch the session to another provider or model, keeping the conversation.
 fn reopen(app: &mut App, ctx: &mut Ctx<'_>, provider: &str, model: Option<String>) -> Result<()> {
-    let messages = ctx.s.as_ref().map(|s| s.agent.messages.clone()).unwrap_or_default();
+    let saved = ctx.s.as_mut().map(|s| {
+        s.transcript.messages = s.agent.messages.clone();
+        s.transcript.usage = s.agent.usage;
+        s.transcript.clone()
+    });
     let mut s = open_with(ctx.http, ctx.opts, Some(provider), model, Some(app.mode))?;
-    s.agent.messages = messages;
+    if let Some(t) = saved {
+        s.attach(t);
+    }
     app.provider = s.provider_name.clone();
     app.model = s.agent.cfg.model.clone();
     ctx.s = Some(s);
@@ -1102,12 +1115,16 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
         "/help" => app.say(HELP, pal.muted),
         "/clear" => {
             if let Some(s) = ctx.s.as_mut() {
-                s.agent.clear();
+                s.start_fresh();
             }
+            app.total_in = 0;
+            app.total_out = 0;
             app.live.clear();
             term::clear_screen();
             app.header();
         }
+        "/resume" if !arg.is_empty() => resume(app, ctx, arg),
+        "/resume" => open_resume_picker(app),
         "/copy" => {
             if app.last_answer.is_empty() {
                 app.notify("No answer to copy yet");
@@ -1118,7 +1135,7 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
             }
         }
         "/usage" => {
-            let msg = format!("Tokens this session: {} in · {} out", app.total_in, app.total_out);
+            let msg = format!("Tokens in this conversation: {} in · {} out", app.total_in, app.total_out);
             app.say(msg, pal.muted);
         }
         "/mode" => match Mode::parse(arg) {
@@ -1227,9 +1244,115 @@ fn set_mode(app: &mut App, m: Mode) {
     app.print(&[line]);
 }
 
+/// Show the saved conversations for this folder to choose from.
+fn open_resume_picker(app: &mut App) {
+    let pal = app.look.pal;
+    let list = std::env::current_dir().map_err(anyhow::Error::from).and_then(|d| transcript::list(&d));
+    let list = match list {
+        Ok(l) if !l.is_empty() => l,
+        Ok(_) => return app.say("No saved conversations in this folder yet.", pal.muted),
+        Err(e) => return app.say(format!("Couldn't read saved conversations: {e:#}"), pal.danger),
+    };
+    let now = transcript::now_unix();
+    let items = list
+        .iter()
+        .map(|c| {
+            let n = if c.requests == 1 { "1 request".to_string() } else { format!("{} requests", c.requests) };
+            let title = if c.title.is_empty() { "(no text)".to_string() } else { c.title.clone() };
+            Item::new(title, format!("{} · {n}", transcript::ago(c.updated_unix, now)), c.id.clone())
+        })
+        .collect();
+    app.pick = Some(Pick {
+        kind: PickKind::Resume,
+        title: "Resume a conversation".into(),
+        warn: false,
+        body: vec![],
+        picker: Picker::new(items, true),
+        hint: "type to filter · ↑↓ · enter to resume · esc to cancel",
+    });
+}
+
+/// Switch to saved conversation `id` and show where it left off.
+fn resume(app: &mut App, ctx: &mut Ctx<'_>, id: &str) {
+    let pal = app.look.pal;
+    let Some(s) = ctx.s.as_mut() else {
+        return app.notify("Connect a model first: paste an API key");
+    };
+    let t = match std::env::current_dir().map_err(anyhow::Error::from).and_then(|d| transcript::load(&d, id)) {
+        Ok(t) => t,
+        Err(e) => return app.say(format!("{e:#}"), pal.danger),
+    };
+    if let Some(warning) = s.persist() {
+        app.say(warning, pal.warning);
+    }
+    s.attach(t);
+    app.live.clear();
+    term::clear_screen();
+    app.header();
+    replay(app, s);
+}
+
+/// Print the end of the conversation `s` holds, so a resumed session shows where it left off.
+fn replay(app: &mut App, s: &Session) {
+    const SHOWN: usize = 30;
+    let look = app.look;
+    let pal = look.pal;
+    let msgs: &[Message] = &s.agent.messages;
+    let failed: std::collections::HashSet<&str> = msgs
+        .iter()
+        .flat_map(|m| &m.parts)
+        .filter_map(|p| match p {
+            Part::ToolResult { call_id, is_error: true, .. } => Some(call_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let skip = msgs.len().saturating_sub(SHOWN);
+    if skip > 0 {
+        app.say(format!("  … {skip} earlier messages"), pal.subtle);
+    }
+    for m in &msgs[skip..] {
+        for part in &m.parts {
+            match (m.role, part) {
+                (Role::User, Part::Text { text }) => app.echo_user(text),
+                (Role::Assistant, Part::Text { text }) => {
+                    for line in text.lines() {
+                        app.text_line(line.trim_end_matches('\r'));
+                    }
+                    app.end_text();
+                }
+                (Role::Assistant, Part::ToolCall { id, name, arguments }) if name != "todo_write" => {
+                    let what = ["path", "command", "pattern"]
+                        .iter()
+                        .find_map(|k| arguments.get(k).and_then(|v| v.as_str()))
+                        .map(|w| w.lines().next().unwrap_or("").to_string())
+                        .unwrap_or_default();
+                    let dot = if failed.contains(id.as_str()) { pal.danger } else { pal.success };
+                    let line = format!(
+                        "{} {}{}",
+                        look.paint(dot, "●"),
+                        look.paint(pal.bold, tool_label(name)),
+                        look.paint(pal.muted, format!("({})", truncate_to_width(&what, 100)))
+                    );
+                    app.print(&[String::new(), line]);
+                }
+                _ => {}
+            }
+        }
+    }
+    app.total_in = s.agent.usage.input_tokens;
+    app.total_out = s.agent.usage.output_tokens;
+    let t = &s.transcript;
+    let now = transcript::now_unix();
+    app.print(&[
+        String::new(),
+        look.paint(pal.subtle, format!("◆ Resumed {} · last active {}", t.id, transcript::ago(t.updated_unix, now))),
+    ]);
+}
+
 async fn on_picked(app: &mut App, ctx: &mut Ctx<'_>, kind: PickKind, value: String) {
     let pal = app.look.pal;
     match kind {
+        PickKind::Resume => resume(app, ctx, &value),
         PickKind::Mode => {
             if let Some(m) = Mode::parse(&value) {
                 set_mode(app, m);
@@ -1418,8 +1541,14 @@ pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) 
     let mut ctx = Ctx { http, opts: &opts, s: None };
     let has_provider = Config::load().map(|c| !c.providers.is_empty()).unwrap_or(false);
     let mut failure = None;
+    let mut wanted = None;
     if has_provider {
-        match open_with(http, &opts, opts.provider.as_deref(), opts.model.clone(), mode) {
+        match wanted_transcript(&opts) {
+            Ok(t) => wanted = t,
+            // e.g. `--continue` in a folder with nothing saved: say so and start a new one.
+            Err(e) => failure = Some(e),
+        }
+        match open_for(http, &opts, wanted, mode) {
             Ok(s) => {
                 app.mode = s.agent.mode();
                 app.bypass_allowed |= app.mode == Mode::Bypass;
@@ -1434,8 +1563,16 @@ pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) 
         app.kind = InputKind::Key;
     }
     app.header();
+    if let Some(s) = ctx.s.as_ref()
+        && !s.agent.messages.is_empty()
+    {
+        replay(&mut app, s);
+    }
     if let Some(e) = failure {
         app.say(format!("✗ {e:#}"), look.pal.danger);
+    }
+    if ctx.s.is_some() && opts.resume == Resume::Pick {
+        open_resume_picker(&mut app);
     }
     if let Some(f) = first {
         app.queue.push_back(f);
@@ -1476,9 +1613,18 @@ pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) 
     app.live.clear();
     let bye = look.paint(
         look.pal.subtle,
-        format!("↑ {} ↓ {} tokens this session", compact_count(app.total_in), compact_count(app.total_out)),
+        format!("↑ {} ↓ {} tokens in this conversation", compact_count(app.total_in), compact_count(app.total_out)),
     );
     app.live.print(&bye, &Frame::default());
+    if let Some(s) = ctx.s.as_mut()
+        && !s.agent.messages.is_empty()
+        && opts.persist
+        && s.persist().is_none()
+        && s.saved
+    {
+        let hint = look.paint(look.pal.subtle, format!("Resume this conversation: nasaq --resume {}", s.transcript.id));
+        app.live.print(&hint, &Frame::default());
+    }
     term::set_title("nasaq");
     drop(term);
     Ok(())

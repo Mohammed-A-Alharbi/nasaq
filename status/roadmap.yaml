@@ -35,6 +35,7 @@ milestones:
       - { title: "Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts", status: done, note: "Windows verified end to end; Linux in CI" }
       - { title: "Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
       - { title: "Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q", status: done, note: "Driven in ConPTY on Windows; Linux terminal to check by hand" }
+      - { title: "Saved conversations: --continue, --resume, /resume, nasaq sessions", status: done, note: "JSON file per conversation for now; moves into nasaq-storage with M0" }
       - { title: "CLI: project new / list / open", status: todo }
       - { title: "Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme", status: todo }
       - { title: "Canvas C1: pan/zoom surface, static nodes and edges, minimap", status: todo }

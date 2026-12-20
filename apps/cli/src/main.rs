@@ -5,6 +5,7 @@ mod config;
 mod provider;
 mod session;
 mod style;
+mod transcript;
 mod tui;
 
 use std::io::{IsTerminal, Read};
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
-use chat::{ChatOpts, CliMode, OutputFormat, Rules};
+use chat::{ChatOpts, CliMode, OutputFormat, Resume, Rules};
 use style::{ColorWhen, Theme};
 
 const EXAMPLES: &str = "\
@@ -21,6 +22,8 @@ Examples:
   nasaq                                   start a session in the current folder
   nasaq \"explain this project\"            start a session with a first message
   nasaq -C ~/code/app --skip-permissions  work in another folder without approvals
+  nasaq -c                                continue the last conversation in this folder
+  nasaq -r                                choose an earlier conversation to resume
   nasaq -p \"fix the failing test\"         answer once and exit (scripts, CI)
   git diff | nasaq -p \"review this\"       piped input is added to the prompt
   nasaq --allowed-tools \"shell_run(cargo test*) fs_write(src/**)\"
@@ -46,6 +49,15 @@ struct Cli {
     /// Answer once and exit (headless). Piped input is appended to the prompt.
     #[arg(short = 'p', long = "print")]
     print: bool,
+    /// Continue the most recent conversation in this folder.
+    #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
+    continue_last: bool,
+    /// Resume a saved conversation by ID; with no ID, choose from a list.
+    #[arg(short = 'r', long, value_name = "ID", num_args = 0..=1, default_missing_value = "")]
+    resume: Option<String>,
+    /// Don't save this conversation (it can't be resumed later).
+    #[arg(long)]
+    no_session_persistence: bool,
     /// Folder to work in (default: the current folder).
     #[arg(short = 'C', long = "cwd", value_name = "DIR")]
     cwd: Option<PathBuf>,
@@ -109,6 +121,8 @@ enum Command {
     /// Manage model providers (paste an API key to connect).
     #[command(subcommand)]
     Provider(ProviderCmd),
+    /// List the saved conversations for this folder (resume with `nasaq -r <ID>`).
+    Sessions,
     /// Check the local setup.
     Doctor,
 }
@@ -184,6 +198,13 @@ async fn run() -> Result<()> {
             deny: cli.disallowed_tools.clone(),
         },
         verbose: cli.verbose,
+        resume: match (&cli.resume, cli.continue_last) {
+            (Some(id), _) if id.trim().is_empty() => Resume::Pick,
+            (Some(id), _) => Resume::Id(id.trim().to_string()),
+            (None, true) => Resume::Latest,
+            (None, false) => Resume::New,
+        },
+        persist: !cli.no_session_persistence,
     };
 
     match cli.command {
@@ -201,6 +222,7 @@ async fn run() -> Result<()> {
                 Ok(())
             }
         },
+        Some(Command::Sessions) => sessions(),
         Some(Command::Doctor) => doctor(),
         None if cli.print => chat::headless(&http, headless_prompt(cli.prompt)?, opts).await,
         None => chat::interactive(&http, cli.prompt, opts).await,
@@ -222,6 +244,30 @@ fn headless_prompt(arg: Option<String>) -> Result<String> {
     Ok(prompt)
 }
 
+fn sessions() -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let cwd = std::env::current_dir()?;
+    let list = transcript::list(&cwd)?;
+    if list.is_empty() {
+        println!("{}", paint(p().muted, "No saved conversations in this folder yet."));
+        return Ok(());
+    }
+    let now = transcript::now_unix();
+    for s in &list {
+        println!(
+            "{}  {:>9}  {:>3} {}  {}",
+            paint(p().primary, &s.id),
+            transcript::ago(s.updated_unix, now),
+            s.requests,
+            if s.requests == 1 { "request " } else { "requests" },
+            s.title
+        );
+    }
+    println!("{}", paint(p().muted, "Resume one with `nasaq -r <ID>`, or the latest with `nasaq -c`."));
+    Ok(())
+}
+
 fn doctor() -> Result<()> {
     use anstream::println;
     use style::{p, paint};
@@ -229,6 +275,7 @@ fn doctor() -> Result<()> {
     println!("os: {} / {}", std::env::consts::OS, std::env::consts::ARCH);
     println!("workspace: {}", std::env::current_dir()?.display());
     println!("config: {}", config::Config::path()?.display());
+    println!("conversations: {}", transcript::folder_for(&std::env::current_dir()?)?.display());
     let cfg = config::Config::load()?;
     println!("providers: {}", cfg.providers.len());
     for prov in &cfg.providers {
@@ -280,6 +327,16 @@ mod tests {
         assert_eq!(c.cwd, Some(PathBuf::from("some/dir")));
         assert_eq!(parse(&["explain this"]).prompt.as_deref(), Some("explain this"));
         assert!(matches!(parse(&["provider", "list"]).command, Some(Command::Provider(ProviderCmd::List))));
+    }
+
+    #[test]
+    fn continue_and_resume() {
+        assert!(parse(&["-c"]).continue_last);
+        assert_eq!(parse(&["--resume", "abc-12"]).resume.as_deref(), Some("abc-12"));
+        assert_eq!(parse(&["-r"]).resume.as_deref(), Some(""), "no id means choose from a list");
+        assert!(parse(&["--no-session-persistence", "-p", "hi"]).no_session_persistence);
+        assert!(Cli::try_parse_from(["nasaq", "-c", "-r", "x"]).is_err());
+        assert!(matches!(parse(&["sessions"]).command, Some(Command::Sessions)));
     }
 
     #[test]

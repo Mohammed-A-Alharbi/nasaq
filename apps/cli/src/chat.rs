@@ -4,7 +4,7 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::Path;
 
 use anstream::{eprint, eprintln, print, println};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use futures_util::future::BoxFuture;
 use nasaq_agent_runtime::{
     Agent, AgentConfig, AgentEvent, AgentIo, Approval, ApprovalRequest, GatewayModel, StopReason, system_prompt,
@@ -17,6 +17,7 @@ use nasaq_tools::{ToolContext, render_todos, shell_name};
 use crate::config::Config;
 use crate::provider::connect;
 use crate::style::{p, paint};
+use crate::transcript::{self, Transcript};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum OutputFormat {
@@ -52,6 +53,20 @@ pub struct Rules {
     pub deny: Vec<String>,
 }
 
+/// Which conversation a session starts with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Resume {
+    /// A new conversation.
+    #[default]
+    New,
+    /// The most recent one in this folder (`--continue`).
+    Latest,
+    /// A saved one by id (`--resume <id>`).
+    Id(String),
+    /// Choose from a list (`--resume` with no id; interactive only).
+    Pick,
+}
+
 pub struct ChatOpts {
     pub provider: Option<String>,
     pub model: Option<String>,
@@ -64,12 +79,93 @@ pub struct ChatOpts {
     pub no_tools: bool,
     pub rules: Rules,
     pub verbose: bool,
+    pub resume: Resume,
+    /// Save the conversation after each request.
+    pub persist: bool,
 }
 
 pub(crate) struct Session {
     pub(crate) agent: Agent<GatewayModel>,
     pub(crate) provider_name: String,
     key: Option<String>,
+    /// The saved form of this conversation.
+    pub(crate) transcript: Transcript,
+    persist: bool,
+    /// A save already failed once; don't repeat the warning every request.
+    save_warned: bool,
+    /// The last save worked, so the conversation can be resumed.
+    pub(crate) saved: bool,
+}
+
+impl Session {
+    /// Continue a saved conversation in this session.
+    pub(crate) fn attach(&mut self, t: Transcript) {
+        self.agent.messages = t.messages.clone();
+        self.agent.usage = t.usage;
+        self.transcript = t;
+    }
+
+    /// Start a new conversation (the previous one stays saved).
+    pub(crate) fn start_fresh(&mut self) {
+        self.agent.clear();
+        self.agent.usage = Default::default();
+        let cwd = std::env::current_dir().unwrap_or_default();
+        self.transcript = Transcript::new(&cwd, &self.provider_name, &self.agent.cfg.model);
+    }
+
+    /// Save the conversation. Returns a warning the first time saving fails.
+    pub(crate) fn persist(&mut self) -> Option<String> {
+        if !self.persist {
+            return None;
+        }
+        let t = &mut self.transcript;
+        t.messages = self.agent.messages.clone();
+        t.usage = self.agent.usage;
+        t.provider = self.provider_name.clone();
+        t.model = self.agent.cfg.model.clone();
+        let result = t.save();
+        self.saved = result.is_ok();
+        match result {
+            Ok(()) => None,
+            Err(_) if self.save_warned => None,
+            Err(e) => {
+                self.save_warned = true;
+                Some(format!("Couldn't save this conversation, so it can't be resumed: {e:#}"))
+            }
+        }
+    }
+}
+
+/// The saved conversation `opts.resume` asks for, if any. `Pick` is left to the caller.
+pub(crate) fn wanted_transcript(opts: &ChatOpts) -> Result<Option<Transcript>> {
+    let cwd = std::env::current_dir()?;
+    Ok(match &opts.resume {
+        Resume::New | Resume::Pick => None,
+        Resume::Latest => Some(transcript::latest(&cwd)?),
+        Resume::Id(id) => Some(transcript::load(&cwd, id)?),
+    })
+}
+
+/// Open a session for `t`: its own provider and model unless the command line chose others.
+pub(crate) fn open_for(
+    http: &reqwest::Client,
+    opts: &ChatOpts,
+    t: Option<Transcript>,
+    mode: Option<Mode>,
+) -> Result<Session> {
+    let flags_chose = opts.provider.is_some() || opts.model.is_some();
+    let saved = t
+        .as_ref()
+        .filter(|_| !flags_chose)
+        .filter(|t| Config::load().map(|c| c.find(&t.provider).is_some()).unwrap_or(false));
+    let mut s = match saved {
+        Some(t) => open_with(http, opts, Some(&t.provider.clone()), Some(t.model.clone()), mode)?,
+        None => open_with(http, opts, opts.provider.as_deref(), opts.model.clone(), mode)?,
+    };
+    if let Some(t) = t {
+        s.attach(t);
+    }
+    Ok(s)
 }
 
 pub(crate) fn build_system(root: &Path, mode: Mode, opts: &ChatOpts) -> String {
@@ -84,8 +180,12 @@ pub(crate) fn build_system(root: &Path, mode: Mode, opts: &ChatOpts) -> String {
     system
 }
 
+/// Open the session the command line asks for, in a mode where nothing can be chosen from a list.
 fn open(http: &reqwest::Client, opts: &ChatOpts) -> Result<Session> {
-    open_with(http, opts, opts.provider.as_deref(), opts.model.clone(), None)
+    if opts.resume == Resume::Pick {
+        bail!("`--resume` without an ID needs an interactive terminal; `nasaq sessions` lists the IDs");
+    }
+    open_for(http, opts, wanted_transcript(opts)?, None)
 }
 
 /// Open a session on a given provider and model (defaults from config), in `mode` if given.
@@ -120,8 +220,17 @@ pub(crate) fn open_with(
         system,
         tools_enabled: !opts.no_tools,
     };
+    let transcript = Transcript::new(&root, &prov.name, &cfg.model);
     let agent = Agent::new(GatewayModel { http: http.clone(), conn }, cfg, policy, ToolContext::new(&root)?);
-    Ok(Session { agent, provider_name: prov.name.clone(), key })
+    Ok(Session {
+        agent,
+        provider_name: prov.name.clone(),
+        key,
+        transcript,
+        persist: opts.persist,
+        save_warned: false,
+        saved: false,
+    })
 }
 
 /// Terminal (or JSON) rendering of agent events, plus approval prompts.
@@ -338,6 +447,9 @@ pub async fn headless(http: &reqwest::Client, prompt: String, opts: ChatOpts) ->
     let mut s = open(http, &opts)?;
     let mut io = CliIo::new(&opts);
     let result = run_turn(&mut s, &prompt, &mut io).await;
+    if let Some(warning) = s.persist() {
+        eprintln!("{}", paint(p().warning, warning));
+    }
     if opts.format == OutputFormat::Json {
         let out = serde_json::json!({
             "type": "result",
@@ -347,6 +459,7 @@ pub async fn headless(http: &reqwest::Client, prompt: String, opts: ChatOpts) ->
             "model": s.agent.cfg.model,
             "provider": s.provider_name,
             "permission_mode": s.agent.mode().name(),
+            "session_id": opts.persist.then(|| s.transcript.id.clone()),
             "usage": s.agent.usage,
         });
         println!("{out}");
@@ -358,8 +471,9 @@ const HELP: &str = "\
 /help                 this list
 /mode <name>          plan · ask · auto · bypass
 /model [id]           show or change the model
-/clear                start the conversation over
-/usage                tokens used in this session
+/resume [id]          continue an earlier conversation (list with `nasaq sessions`)
+/clear                start a new conversation (this one stays saved)
+/usage                tokens used in this conversation
 /exit                 quit (also Ctrl+D on Linux, Ctrl+Z then Enter on Windows)";
 
 fn banner(s: &Session) -> Result<()> {
@@ -429,8 +543,19 @@ async fn lines(mut s: Session, first: Option<String>, opts: ChatOpts) -> Result<
             ("/exit" | "/quit", _) => break,
             ("/help", _) => eprintln!("{}", paint(p().muted, HELP)),
             ("/clear", _) => {
-                s.agent.clear();
-                note("(conversation cleared)".into());
+                s.start_fresh();
+                note("(new conversation)".into());
+            }
+            ("/resume", id) => {
+                let cwd = std::env::current_dir()?;
+                let found = if id.is_empty() { transcript::latest(&cwd) } else { transcript::load(&cwd, id) };
+                match found {
+                    Ok(t) => {
+                        note(format!("(resumed {}: {})", t.id, t.title));
+                        s.attach(t);
+                    }
+                    Err(e) => note(format!("{e:#}")),
+                }
             }
             ("/model", "") => note(format!("model: {}", s.agent.cfg.model)),
             ("/model", m) => {
@@ -460,6 +585,9 @@ async fn lines(mut s: Session, first: Option<String>, opts: ChatOpts) -> Result<
                 if let Err(e) = run_turn(&mut s, line, &mut io).await {
                     io.end_line();
                     eprintln!("{}", paint(p().danger, format!("error: {e:#}")));
+                }
+                if let Some(warning) = s.persist() {
+                    eprintln!("{}", paint(p().warning, warning));
                 }
             }
         }
