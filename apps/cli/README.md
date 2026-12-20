@@ -16,7 +16,7 @@ scripts/install.sh                                             # Linux
 Both run `cargo install --path apps/cli --locked`, which puts `nasaq` in `~/.cargo/bin`. During
 development, `cargo run -- <options>` works the same way.
 
-Then connect a model once: `nasaq provider add` (paste a key; the provider is detected and the key goes
+Then run `nasaq` and paste an API key when asked, or use `nasaq provider add` (the provider is detected, you pick a model from its list, and the key goes
 to the OS keychain: Windows Credential Manager, or the Secret Service on Linux).
 
 ## Start
@@ -33,32 +33,49 @@ git diff | nasaq -p "review this diff"  # piped text is added to the prompt
 
 ## The interface
 
-In a terminal, `nasaq` opens an interactive session in the NASAQ brand colours:
+In a terminal, `nasaq` takes over the window it was started in (no new window and no full-screen
+mode): it clears the screen and draws everything in the NASAQ brand colours. Output scrolls up as in
+any terminal; the bottom of the window is redrawn in place.
 
-- **Banner**: provider, model, folder and permission mode.
-- **Input box**: rules above and below, with the **mode line** under it, for example
-  `▸▸ bypass permissions on (shift+tab to cycle)`. **Shift+Tab** cycles ask → auto → plan, plus
-  bypass if the session started with `--skip-permissions` or you typed `/mode bypass`.
-- **Tab title**: an icon showing the session state, so you can tell from another tab:
-  `◐ ◓ ◑ ◒` turning while NASAQ works, `◉ … needs you` while an approval waits, `●` when the request
-  finished, `✗` when it failed or was interrupted, `○` before the first request.
-- **Spinner line** while it works: a pulsing dot, what it is doing (`Running cargo test…`), the time
-  so far.
-- **Tool lines**: `● Run(cargo test)` followed by `⎿` and the first line of the result (`--verbose` for all).
-- **Approvals**: a menu (arrow or number keys): Yes · Yes, and don't ask again this session · No, and
-  say what to do instead.
-- **After each request**: `◆ Worked for 12s · 3.4k in · 210 out`.
+- **Trust prompt**: the first time in a folder, NASAQ asks whether to trust it (Yes is remembered;
+  in your home folder it lasts for this session only).
+- **Start screen**: the NASAQ mark, version, model and provider, and the folder, then
+  `│ Using <model> from <provider> · /model to change`.
+- **No provider yet?** The input box asks for an API key (shown as dots). NASAQ works out the
+  provider, checks the key, lists that provider's models to choose from, and saves the key to the OS
+  keychain. `/provider` → *Add a provider* does the same later.
+- **Status word** while it works: a moving word in brand colours (`Weaving…`, `Laying bricks…`),
+  then the time, tokens so far and what it is doing: `Weaving… (12s · ↓ 1.2k tokens · running cargo test)`.
+- **Status bar** under the input: the permission mode on the left (Shift+Tab cycles ask → auto →
+  plan, plus bypass if the session started with `--skip-permissions` or you chose it in `/mode`);
+  tokens used this session and the model on the right: `↑ 24k ↓ 1.8k tokens · gpt-5`.
+- **Tool lines**: `● Run(cargo test)` then `⎿` and the first line of the result (`--verbose` for all);
+  the dot is green when it worked and red when it failed.
+- **Approvals and every other choice are menus**: ↑ ↓ (or a number) and Enter; Esc to cancel. Long
+  lists (models) filter as you type.
+- **After each request**: `◆ Worked for 12s · ↓ 210 tokens`.
+- **Tab title**: `◐ ◓ ◑ ◒` turning while NASAQ works, `◉ … needs you` while an approval waits, `●` when
+  the request finished, `✗` when it failed or was stopped, `○` before the first request.
 
 | Key | What it does |
 |---|---|
-| Enter | Send (pasted text keeps its line breaks) |
-| Ctrl+J, Shift+Enter, Alt+Enter | New line |
+| Enter | Send. While NASAQ works, the message is queued and sent next |
+| Shift+Enter, Alt+Enter, Ctrl+J | New line |
+| ← → | Move; Ctrl+← → jumps by word |
+| ↑ ↓ | Move between lines; at the top or bottom, message history |
+| Shift+arrows, Ctrl+A | Select text |
+| Ctrl+C | Copy: the selection, else the line, else the last answer |
+| Ctrl+V | Paste |
+| Ctrl+S, Esc | Stop NASAQ while it works |
+| Ctrl+Q | Quit |
 | Shift+Tab | Change permission mode |
-| ↑ ↓ | History |
 | Tab | Complete a `/command` |
-| Esc | Clear the line |
-| Ctrl+C | Interrupt NASAQ while it works; on an empty line, twice to quit |
-| Ctrl+D | Quit on an empty line |
+| Ctrl+W, Ctrl+Backspace | Delete the word before the cursor |
+| Esc Esc | Clear the line |
+
+Shift+Enter needs a terminal that reports it: Windows Terminal does; on Linux, kitty, WezTerm,
+foot, Ghostty and recent GNOME Terminal do. Alt+Enter and Ctrl+J work everywhere. Copy uses the
+system clipboard, or the terminal's own clipboard (OSC 52) over SSH.
 
 With piped input, or `--output-format json|stream-json`, NASAQ uses plain lines instead.
 
@@ -134,16 +151,21 @@ and `paths`).
 
 ## In a session
 
+Type `/` to open the command list; ↑ ↓ and Enter (or Tab) to pick.
+
 | Command | What it does |
 |---|---|
-| `/help` | List the commands |
-| `/mode <plan\|ask\|auto\|bypass>` | Change the permission mode |
-| `/model [id]` | Show or change the model |
-| `/clear` | Start the conversation over |
+| `/model` | Choose from the provider's models (filter by typing); saved as the default. `/model <id>` sets one directly |
+| `/provider` | Switch to another connected provider, or add one by pasting an API key |
+| `/mode` | Choose the permission mode (`/mode auto` sets it directly) |
+| `/clear` | Start the conversation over and clear the screen |
+| `/copy` | Copy the last answer |
 | `/usage` | Tokens used in this session |
-| `/exit` | Quit (also Ctrl+D on Linux, Ctrl+Z then Enter on Windows) |
+| `/help` | Commands and keys |
+| `/exit` | Quit (also Ctrl+Q) |
 
-At an approval prompt: `y` once, `a` always for this session, `n` no, or type what to do instead.
+With plain lines (piped input), approvals are `y` once, `a` always for this session, `n` no, or text
+saying what to do instead.
 
 ## Output and colour
 

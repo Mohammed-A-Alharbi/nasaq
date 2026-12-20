@@ -1,12 +1,13 @@
 //! `nasaq provider …`: paste-a-key onboarding (plan §11.2).
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 
 use anyhow::{Context, Result, bail};
 use nasaq_providers::{AuthType, Connection, ProviderManifest, Registry, pick_default_model};
 use nasaq_secrets::{Fingerprint, SecretRef, redact};
 
 use crate::config::{Config, ProviderConnection};
+use crate::tui::picker::{Item, Picker};
 
 pub struct AddArgs {
     pub provider: Option<String>,
@@ -73,54 +74,111 @@ pub async fn add(http: &reqwest::Client, args: AddArgs) -> Result<()> {
     }
 
     // 2. Validate and discover models.
-    let conn = Connection::new(manifest, args.base_url.as_deref(), key.clone())?;
     eprint!("Checking the key… ");
     io::stderr().flush().ok();
-    let scrub = |e: &dyn std::fmt::Display| match &key {
-        Some(k) => redact(&e.to_string(), k),
-        None => e.to_string(),
-    };
-    conn.validate(http).await.map_err(|e| anyhow::anyhow!(scrub(&e)))?;
+    let (_, models) = check(http, manifest, args.base_url.as_deref(), key.clone()).await?;
     eprintln!("ok");
-    let models = match conn.discover_models(http).await {
-        Ok(m) => m,
-        Err(e) => {
-            eprintln!("warning: model discovery failed: {}", scrub(&e));
-            Vec::new()
-        }
-    };
-    let default_model = args.model.clone().or_else(|| pick_default_model(manifest, &models));
 
-    // 3. Store the key in the OS keychain; only a reference goes in config.
-    let (secret, fingerprint) = match &key {
-        Some(k) => {
-            let r = SecretRef::for_connection(&name);
-            r.store(k).context("saving the key to the OS keychain")?;
-            (Some(r), Some(Fingerprint::of(k)))
+    // 3. Pick the default model: given, chosen from a list in a terminal, or the best guess.
+    let guess = pick_default_model(manifest, &models);
+    let default_model = match args.model.clone() {
+        Some(m) => Some(m),
+        None if !models.is_empty() && io::stdin().is_terminal() && io::stderr().is_terminal() => {
+            let picker = model_picker(manifest, &models, guess.as_deref());
+            let body = vec![format!("{} models available. Type to filter.", models.len())];
+            crate::tui::pick(&format!("Choose a default model for {}", manifest.display_name), &body, picker)
+                .await?
+                .or(guess)
         }
-        None => (None, None),
+        None => guess,
     };
 
-    cfg.providers.push(ProviderConnection {
-        name: name.clone(),
-        manifest_id: manifest.id.clone(),
-        base_url: args.base_url.clone(),
-        secret,
-        fingerprint,
-        default_model: default_model.clone(),
-    });
-    if cfg.default_provider.is_none() {
-        cfg.default_provider = Some(name.clone());
-    }
-    cfg.save()?;
-
+    save(&mut cfg, manifest, &name, args.base_url.as_deref(), key.as_deref(), default_model.clone())?;
     eprintln!(
         "Added `{name}` ({} models available). Default model: {}",
         models.len(),
         default_model.as_deref().unwrap_or("(none — set with `nasaq provider default {name} --model …`)")
     );
-    eprintln!("Try:  nasaq -p \"Hello\"");
+    eprintln!("Start:  nasaq");
     Ok(())
+}
+
+/// Check a key against its provider and list the models it can use. Errors never contain the key.
+pub async fn check(
+    http: &reqwest::Client,
+    manifest: &'static ProviderManifest,
+    base_url: Option<&str>,
+    key: Option<String>,
+) -> Result<(Connection<'static>, Vec<String>)> {
+    let conn = Connection::new(manifest, base_url, key.clone())?;
+    let scrub = |e: &dyn std::fmt::Display| match &key {
+        Some(k) => redact(&e.to_string(), k),
+        None => e.to_string(),
+    };
+    conn.validate(http).await.map_err(|e| anyhow::anyhow!(scrub(&e)))?;
+    let mut models = conn.discover_models(http).await.unwrap_or_default();
+    models.sort();
+    models.dedup();
+    Ok((conn, models))
+}
+
+/// Store a connection: the key goes to the OS keychain, only a reference goes in config.
+/// The first connection becomes the default.
+pub fn save(
+    cfg: &mut Config,
+    manifest: &ProviderManifest,
+    name: &str,
+    base_url: Option<&str>,
+    key: Option<&str>,
+    default_model: Option<String>,
+) -> Result<()> {
+    let (secret, fingerprint) = match key {
+        Some(k) => {
+            let r = SecretRef::for_connection(name);
+            r.store(k).context("saving the key to the OS keychain")?;
+            (Some(r), Some(Fingerprint::of(k)))
+        }
+        None => (None, None),
+    };
+    cfg.providers.retain(|p| !p.name.eq_ignore_ascii_case(name));
+    cfg.providers.push(ProviderConnection {
+        name: name.to_string(),
+        manifest_id: manifest.id.clone(),
+        base_url: base_url.map(str::to_string),
+        secret,
+        fingerprint,
+        default_model,
+    });
+    if cfg.default_provider.is_none() {
+        cfg.default_provider = Some(name.to_string());
+    }
+    cfg.save()
+}
+
+/// A filterable model list with the suggested model first and marked.
+pub fn model_picker(manifest: &ProviderManifest, models: &[String], current: Option<&str>) -> Picker {
+    let suggested = pick_default_model(manifest, models);
+    let mut items: Vec<Item> = models
+        .iter()
+        .map(|m| {
+            let mut hint = Vec::new();
+            if Some(m.as_str()) == current {
+                hint.push("current");
+            }
+            if Some(m) == suggested.as_ref() {
+                hint.push("suggested");
+            }
+            Item::new(m.clone(), hint.join(" · "), m.clone())
+        })
+        .collect();
+    if let Some(s) = &suggested
+        && let Some(i) = items.iter().position(|it| &it.value == s)
+    {
+        let it = items.remove(i);
+        items.insert(0, it);
+    }
+    let start = current.or(suggested.as_deref()).unwrap_or("").to_string();
+    Picker::new(items, true).select_value(&start)
 }
 
 pub fn list() -> Result<()> {

@@ -85,14 +85,25 @@ pub(crate) fn build_system(root: &Path, mode: Mode, opts: &ChatOpts) -> String {
 }
 
 fn open(http: &reqwest::Client, opts: &ChatOpts) -> Result<Session> {
+    open_with(http, opts, opts.provider.as_deref(), opts.model.clone(), None)
+}
+
+/// Open a session on a given provider and model (defaults from config), in `mode` if given.
+pub(crate) fn open_with(
+    http: &reqwest::Client,
+    opts: &ChatOpts,
+    provider: Option<&str>,
+    model: Option<String>,
+    mode: Option<Mode>,
+) -> Result<Session> {
     let cfg = Config::load()?;
-    let prov = cfg.resolve(opts.provider.as_deref())?;
+    let prov = cfg.resolve(provider)?;
     let conn = connect(prov)?;
-    let model = opts.model.clone().or_else(|| prov.default_model.clone()).with_context(|| {
+    let model = model.or_else(|| prov.default_model.clone()).with_context(|| {
         format!("no model chosen; pass --model or run `nasaq provider default {} --model …`", prov.name)
     })?;
     let root = std::env::current_dir()?;
-    let mut policy = Policy::load(&root, opts.mode.map(Mode::from))?;
+    let mut policy = Policy::load(&root, mode.or(opts.mode.map(Mode::from)))?;
     for (kind, list) in
         [(RuleKind::Allow, &opts.rules.allow), (RuleKind::Ask, &opts.rules.ask), (RuleKind::Deny, &opts.rules.deny)]
     {
@@ -382,10 +393,10 @@ fn banner(s: &Session) -> Result<()> {
 }
 
 pub async fn interactive(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) -> Result<()> {
-    let s = open(http, &opts)?;
     if io::stdin().is_terminal() && io::stderr().is_terminal() && opts.format == OutputFormat::Text {
-        return crate::session::run(s, first, opts).await;
+        return crate::session::run(http, first, opts).await;
     }
+    let s = open(http, &opts)?;
     lines(s, first, opts).await
 }
 

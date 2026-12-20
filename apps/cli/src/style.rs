@@ -36,6 +36,10 @@ pub struct Palette {
     pub danger: Style,
     pub info: Style,
     pub bold: Style,
+    /// The status word's shimmer: base, middle and highlight.
+    pub shimmer: [Style; 3],
+    /// The logo's bowl (its dot uses `dot`).
+    pub bowl: Style,
 }
 
 /// Role hex values, `[night, day]`. A test checks them against brand/tokens.json.
@@ -48,6 +52,14 @@ const ROLES: [(&str, [u32; 2]); 8] = [
     ("warning", [0xE8B95A, 0x96600A]),
     ("danger", [0xF28E7C, 0xB8402D]),
     ("info", [0x94B4F5, 0x2D5FB8]),
+];
+
+/// Ramp steps used for the shimmer and the logo, `[night, day]`, as `(ramp, step)`.
+const RAMP: [(&str, &str, [u32; 2]); 4] = [
+    ("shimmer base", "tea.500 / pine.700", [0x9DB65C, 0x335145]),
+    ("shimmer mid", "tea.300 / pine.500", [0xCDDFA0, 0x5A8372]),
+    ("shimmer high", "tea.100 / pine.400", [0xEBF2D8, 0x7FA393]),
+    ("logo bowl", "pine.500 / pine.700", [0x5A8372, 0x335145]),
 ];
 
 fn fg(hex: u32) -> Style {
@@ -69,6 +81,8 @@ impl Palette {
             danger: c(6),
             info: c(7),
             bold: Style::new().effects(Effects::BOLD),
+            shimmer: [fg(RAMP[0].2[i]), fg(RAMP[1].2[i]), fg(RAMP[2].2[i])],
+            bowl: fg(RAMP[3].2[i]),
         }
     }
 }
@@ -108,6 +122,19 @@ mod tests {
             for (scheme, want) in [("dark", night), ("light", day)] {
                 let have = tokens["color"][scheme][role].as_str().unwrap_or_else(|| panic!("{scheme}.{role} missing"));
                 assert_eq!(have.to_ascii_uppercase(), format!("#{want:06X}"), "{scheme}.{role}");
+            }
+        }
+    }
+
+    #[test]
+    fn ramp_steps_match_brand_tokens() {
+        let tokens: serde_json::Value =
+            serde_json::from_str(include_str!("../../../brand/tokens.json")).expect("tokens.json parses");
+        for (what, steps, pair) in RAMP {
+            for (step, want) in steps.split(" / ").zip(pair) {
+                let (ramp, n) = step.split_once('.').expect("ramp.step");
+                let have = tokens["ramp"][ramp][n].as_str().unwrap_or_else(|| panic!("{step} missing"));
+                assert_eq!(have.to_ascii_uppercase(), format!("#{want:06X}"), "{what}: {step}");
             }
         }
     }

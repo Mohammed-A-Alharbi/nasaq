@@ -1,6 +1,18 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Terminal session v2
+    branch: feat/cli-session-v2
+    areas: [L8]
+    summary: >-
+      `nasaq` clears the window it runs in and shows a start screen with the NASAQ mark; asks once
+      whether to trust a folder; a live region with a shimmering status word (time, tokens, activity),
+      queued messages, the input box and a status bar with mode and session tokens; arrow-key menus
+      for approvals, /mode, /model (filterable, saved as default) and /provider; first run asks for an
+      API key, detects the provider and lists its models to choose; Ctrl+C copy, Ctrl+V paste, Ctrl+S
+      stop, Ctrl+Q quit, Shift+Enter new line, selection with Shift+arrows (ADR 0006 revised).
+
+  - date: 2026-12-20
     title: Terminal interface in the brand style
     branch: feat/cli-tui
     areas: [L8, L7]

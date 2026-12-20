@@ -28,6 +28,7 @@ clap.workspace = true
 anstream.workspace = true
 anstyle.workspace = true
 crossterm.workspace = true
+arboard.workspace = true
 unicode-width.workspace = true
 rpassword.workspace = true
 dirs.workspace = true

@@ -1,438 +1,1485 @@
-//! The full-screen-free terminal session (like Claude Code): banner, input box with the
-//! permission-mode line, spinner, tab-title state, approval menu, and Ctrl+C to interrupt.
-//! Used when stdin and stderr are terminals and the output format is text.
+//! The interactive session (ADR 0006), drawn inline in the user's terminal tab.
+//!
+//! One loop owns the screen. It waits on three things: keys (from a reader thread), events from
+//! the running request (through a channel), and an animation tick. Finished output is printed
+//! above a live region that holds the status word, queued messages, the input box or a menu, and
+//! the status bar with the permission mode and token counts.
 
-use std::cell::Cell;
-use std::io::{self, Write};
+use std::collections::VecDeque;
+use std::future::Future;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use futures_util::future::BoxFuture;
 use nasaq_agent_runtime::{AgentEvent, AgentIo, Approval, ApprovalRequest, StopReason};
 use nasaq_domain::Subject;
 use nasaq_policy::Mode;
+use nasaq_providers::{ProviderManifest, Registry};
 use nasaq_tools::render_todos;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::oneshot;
 
-use crate::chat::{ChatOpts, Session, build_system, run_turn};
-use crate::tui::activity::{Activity, Phase};
-use crate::tui::input::{Ask, Editor, Outcome};
+use crate::chat::{ChatOpts, Session, build_system, open_with, run_turn};
+use crate::config::Config;
+use crate::provider;
+use crate::tui::buf::{Buf, layout};
+use crate::tui::picker::{Item, Picker};
+use crate::tui::term::{self, Clipboard, Frame, Live, fit, spread, wrap};
 use crate::tui::{
-    Look, compact_count, compact_duration, menu, mode_line, next_mode, tool_activity, tool_label, truncate_to_width,
-    width,
+    Look, PickKey, compact_count, compact_duration, logo, markdown_line, mode_line, next_mode, picker_key,
+    render_picker, shimmer, tool_activity, tool_label, truncate_to_width,
 };
 
 const COMMANDS: &[(&str, &str)] = &[
-    ("/help", "commands and keys"),
-    ("/mode", "plan · ask · auto · bypass"),
-    ("/model", "show or change the model"),
+    ("/model", "choose the model"),
+    ("/provider", "switch provider or paste a new API key"),
+    ("/mode", "choose the permission mode"),
     ("/clear", "start the conversation over"),
-    ("/usage", "tokens used"),
-    ("/exit", "quit"),
+    ("/copy", "copy the last answer"),
+    ("/usage", "tokens used in this session"),
+    ("/help", "commands and keys"),
+    ("/exit", "quit (ctrl+q)"),
 ];
 
+/// Commands that run as soon as they are picked from the list (the others take an argument).
+const NO_ARGS: &[&str] = &["/model", "/provider", "/mode", "/clear", "/copy", "/usage", "/help", "/exit"];
+
 const HELP: &str = "\
-Commands
-  /help                 this list
-  /mode <name>          plan · ask · auto · bypass
-  /model [id]           show or change the model
-  /clear                start the conversation over
-  /usage                tokens used in this session
-  /exit                 quit
-
 Keys
-  enter                 send            shift+tab     change permission mode
-  ctrl+j                new line        ↑ ↓           history
-  ctrl+c                interrupt NASAQ while it works; twice on an empty line to quit
-  esc                   clear the line  tab           complete a /command";
+  enter              send                     shift+enter, alt+enter, ctrl+j   new line
+  ← → ↑ ↓            move (↑ ↓ also history)  shift+arrows, ctrl+a            select
+  ctrl+← ctrl+→      jump by word             ctrl+w                          delete word
+  ctrl+c             copy selection, line or last answer
+  ctrl+v             paste
+  ctrl+s, esc        stop NASAQ while it works
+  ctrl+q             quit
+  shift+tab          change permission mode   tab                             complete a /command
 
-/// Agent events rendered for the TUI.
-struct TuiIo {
-    look: Look,
-    activity: Activity,
-    verbose: bool,
-    /// Assistant text is streaming on the current line.
-    mid_line: bool,
-    /// Inside a block of assistant text (its dot is already printed).
-    in_text: bool,
-    feedback: Editor,
+Commands
+  /model             choose the model         /provider    switch provider or add a key
+  /mode              permission mode          /clear       start over
+  /copy              copy the last answer     /usage       tokens used
+  /exit              quit";
+
+const VERBS: &[&str] = &[
+    "Arranging",
+    "Weaving",
+    "Aligning",
+    "Composing",
+    "Ordering",
+    "Drafting",
+    "Mapping",
+    "Laying bricks",
+    "Raising walls",
+    "Measuring",
+    "Structuring",
+    "Threading",
+    "Assembling",
+    "Sketching",
+];
+
+const PLACEHOLDERS: &[&str] =
+    &["Try \"explain this project\"", "Try \"fix the failing tests\"", "Try \"add a README section for setup\""];
+
+const SPIN: [&str; 6] = ["·", "•", "●", "●", "•", "·"];
+const TITLE_SPIN: [&str; 4] = ["◐", "◓", "◑", "◒"];
+
+/// Messages from the running request to the screen loop.
+enum Ui {
+    Event(AgentEvent),
+    Approve(ApprovalRequest, oneshot::Sender<Approval>),
 }
 
-impl TuiIo {
-    fn end_line(&mut self) {
-        if self.mid_line {
-            anstream::println!();
-            self.mid_line = false;
-        }
-        self.in_text = false;
-    }
-
-    fn say(&self, line: impl std::fmt::Display) {
-        let mut err = io::stderr();
-        let _ = writeln!(err, "{line}");
-    }
+/// The agent's side of the channel.
+struct ChanIo {
+    tx: UnboundedSender<Ui>,
 }
 
-fn subject_text(subject: &Subject) -> String {
-    match subject {
-        Subject::None => String::new(),
-        Subject::Path(p) => p.clone(),
-        Subject::Command(c) => c.lines().next().unwrap_or("").to_string(),
-    }
-}
-
-impl AgentIo for TuiIo {
+impl AgentIo for ChanIo {
     fn event(&mut self, ev: &AgentEvent) {
-        let look = self.look;
-        let pal = look.pal;
-        match ev {
-            AgentEvent::TextDelta { text } => {
-                self.activity.pause();
-                let mut out = io::stdout();
-                if !self.in_text {
-                    let _ = write!(out, "\n{} ", look.paint(pal.bold, "●"));
-                    self.in_text = true;
-                }
-                let _ = write!(out, "{text}");
-                let _ = out.flush();
-                self.mid_line = !text.ends_with('\n');
-            }
-            AgentEvent::ToolStart { name, subject, .. } => {
-                self.activity.pause();
-                self.end_line();
-                if name != "todo_write" {
-                    let what = truncate_to_width(&subject_text(subject), 100);
-                    self.say(format!(
-                        "\n{} {}{}",
-                        look.paint(pal.primary, "●"),
-                        look.paint(pal.bold, tool_label(name)),
-                        look.paint(pal.muted, format!("({what})"))
-                    ));
-                }
-                self.activity.spin(&tool_activity(name, subject));
-            }
-            AgentEvent::ToolEnd { name, is_error, output, .. } => {
-                self.activity.pause();
-                if name != "todo_write" || *is_error {
-                    let lines: Vec<&str> =
-                        output.lines().filter(|l| !l.trim().is_empty() && l.trim() != "[stderr]").collect();
-                    let style = if *is_error { pal.danger } else { pal.muted };
-                    let shown: Vec<&str> =
-                        if self.verbose { lines.clone() } else { lines.iter().take(1).copied().collect() };
-                    for (i, line) in shown.iter().enumerate() {
-                        let mark = if i == 0 { "⎿" } else { " " };
-                        self.say(format!(
-                            "  {} {}",
-                            look.paint(pal.subtle, mark),
-                            look.paint(style, truncate_to_width(line, 140))
-                        ));
-                    }
-                    if shown.is_empty() {
-                        self.say(format!("  {} {}", look.paint(pal.subtle, "⎿"), look.paint(style, "(no output)")));
-                    } else if !self.verbose && lines.len() > 1 {
-                        self.say(format!(
-                            "    {}",
-                            look.paint(pal.subtle, format!("… +{} lines (--verbose shows all)", lines.len() - 1))
-                        ));
-                    }
-                }
-                self.activity.spin("Thinking");
-            }
-            AgentEvent::Todos { todos } => {
-                self.activity.pause();
-                self.end_line();
-                self.say(format!("\n{} {}", look.paint(pal.primary, "●"), look.paint(pal.bold, "Plan")));
-                for line in render_todos(todos).lines() {
-                    self.say(format!("  {}", look.paint(pal.muted, line)));
-                }
-            }
-            AgentEvent::Retry { attempt, wait_secs, error } => {
-                self.activity.pause();
-                self.end_line();
-                self.say(format!(
-                    "  {}",
-                    look.paint(pal.warning, format!("… {error}; retrying in {wait_secs}s (attempt {attempt})"))
-                ));
-                self.activity.spin("Retrying");
-            }
-            AgentEvent::Finished { reason } => {
-                self.activity.pause();
-                self.end_line();
-                let note = match reason {
-                    StopReason::Completed => None,
-                    StopReason::MaxTurns => Some("Stopped: turn limit reached (raise --max-turns)"),
-                    StopReason::RepeatedFailure => Some("Stopped: the same failing action repeated"),
-                };
-                if let Some(n) = note {
-                    self.say(look.paint(pal.warning, n));
-                }
-            }
-            AgentEvent::Usage { .. } => {}
-        }
+        let _ = self.tx.send(Ui::Event(ev.clone()));
     }
 
     fn approve<'a>(&'a mut self, req: &'a ApprovalRequest) -> BoxFuture<'a, Approval> {
         Box::pin(async move {
-            let look = self.look;
-            let pal = look.pal;
-            self.activity.pause();
-            self.end_line();
-            self.activity.set_phase(Phase::Waiting);
-            let question = match req.tool.as_str() {
-                "shell_run" => "Run this command?",
-                "fs_write" => "Create or replace this file?",
-                "fs_edit" => "Edit this file?",
-                _ => "Allow this action?",
-            };
-            self.say(format!("  {} {}", look.paint(pal.warning, "◉"), look.paint(pal.bold, question)));
-            match &req.subject {
-                Subject::Command(c) => {
-                    for line in c.lines() {
-                        self.say(format!("    {} {}", look.paint(pal.subtle, "│"), line));
-                    }
-                }
-                Subject::Path(p) => self.say(format!("    {} {}", look.paint(pal.subtle, "│"), p)),
-                Subject::None => {}
+            let (tx, rx) = oneshot::channel();
+            if self.tx.send(Ui::Approve(req.clone(), tx)).is_err() {
+                return Approval::Deny { feedback: None };
             }
-            self.say(format!("    {}", look.paint(pal.subtle, &req.reason)));
-
-            let options = [
-                "Yes",
-                "Yes, and don't ask again for this in this session",
-                "No, and tell NASAQ what to do instead (esc)",
-            ];
-            let picked = tokio::task::block_in_place(|| menu::choose(&look, &options)).unwrap_or(2);
-            let approval = match picked {
-                0 => Approval::Once,
-                1 => Approval::Always,
-                _ => {
-                    let editor = &mut self.feedback;
-                    let outcome = tokio::task::block_in_place(|| {
-                        editor.read(
-                            &look,
-                            &Ask { mark: "↳", commands: &[], esc_cancels: true },
-                            &mut || {
-                                look.paint(
-                                    pal.subtle,
-                                    "What should NASAQ do instead? · enter to send · esc to just say no",
-                                )
-                            },
-                            &mut || {},
-                        )
-                    });
-                    match outcome {
-                        Ok(Outcome::Submit(text)) => Approval::Deny { feedback: Some(text) },
-                        _ => Approval::Deny { feedback: None },
-                    }
-                }
-            };
-            let result = match &approval {
-                Approval::Once => look.paint(pal.success, "approved"),
-                Approval::Always => look.paint(pal.success, "approved for this session"),
-                Approval::Deny { feedback: Some(f) } => look.paint(pal.danger, format!("declined: {f}")),
-                Approval::Deny { feedback: None } => look.paint(pal.danger, "declined"),
-            };
-            self.say(format!("    {} {result}", look.paint(pal.subtle, "⎿")));
-            self.activity.set_phase(Phase::Working);
-            if matches!(approval, Approval::Deny { .. }) {
-                self.activity.spin("Thinking");
-            } else {
-                self.activity.spin(&tool_activity(&req.tool, &req.subject));
-            }
-            approval
+            rx.await.unwrap_or(Approval::Deny { feedback: None })
         })
     }
 }
 
-fn banner(look: &Look, s: &Session) {
-    let pal = look.pal;
-    let cols = crossterm::terminal::size().map(|(w, _)| w as usize).unwrap_or(80);
-    let w = cols.saturating_sub(1).clamp(40, 72);
-    let inner = w - 4;
-    let folder = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
-    let rows: Vec<(String, String)> = vec![
-        (
-            format!("{} NASAQ · نسق  v{}", "●", env!("CARGO_PKG_VERSION")),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputKind {
+    Prompt,
+    /// After "No, and tell NASAQ what to do instead".
+    Feedback,
+    /// Pasting an API key (shown masked).
+    Key,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum PickKind {
+    Approval,
+    Trust,
+    Mode,
+    Model,
+    Provider,
+    Detected,
+    AddModel,
+}
+
+struct Pick {
+    kind: PickKind,
+    title: String,
+    warn: bool,
+    body: Vec<String>,
+    picker: Picker,
+    hint: &'static str,
+}
+
+/// What a key asks the loop to do.
+enum Act {
+    None,
+    Submit(String),
+    ApiKey(String),
+    Picked(PickKind, String),
+    Stop,
+    Quit,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Idle,
+    Done,
+    Failed,
+}
+
+struct Busy {
+    verb: &'static str,
+    started: Instant,
+    /// Output tokens reported for finished model calls in this request.
+    out_real: u64,
+    /// Characters streamed since the last report (shown as an estimate until it arrives).
+    pending_chars: usize,
+    activity: String,
+}
+
+struct App {
+    look: Look,
+    live: Live,
+    keys: UnboundedReceiver<Event>,
+    ahead: VecDeque<Event>,
+    clip: Clipboard,
+    input: Buf,
+    kind: InputKind,
+    history: Vec<String>,
+    hist: usize,
+    draft: String,
+    slash_sel: usize,
+    pick: Option<Pick>,
+    approval: Option<oneshot::Sender<Approval>>,
+    busy: Option<Busy>,
+    running_tool: Option<String>,
+    partial: String,
+    block_started: bool,
+    in_code: bool,
+    queue: VecDeque<String>,
+    notice: Option<(String, Instant)>,
+    last_esc: Option<Instant>,
+    mode: Mode,
+    bypass_allowed: bool,
+    provider: String,
+    model: String,
+    total_in: u64,
+    total_out: u64,
+    answer: String,
+    last_answer: String,
+    frame: usize,
+    phase: Phase,
+    folder: String,
+    title: String,
+    placeholder: &'static str,
+    quit: bool,
+    /// Show tool output in full (`--verbose`).
+    verbose: bool,
+    /// Key and manifest waiting for a model choice, while adding a provider.
+    pending_add: Option<(&'static ProviderManifest, String)>,
+}
+
+impl App {
+    fn new(look: Look, keys: UnboundedReceiver<Event>, mode: Mode) -> Self {
+        let folder = std::env::current_dir()
+            .ok()
+            .and_then(|d| d.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "/".into());
+        let seed =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        Self {
+            look,
+            live: Live::default(),
+            keys,
+            ahead: VecDeque::new(),
+            clip: Clipboard::new(),
+            input: Buf::default(),
+            kind: InputKind::Prompt,
+            history: Vec::new(),
+            hist: 0,
+            draft: String::new(),
+            slash_sel: 0,
+            pick: None,
+            approval: None,
+            busy: None,
+            running_tool: None,
+            partial: String::new(),
+            block_started: false,
+            in_code: false,
+            queue: VecDeque::new(),
+            notice: None,
+            last_esc: None,
+            mode,
+            bypass_allowed: mode == Mode::Bypass,
+            provider: String::new(),
+            model: String::new(),
+            total_in: 0,
+            total_out: 0,
+            answer: String::new(),
+            last_answer: String::new(),
+            frame: seed as usize % 97,
+            phase: Phase::Idle,
+            folder,
+            title: String::new(),
+            placeholder: PLACEHOLDERS[seed as usize % PLACEHOLDERS.len()],
+            quit: false,
+            verbose: false,
+            pending_add: None,
+        }
+    }
+
+    async fn next_key(&mut self) -> Option<Event> {
+        match self.ahead.pop_front() {
+            Some(ev) => Some(ev),
+            None => self.keys.recv().await,
+        }
+    }
+
+    fn notify(&mut self, text: impl Into<String>) {
+        self.notice = Some((text.into(), Instant::now()));
+    }
+
+    // ---- drawing -------------------------------------------------------------------------
+
+    fn print(&mut self, lines: &[String]) {
+        let frame = self.frame();
+        self.live.print(&lines.join("\n"), &frame);
+    }
+
+    fn draw(&mut self) {
+        self.update_title();
+        let frame = self.frame();
+        self.live.draw(&frame);
+    }
+
+    fn update_title(&mut self) {
+        let icon = if self.approval.is_some() {
+            "◉"
+        } else if self.busy.is_some() {
+            TITLE_SPIN[(self.frame / 3) % TITLE_SPIN.len()]
+        } else {
+            match self.phase {
+                Phase::Idle => "○",
+                Phase::Done => "●",
+                Phase::Failed => "✗",
+            }
+        };
+        let tail = if self.approval.is_some() { " · needs you" } else { "" };
+        let title = format!("{icon} nasaq · {}{tail}", self.folder);
+        if title != self.title {
+            term::set_title(&title);
+            self.title = title;
+        }
+    }
+
+    fn slash_matches(&self) -> Vec<(&'static str, &'static str)> {
+        if self.kind != InputKind::Prompt || self.pick.is_some() {
+            return Vec::new();
+        }
+        let text = self.input.text();
+        if !text.starts_with('/') || text.contains(char::is_whitespace) {
+            return Vec::new();
+        }
+        COMMANDS.iter().copied().filter(|(c, _)| c.starts_with(text.as_str())).collect()
+    }
+
+    fn frame(&self) -> Frame {
+        let look = &self.look;
+        let pal = look.pal;
+        let w = term::usable_width();
+        let mut lines: Vec<String> = Vec::new();
+
+        if !self.partial.is_empty() {
+            let mut code = self.in_code;
+            let text = markdown_line(look, &self.partial, &mut code).unwrap_or_default();
+            let prefix =
+                if self.block_started { "  ".to_string() } else { format!("{} ", look.paint(pal.bold, "●")) };
+            let rows = wrap(&format!("{prefix}{text}"), w);
+            let skip = rows.len().saturating_sub(6);
+            lines.extend(rows.into_iter().skip(skip));
+        }
+        if let Some(tool) = &self.running_tool {
+            let dot = if (self.frame / 4).is_multiple_of(2) { look.paint(pal.primary, "●") } else { " ".into() };
+            lines.push(String::new());
+            lines.push(fit(&format!("{dot} {tool}"), w));
+        }
+        if let Some(b) = &self.busy {
+            let tokens = b.out_real + (b.pending_chars / 4) as u64;
+            let spin = look.paint(pal.dot, SPIN[(self.frame / 2) % SPIN.len()]);
+            let word = shimmer(look, &format!("{}…", b.verb), self.frame);
+            let detail = format!(
+                "({} · ↓ {} tokens · {})",
+                compact_duration(b.started.elapsed()),
+                compact_count(tokens),
+                if self.approval.is_some() { "waiting for you" } else { b.activity.as_str() }
+            );
+            lines.push(String::new());
+            lines.push(fit(&format!("{spin} {word} {}", look.paint(pal.subtle, detail)), w));
+        }
+        for q in &self.queue {
+            let one = q.lines().next().unwrap_or("");
+            lines.push(fit(&look.paint(pal.subtle, format!("  ↳ queued · {one}")), w));
+        }
+        lines.push(String::new());
+
+        let base = lines.len();
+        let mut cursor;
+        if let Some(p) = &self.pick {
+            let style = if p.warn { pal.warning } else { pal.primary };
+            let (pl, cur) = render_picker(look, &p.title, style, &p.body, &p.picker, p.hint, w);
+            cursor = cur.map(|(r, c)| (base + r, c));
+            lines.extend(pl);
+        } else {
+            let rule = look.paint(pal.subtle, "─".repeat(w));
+            lines.push(rule.clone());
+            let mark = match self.kind {
+                InputKind::Prompt => look.paint(pal.primary, "›"),
+                InputKind::Feedback => look.paint(pal.warning, "↳"),
+                InputKind::Key => look.paint(pal.warning, "⚿"),
+            };
+            if self.input.is_empty() {
+                let ph = match self.kind {
+                    InputKind::Prompt => self.placeholder,
+                    InputKind::Feedback => "What should NASAQ do instead?",
+                    InputKind::Key => "Paste an API key (OpenRouter, OpenAI, Anthropic, Gemini, Groq, xAI…)",
+                };
+                cursor = Some((lines.len(), 2));
+                lines.push(fit(&format!("{mark} {}", look.paint(pal.subtle, ph)), w));
+            } else {
+                let (rows, (crow, ccol)) = layout(self.input.chars(), self.input.cursor(), w - 2);
+                let sel = self.input.selection();
+                let skip = rows.len().saturating_sub(10).min(crow);
+                for (r, row) in rows.iter().enumerate().skip(skip) {
+                    let mut s = if r == 0 { format!("{mark} ") } else { "  ".to_string() };
+                    for &(i, c) in row {
+                        let c = if self.kind == InputKind::Key { '•' } else { c };
+                        if sel.is_some_and(|(a, b)| i >= a && i < b) && look.colors {
+                            s.push_str(&format!("\x1b[7m{c}\x1b[27m"));
+                        } else {
+                            s.push(c);
+                        }
+                    }
+                    lines.push(s);
+                }
+                cursor = Some((base + 1 + crow - skip, 2 + ccol));
+            }
+            lines.push(rule);
+            lines.extend(self.footer(w));
+        }
+
+        // Never taller than the window: drop from the top.
+        let max = term::height().saturating_sub(1);
+        if lines.len() > max {
+            let cut = lines.len() - max;
+            lines.drain(..cut);
+            cursor = cursor.and_then(|(r, c)| r.checked_sub(cut).map(|r| (r, c)));
+        }
+        Frame { lines, cursor }
+    }
+
+    fn footer(&self, w: usize) -> Vec<String> {
+        let look = &self.look;
+        let pal = look.pal;
+        let matches = self.slash_matches();
+        if !matches.is_empty() {
+            return matches
+                .iter()
+                .enumerate()
+                .map(|(i, (c, d))| {
+                    let sel = i == self.slash_sel.min(matches.len() - 1);
+                    let mark = if sel { look.paint(pal.primary, "❯") } else { " ".into() };
+                    let name = if sel { look.paint(pal.primary, format!("{c:<11}")) } else { format!("{c:<11}") };
+                    fit(&format!("  {mark} {name} {}", look.paint(pal.subtle, d)), w)
+                })
+                .collect();
+        }
+        if let Some((n, at)) = &self.notice
+            && at.elapsed() < Duration::from_secs(4)
+        {
+            return vec![fit(&format!("  {}", look.paint(pal.warning, n)), w)];
+        }
+        let left = match self.kind {
+            InputKind::Key => {
+                look.paint(pal.subtle, "enter to check the key · esc to cancel · the key goes to your OS keychain")
+            }
+            InputKind::Feedback => look.paint(pal.subtle, "enter to send · esc to just say no"),
+            InputKind::Prompt => {
+                let mut l = mode_line(look, self.mode, true);
+                if self.busy.is_some() {
+                    l.push_str(&look.paint(pal.subtle, " · ctrl+s to stop"));
+                }
+                l
+            }
+        };
+        let model = if self.model.is_empty() { "no model".to_string() } else { self.model.clone() };
+        let right = look.paint(
+            pal.subtle,
+            format!("↑ {} ↓ {} tokens · {model}", compact_count(self.total_in), compact_count(self.total_out)),
+        );
+        vec![spread(&format!("  {left}"), &right, w)]
+    }
+
+    // ---- output ---------------------------------------------------------------------------
+
+    fn header(&mut self) {
+        let look = self.look;
+        let pal = look.pal;
+        let folder = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+        let w = term::usable_width();
+        let text = [
             format!(
-                "{} {}  {}",
-                look.paint(pal.dot, "●"),
+                "{}  {}",
                 look.paint(pal.bold, "NASAQ · نسق"),
                 look.paint(pal.subtle, concat!("v", env!("CARGO_PKG_VERSION")))
             ),
-        ),
-        (String::new(), String::new()),
-        row(look, "model", &format!("{} · {}", s.provider_name, s.agent.cfg.model), inner),
-        row(look, "folder", &folder, inner),
-        row(look, "mode", s.agent.mode().name(), inner),
-    ];
-    let edge = |l: &str, r: &str| look.paint(pal.subtle, format!("{l}{}{r}", "─".repeat(w - 2)));
-    let mut err = io::stderr();
-    let _ = writeln!(err, "{}", edge("╭", "╮"));
-    for (plain, styled) in rows {
-        let pad = inner.saturating_sub(width(&plain));
-        let _ = writeln!(
-            err,
-            "{} {styled}{} {}",
-            look.paint(pal.subtle, "│"),
-            " ".repeat(pad),
-            look.paint(pal.subtle, "│")
-        );
+            if self.model.is_empty() {
+                look.paint(pal.warning, "no model connected yet")
+            } else {
+                look.paint(pal.muted, format!("{} · {}", self.model, self.provider))
+            },
+            look.paint(pal.muted, truncate_to_width(&folder, w.saturating_sub(18))),
+            String::new(),
+        ];
+        let mut lines: Vec<String> = logo(&look).into_iter().zip(text).map(|(l, t)| format!("  {l}   {t}")).collect();
+        lines.push(String::new());
+        let bar = look.paint(pal.subtle, "│");
+        if self.model.is_empty() {
+            lines.push(format!(
+                "{bar} {}",
+                look.paint(pal.muted, "Paste an API key below to connect a model · /provider")
+            ));
+        } else {
+            lines.push(format!(
+                "{bar} {}",
+                look.paint(
+                    pal.muted,
+                    format!("Using {} from {} · /model to change · /help for keys", self.model, self.provider)
+                )
+            ));
+        }
+        self.print(&lines);
     }
-    let _ = writeln!(err, "{}", edge("╰", "╯"));
-    let _ = writeln!(
-        err,
-        "  {}",
-        look.paint(pal.subtle, "/help for commands · shift+tab to change mode · ctrl+c to interrupt")
-    );
+
+    fn echo_user(&mut self, text: &str) {
+        let look = self.look;
+        let mut lines = vec![String::new()];
+        for (i, line) in text.lines().enumerate() {
+            let mark = if i == 0 { look.paint(look.pal.primary, "›") } else { " ".into() };
+            lines.push(format!("{mark} {}", look.paint(look.pal.muted, line)));
+        }
+        self.print(&lines);
+    }
+
+    fn say(&mut self, text: impl Into<String>, style: anstyle::Style) {
+        let look = self.look;
+        let lines: Vec<String> = text.into().lines().map(|l| look.paint(style, l)).collect();
+        self.print(&lines);
+    }
+
+    /// Print one finished line of the answer.
+    fn text_line(&mut self, line: &str) {
+        let look = self.look;
+        let mut code = self.in_code;
+        let md = markdown_line(&look, line, &mut code);
+        self.in_code = code;
+        let Some(md) = md else { return };
+        let mut lines = Vec::new();
+        if !self.block_started {
+            lines.push(String::new());
+            lines.push(format!("{} {md}", look.paint(look.pal.bold, "●")));
+            self.block_started = true;
+        } else {
+            lines.push(format!("  {md}"));
+        }
+        self.print(&lines);
+    }
+
+    fn end_text(&mut self) {
+        if !self.partial.is_empty() {
+            let rest = std::mem::take(&mut self.partial);
+            self.text_line(&rest);
+        }
+        self.block_started = false;
+    }
+
+    fn on_agent(&mut self, msg: Ui) {
+        let look = self.look;
+        let pal = look.pal;
+        match msg {
+            Ui::Approve(req, reply) => {
+                self.end_text();
+                let question = match req.tool.as_str() {
+                    "shell_run" => "Run this command?",
+                    "fs_write" => "Create or replace this file?",
+                    "fs_edit" => "Edit this file?",
+                    _ => "Allow this action?",
+                };
+                let mut body: Vec<String> = match &req.subject {
+                    Subject::Command(c) => {
+                        c.lines().take(8).map(|l| format!("  {} {l}", look.paint(pal.subtle, "│"))).collect()
+                    }
+                    Subject::Path(p) => vec![format!("  {} {p}", look.paint(pal.subtle, "│"))],
+                    Subject::None => Vec::new(),
+                };
+                body.push(look.paint(pal.subtle, format!("  {}", req.reason)));
+                let picker = Picker::new(
+                    vec![
+                        Item::new("Yes", "", "yes"),
+                        Item::new("Yes, and don't ask again for this in this session", "", "always"),
+                        Item::new("No, and tell NASAQ what to do instead", "esc", "no"),
+                    ],
+                    false,
+                );
+                self.pick = Some(Pick {
+                    kind: PickKind::Approval,
+                    title: question.into(),
+                    warn: true,
+                    body,
+                    picker,
+                    hint: "↑↓ or 1-3 · enter to choose · esc for no",
+                });
+                self.approval = Some(reply);
+            }
+            Ui::Event(ev) => match ev {
+                AgentEvent::TextDelta { text } => {
+                    if let Some(b) = &mut self.busy {
+                        b.pending_chars += text.chars().count();
+                        b.activity = "writing".into();
+                    }
+                    self.answer.push_str(&text);
+                    self.partial.push_str(&text);
+                    while let Some(i) = self.partial.find('\n') {
+                        let line: String = self.partial[..i].trim_end_matches('\r').to_string();
+                        self.partial = self.partial[i + 1..].to_string();
+                        self.text_line(&line);
+                    }
+                }
+                AgentEvent::ToolStart { name, subject, .. } => {
+                    self.end_text();
+                    if let Some(b) = &mut self.busy {
+                        b.activity = tool_activity(&name, &subject);
+                    }
+                    if name != "todo_write" {
+                        let what = match &subject {
+                            Subject::None => String::new(),
+                            Subject::Path(p) => p.clone(),
+                            Subject::Command(c) => c.lines().next().unwrap_or("").to_string(),
+                        };
+                        self.running_tool = Some(format!(
+                            "{}{}",
+                            look.paint(pal.bold, tool_label(&name)),
+                            look.paint(pal.muted, format!("({})", truncate_to_width(&what, 100)))
+                        ));
+                    }
+                }
+                AgentEvent::ToolEnd { name, is_error, output, .. } => {
+                    let tool = self.running_tool.take();
+                    if let Some(b) = &mut self.busy {
+                        b.activity = "thinking".into();
+                    }
+                    if name == "todo_write" && !is_error {
+                        return;
+                    }
+                    let dot = if is_error { look.paint(pal.danger, "●") } else { look.paint(pal.success, "●") };
+                    let mut lines =
+                        vec![String::new(), format!("{dot} {}", tool.unwrap_or_else(|| tool_label(&name).to_string()))];
+                    let out: Vec<&str> =
+                        output.lines().filter(|l| !l.trim().is_empty() && l.trim() != "[stderr]").collect();
+                    let style = if is_error { pal.danger } else { pal.muted };
+                    let first = out.first().map_or("(no output)".to_string(), |f| truncate_to_width(f, 140));
+                    lines.push(format!("  {} {}", look.paint(pal.subtle, "⎿"), look.paint(style, first)));
+                    if self.verbose {
+                        lines.extend(out.iter().skip(1).map(|l| format!("    {}", look.paint(style, l))));
+                    } else if out.len() > 1 {
+                        lines.push(look.paint(pal.subtle, format!("    … +{} lines", out.len() - 1)));
+                    }
+                    self.print(&lines);
+                }
+                AgentEvent::Todos { todos } => {
+                    self.end_text();
+                    let mut lines = vec![
+                        String::new(),
+                        format!("{} {}", look.paint(pal.primary, "●"), look.paint(pal.bold, "Plan")),
+                    ];
+                    lines.extend(render_todos(&todos).lines().map(|l| format!("  {}", look.paint(pal.muted, l))));
+                    self.print(&lines);
+                }
+                AgentEvent::Retry { attempt, wait_secs, error } => {
+                    self.end_text();
+                    self.say(format!("  … {error}; retrying in {wait_secs}s (attempt {attempt})"), pal.warning);
+                }
+                AgentEvent::Finished { reason } => {
+                    self.end_text();
+                    match reason {
+                        StopReason::Completed => {}
+                        StopReason::MaxTurns => {
+                            self.say("Stopped: turn limit reached (raise --max-turns)", pal.warning)
+                        }
+                        StopReason::RepeatedFailure => {
+                            self.say("Stopped: the same failing action repeated", pal.warning)
+                        }
+                    }
+                }
+                AgentEvent::Usage { usage } => {
+                    self.total_in += usage.input_tokens;
+                    self.total_out += usage.output_tokens;
+                    if let Some(b) = &mut self.busy {
+                        b.out_real += usage.output_tokens;
+                        b.pending_chars = 0;
+                    }
+                }
+            },
+        }
+    }
+
+    // ---- keys -----------------------------------------------------------------------------
+
+    /// Read input that is already waiting into `ahead`; true if it holds a key press (a paste).
+    fn typed_ahead(&mut self) -> bool {
+        for _ in 0..2 {
+            while let Ok(ev) = self.keys.try_recv() {
+                self.ahead.push_back(ev);
+            }
+            if !self.ahead.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        self.ahead
+            .iter()
+            .any(|ev| matches!(ev, Event::Key(k) if k.kind != KeyEventKind::Release) || matches!(ev, Event::Paste(_)))
+    }
+
+    fn on_key(&mut self, ev: Event, busy: bool) -> Act {
+        let key = match ev {
+            Event::Paste(text) => {
+                match &mut self.pick {
+                    Some(p) => text.chars().filter(|c| !c.is_control()).for_each(|c| p.picker.type_char(c)),
+                    None => self.input.insert_str(&text),
+                }
+                return Act::None;
+            }
+            Event::Key(k) if k.kind != KeyEventKind::Release => k,
+            _ => return Act::None,
+        };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+
+        // Keys that work everywhere.
+        match key.code {
+            KeyCode::Char('q') if ctrl => return Act::Quit,
+            KeyCode::Char('s') if ctrl => {
+                if busy {
+                    return Act::Stop;
+                }
+                self.notify("Nothing is running");
+                return Act::None;
+            }
+            _ => {}
+        }
+
+        if let Some(p) = &mut self.pick {
+            let kind = p.kind;
+            return match picker_key(&mut p.picker, &Event::Key(key)) {
+                Some(PickKey::Chose(v)) => self.picked(kind, v),
+                Some(PickKey::Cancel) => self.pick_cancelled(kind),
+                _ => Act::None,
+            };
+        }
+        if busy && key.code == KeyCode::Esc && self.input.is_empty() && self.kind == InputKind::Prompt {
+            return Act::Stop;
+        }
+        self.edit(key, ctrl, shift)
+    }
+
+    fn picked(&mut self, kind: PickKind, value: String) -> Act {
+        self.pick = None;
+        if kind != PickKind::Approval {
+            return Act::Picked(kind, value);
+        }
+        let look = self.look;
+        let reply = match value.as_str() {
+            "yes" => Some(Approval::Once),
+            "always" => Some(Approval::Always),
+            _ => None,
+        };
+        match reply {
+            Some(a) => {
+                // A plain yes shows as the tool running; only "don't ask again" needs a note.
+                if a == Approval::Always {
+                    self.say("  ⎿ allowed for the rest of this session", look.pal.success);
+                }
+                if let Some(tx) = self.approval.take() {
+                    let _ = tx.send(a);
+                }
+            }
+            None => {
+                self.kind = InputKind::Feedback;
+                self.input.clear();
+            }
+        }
+        Act::None
+    }
+
+    fn pick_cancelled(&mut self, kind: PickKind) -> Act {
+        self.pick = None;
+        match kind {
+            PickKind::Approval => {
+                self.deny(None);
+                Act::None
+            }
+            PickKind::Trust => Act::Quit,
+            PickKind::AddModel | PickKind::Detected => {
+                self.pending_add = None;
+                Act::None
+            }
+            _ => Act::None,
+        }
+    }
+
+    fn deny(&mut self, feedback: Option<String>) {
+        let look = self.look;
+        let note = match &feedback {
+            Some(f) => format!("  ⎿ declined: {f}"),
+            None => "  ⎿ declined".into(),
+        };
+        self.say(note, look.pal.danger);
+        if let Some(tx) = self.approval.take() {
+            let _ = tx.send(Approval::Deny { feedback });
+        }
+        self.kind = InputKind::Prompt;
+        self.input.clear();
+    }
+
+    fn edit(&mut self, key: KeyEvent, ctrl: bool, shift: bool) -> Act {
+        let matches = self.slash_matches();
+        match key.code {
+            KeyCode::Enter => {
+                let newline = key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+                if newline || self.typed_ahead() {
+                    self.input.insert('\n');
+                    return Act::None;
+                }
+                if let Some((cmd, _)) = matches.get(self.slash_sel.min(matches.len().saturating_sub(1))) {
+                    if self.input.text() != *cmd && !NO_ARGS.contains(cmd) {
+                        self.input.set(&format!("{cmd} "));
+                        return Act::None;
+                    }
+                    self.input.set(cmd);
+                }
+                let text = self.input.text();
+                if text.trim().is_empty() {
+                    return Act::None;
+                }
+                self.input.clear();
+                self.slash_sel = 0;
+                match self.kind {
+                    InputKind::Feedback => {
+                        self.deny(Some(text.trim().to_string()));
+                        Act::None
+                    }
+                    InputKind::Key => Act::ApiKey(text.trim().to_string()),
+                    InputKind::Prompt => {
+                        if self.history.last() != Some(&text) {
+                            self.history.push(text.clone());
+                        }
+                        self.hist = self.history.len();
+                        Act::Submit(text)
+                    }
+                }
+            }
+            KeyCode::Char('j') if ctrl => {
+                self.input.insert('\n');
+                Act::None
+            }
+            KeyCode::Char('c') if ctrl => {
+                let (what, text) = match self.input.selected_text() {
+                    Some(t) => ("selection", t),
+                    None if !self.input.is_empty() && self.kind != InputKind::Key => ("line", self.input.text()),
+                    None => ("last answer", self.last_answer.clone()),
+                };
+                if text.is_empty() {
+                    self.notify("Nothing to copy yet · ctrl+q quits");
+                } else if self.clip.copy(&text) {
+                    self.notify(format!("Copied the {what} ({} characters)", text.chars().count()));
+                } else {
+                    self.notify("Couldn't reach the clipboard");
+                }
+                Act::None
+            }
+            KeyCode::Char('v') if ctrl => {
+                match self.clip.paste() {
+                    Some(t) => self.input.insert_str(&t),
+                    None => self.notify("The clipboard is empty or unavailable"),
+                }
+                Act::None
+            }
+            KeyCode::Char('a') if ctrl => {
+                self.input.select_all();
+                Act::None
+            }
+            KeyCode::Char('w') if ctrl => {
+                self.input.delete_word_back();
+                Act::None
+            }
+            KeyCode::Char('u') if ctrl => {
+                self.input.clear();
+                Act::None
+            }
+            KeyCode::Char('d') if ctrl && self.input.is_empty() => Act::Quit,
+            KeyCode::Char(_) if ctrl => Act::None,
+            KeyCode::Char(c) => {
+                self.input.insert(c);
+                self.slash_sel = 0;
+                Act::None
+            }
+            KeyCode::Backspace if ctrl || key.modifiers.contains(KeyModifiers::ALT) => {
+                self.input.delete_word_back();
+                Act::None
+            }
+            KeyCode::Backspace => {
+                self.input.backspace();
+                self.slash_sel = 0;
+                Act::None
+            }
+            KeyCode::Delete => {
+                self.input.delete();
+                Act::None
+            }
+            KeyCode::Left => {
+                self.input.left(shift, ctrl);
+                Act::None
+            }
+            KeyCode::Right => {
+                self.input.right(shift, ctrl);
+                Act::None
+            }
+            KeyCode::Home => {
+                self.input.home(shift);
+                Act::None
+            }
+            KeyCode::End => {
+                self.input.end(shift);
+                Act::None
+            }
+            KeyCode::Up => {
+                if !matches.is_empty() {
+                    self.slash_sel = if self.slash_sel == 0 { matches.len() - 1 } else { self.slash_sel - 1 };
+                } else if !self.input.up(shift) && !shift && self.kind == InputKind::Prompt && self.hist > 0 {
+                    if self.hist == self.history.len() {
+                        self.draft = self.input.text();
+                    }
+                    self.hist -= 1;
+                    self.input.set(&self.history[self.hist]);
+                }
+                Act::None
+            }
+            KeyCode::Down => {
+                if !matches.is_empty() {
+                    self.slash_sel = (self.slash_sel + 1) % matches.len();
+                } else if !self.input.down(shift)
+                    && !shift
+                    && self.kind == InputKind::Prompt
+                    && self.hist < self.history.len()
+                {
+                    self.hist += 1;
+                    let next = self.history.get(self.hist).cloned().unwrap_or_else(|| self.draft.clone());
+                    self.input.set(&next);
+                }
+                Act::None
+            }
+            KeyCode::Tab => {
+                if let Some((cmd, _)) = matches.get(self.slash_sel.min(matches.len().saturating_sub(1))) {
+                    self.input.set(cmd);
+                }
+                Act::None
+            }
+            KeyCode::BackTab => {
+                self.mode = next_mode(self.mode, self.bypass_allowed);
+                if self.busy.is_some() {
+                    self.notify("The new mode applies from the next request");
+                }
+                Act::None
+            }
+            KeyCode::Esc => {
+                match self.kind {
+                    InputKind::Feedback => self.deny(None),
+                    InputKind::Key if !self.model.is_empty() => {
+                        self.kind = InputKind::Prompt;
+                        self.input.clear();
+                    }
+                    _ if self.input.selection().is_some() => self.input.deselect(),
+                    _ if self.input.is_empty() => {}
+                    _ if self.last_esc.is_some_and(|t| t.elapsed() < Duration::from_millis(900)) => {
+                        self.input.clear();
+                        self.last_esc = None;
+                    }
+                    _ => {
+                        self.last_esc = Some(Instant::now());
+                        self.notify("Press esc again to clear the line");
+                    }
+                }
+                Act::None
+            }
+            _ => Act::None,
+        }
+    }
+
+    // ---- requests ---------------------------------------------------------------------------
+
+    fn start_busy(&mut self, activity: &str) {
+        let verb = VERBS[(self.frame + self.history.len() * 7) % VERBS.len()];
+        self.busy =
+            Some(Busy { verb, started: Instant::now(), out_real: 0, pending_chars: 0, activity: activity.into() });
+    }
+
+    /// Run `fut` while animating; Esc, Ctrl+S or Ctrl+Q cancel it.
+    async fn wait<T>(&mut self, activity: &str, fut: impl Future<Output = T>) -> Option<T> {
+        self.start_busy(activity);
+        tokio::pin!(fut);
+        let mut tick = tokio::time::interval(Duration::from_millis(90));
+        let result = loop {
+            tokio::select! {
+                r = &mut fut => break Some(r),
+                ev = self.next_key() => match ev {
+                    Some(ev) => match self.on_key(ev, true) {
+                        Act::Stop => break None,
+                        Act::Quit => { self.quit = true; break None }
+                        _ => {}
+                    },
+                    None => break None,
+                },
+                _ = tick.tick() => { self.frame += 1; self.draw(); }
+            }
+        };
+        self.busy = None;
+        result
+    }
 }
 
-/// One `label  value` row of the banner: (plain text for width, styled text).
-fn row(look: &Look, label: &str, value: &str, inner: usize) -> (String, String) {
-    let value = truncate_to_width(value, inner.saturating_sub(11));
-    (format!("  {label:<8} {value}"), format!("  {} {value}", look.paint(look.pal.muted, format!("{label:<8}"))))
+/// What the loop needs besides the screen: the HTTP client, options and the open session.
+struct Ctx<'a> {
+    http: &'a reqwest::Client,
+    opts: &'a ChatOpts,
+    s: Option<Session>,
 }
 
-fn echo_user(look: &Look, text: &str) {
-    let mut err = io::stderr();
-    let _ = writeln!(err);
-    for (i, line) in text.lines().enumerate() {
-        let mark = if i == 0 { "›" } else { " " };
-        let _ = writeln!(err, "{} {}", look.paint(look.pal.primary, mark), look.paint(look.pal.muted, line));
+async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
+    let Some(s) = ctx.s.as_mut() else {
+        app.notify("Connect a model first: paste an API key");
+        return;
+    };
+    if s.agent.mode() != app.mode {
+        s.agent.set_mode(app.mode);
+        if let Ok(root) = std::env::current_dir() {
+            s.agent.cfg.system = build_system(&root, app.mode, ctx.opts);
+        }
+    }
+    app.echo_user(&text);
+    app.start_busy("thinking");
+    app.answer.clear();
+    let (tx, mut rx) = unbounded_channel();
+    let mut io = ChanIo { tx };
+    let result = {
+        let turn = run_turn(s, &text, &mut io);
+        tokio::pin!(turn);
+        let mut tick = tokio::time::interval(Duration::from_millis(90));
+        loop {
+            tokio::select! {
+                r = &mut turn => break Some(r),
+                Some(msg) = rx.recv() => app.on_agent(msg),
+                ev = app.next_key() => match ev {
+                    Some(ev) => match app.on_key(ev, true) {
+                        Act::Stop => break None,
+                        Act::Quit => { app.quit = true; break None }
+                        Act::Submit(t) => app.queue.push_back(t),
+                        _ => {}
+                    },
+                    None => break None,
+                },
+                _ = tick.tick() => { app.frame += 1; app.draw(); }
+            }
+        }
+    };
+    while let Ok(msg) = rx.try_recv() {
+        app.on_agent(msg);
+    }
+    app.end_text();
+    app.running_tool = None;
+    if app.approval.take().is_some() {
+        app.pick = None;
+        app.kind = InputKind::Prompt;
+    }
+    let took = app.busy.as_ref().map(|b| compact_duration(b.started.elapsed())).unwrap_or_default();
+    let out = app.busy.as_ref().map(|b| b.out_real + (b.pending_chars / 4) as u64).unwrap_or(0);
+    app.busy = None;
+    let look = app.look;
+    let pal = look.pal;
+    match result {
+        Some(Ok(())) => {
+            app.phase = Phase::Done;
+            app.last_answer = app.answer.trim().to_string();
+            app.print(&[
+                String::new(),
+                look.paint(pal.subtle, format!("◆ Worked for {took} · ↓ {} tokens", compact_count(out))),
+            ]);
+        }
+        Some(Err(e)) => {
+            app.phase = Phase::Failed;
+            app.print(&[String::new(), look.paint(pal.danger, format!("✗ {e:#}"))]);
+        }
+        None => {
+            s.agent.recover_interrupted();
+            app.phase = Phase::Failed;
+            app.print(&[
+                String::new(),
+                look.paint(pal.warning, format!("◆ Stopped after {took} · tell NASAQ what to do instead")),
+            ]);
+        }
     }
 }
 
-fn apply_mode(s: &mut Session, mode: Mode, opts: &ChatOpts) -> Result<()> {
-    if s.agent.mode() != mode {
-        s.agent.set_mode(mode);
-        s.agent.cfg.system = build_system(&std::env::current_dir()?, mode, opts);
-    }
+/// Switch the session to another provider or model, keeping the conversation.
+fn reopen(app: &mut App, ctx: &mut Ctx<'_>, provider: &str, model: Option<String>) -> Result<()> {
+    let messages = ctx.s.as_ref().map(|s| s.agent.messages.clone()).unwrap_or_default();
+    let mut s = open_with(ctx.http, ctx.opts, Some(provider), model, Some(app.mode))?;
+    s.agent.messages = messages;
+    app.provider = s.provider_name.clone();
+    app.model = s.agent.cfg.model.clone();
+    ctx.s = Some(s);
     Ok(())
 }
 
-/// Run the interactive TUI session.
-pub async fn run(mut s: Session, first: Option<String>, opts: ChatOpts) -> Result<()> {
-    let look = Look::detect();
-    let pal = look.pal;
-    let folder =
-        std::env::current_dir()?.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
-    let activity = Activity::start(folder, look);
-    let mut io = TuiIo {
-        look,
-        activity: activity.clone(),
-        verbose: opts.verbose,
-        mid_line: false,
-        in_text: false,
-        feedback: Editor::default(),
-    };
-    let mut editor = Editor::default();
-    let mut bypass_allowed = s.agent.mode() == Mode::Bypass;
-    let note = |text: String| {
-        let mut err = io::stderr();
-        let _ = writeln!(err, "{}", look.paint(pal.muted, text));
-    };
+fn remember_default(provider: &str, model: Option<&str>) -> Result<()> {
+    let mut cfg = Config::load()?;
+    if let Some(m) = model
+        && let Some(p) = cfg.find_mut(provider)
+    {
+        p.default_model = Some(m.to_string());
+    }
+    cfg.default_provider = Some(provider.to_string());
+    cfg.save()
+}
 
-    banner(&look, &s);
-    let mut pending = first;
-    loop {
-        let line = match pending.take() {
-            Some(first) => first,
-            None => {
-                let mode = Cell::new(s.agent.mode());
-                let model = s.agent.cfg.model.clone();
-                let outcome = tokio::task::block_in_place(|| {
-                    editor.read(
-                        &look,
-                        &Ask { mark: "›", commands: COMMANDS, esc_cancels: false },
-                        &mut || {
-                            format!(
-                                "{}  {}",
-                                mode_line(&look, mode.get(), true),
-                                look.paint(pal.subtle, format!("· {model}"))
-                            )
-                        },
-                        &mut || mode.set(next_mode(mode.get(), bypass_allowed)),
-                    )
-                })?;
-                apply_mode(&mut s, mode.get(), &opts)?;
-                match outcome {
-                    Outcome::Submit(text) => text,
-                    Outcome::Exit | Outcome::Cancel => break,
-                }
-            }
-        };
-        let line = line.trim().to_string();
-        echo_user(&look, &line);
-        let (cmd, arg) = line.split_once(' ').map_or((line.as_str(), ""), |(a, b)| (a, b.trim()));
-        match (cmd, arg) {
-            ("/exit" | "/quit", _) => break,
-            ("/help", _) => note(HELP.to_string()),
-            ("/clear", _) => {
+async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
+    let look = app.look;
+    let pal = look.pal;
+    let (cmd, arg) = text.trim().split_once(' ').map_or((text.trim(), ""), |(a, b)| (a, b.trim()));
+    app.echo_user(text.trim());
+    match cmd {
+        "/exit" | "/quit" => app.quit = true,
+        "/help" => app.say(HELP, pal.muted),
+        "/clear" => {
+            if let Some(s) = ctx.s.as_mut() {
                 s.agent.clear();
-                note("Conversation cleared.".into());
             }
-            ("/model", "") => note(format!("model: {}", s.agent.cfg.model)),
-            ("/model", m) => {
-                s.agent.cfg.model = m.to_string();
-                note(format!("model: {m}"));
-            }
-            ("/mode", m) => match Mode::parse(m) {
-                Some(mode) => {
-                    bypass_allowed |= mode == Mode::Bypass;
-                    apply_mode(&mut s, mode, &opts)?;
-                    let mut err = io::stderr();
-                    let _ = writeln!(err, "{}", mode_line(&look, mode, false));
-                }
-                None => note(format!("mode: {} (choose plan, ask, auto or bypass)", s.agent.mode().name())),
-            },
-            ("/usage", _) => {
-                let u = s.agent.usage;
-                note(format!(
-                    "tokens: {} in ({} cached) · {} out",
-                    u.input_tokens, u.cached_input_tokens, u.output_tokens
-                ));
-            }
-            _ if cmd.starts_with('/') => note(format!("Unknown command {cmd}; /help lists them.")),
-            _ => {
-                let before = s.agent.usage;
-                activity.begin_turn();
-                let result = tokio::select! {
-                    r = run_turn(&mut s, &line, &mut io) => Some(r),
-                    _ = tokio::signal::ctrl_c() => None,
-                };
-                activity.pause();
-                io.end_line();
-                let took = compact_duration(activity.elapsed());
-                let u = s.agent.usage;
-                let tokens = format!(
-                    "{} in · {} out",
-                    compact_count(u.input_tokens.saturating_sub(before.input_tokens)),
-                    compact_count(u.output_tokens.saturating_sub(before.output_tokens))
-                );
-                let mut err = io::stderr();
-                match result {
-                    Some(Ok(())) => {
-                        activity.set_phase(Phase::Done);
-                        let _ =
-                            writeln!(err, "\n{}", look.paint(pal.subtle, format!("◆ Worked for {took} · {tokens}")));
-                    }
-                    Some(Err(e)) => {
-                        activity.set_phase(Phase::Failed);
-                        let _ = writeln!(err, "\n{}", look.paint(pal.danger, format!("✗ {e:#}")));
-                    }
-                    None => {
-                        s.agent.recover_interrupted();
-                        activity.set_phase(Phase::Failed);
-                        let _ = writeln!(
-                            err,
-                            "\n{}",
-                            look.paint(
-                                pal.warning,
-                                format!("◆ Interrupted after {took} · tell NASAQ what to do instead")
-                            )
-                        );
-                    }
-                }
+            app.live.clear();
+            term::clear_screen();
+            app.header();
+        }
+        "/copy" => {
+            if app.last_answer.is_empty() {
+                app.notify("No answer to copy yet");
+            } else {
+                let text = app.last_answer.clone();
+                let ok = app.clip.copy(&text);
+                app.notify(if ok { "Copied the last answer" } else { "Couldn't reach the clipboard" });
             }
         }
+        "/usage" => {
+            let msg = format!("Tokens this session: {} in · {} out", app.total_in, app.total_out);
+            app.say(msg, pal.muted);
+        }
+        "/mode" => match Mode::parse(arg) {
+            Some(m) => set_mode(app, m),
+            None => {
+                let picker = Picker::new(
+                    [Mode::Ask, Mode::Auto, Mode::Plan, Mode::Bypass]
+                        .iter()
+                        .map(|m| {
+                            let hint = match m {
+                                Mode::Plan => "read-only: look and plan, change nothing",
+                                Mode::Ask => "approve every edit and command",
+                                Mode::Auto => "run edits and commands within policy",
+                                Mode::Bypass => "never ask; deny rules still apply",
+                            };
+                            Item::new(m.name(), hint, m.name())
+                        })
+                        .collect(),
+                    false,
+                )
+                .select_value(app.mode.name());
+                app.pick = Some(Pick {
+                    kind: PickKind::Mode,
+                    title: "Permission mode".into(),
+                    warn: false,
+                    body: vec![],
+                    picker,
+                    hint: "↑↓ · enter to choose · esc to cancel",
+                });
+            }
+        },
+        "/model" if !arg.is_empty() => {
+            if let Some(s) = ctx.s.as_mut() {
+                s.agent.cfg.model = arg.to_string();
+                app.model = arg.to_string();
+                app.say(format!("Model: {arg}"), pal.muted);
+            }
+        }
+        "/model" => {
+            if ctx.s.is_none() {
+                app.kind = InputKind::Key;
+                return;
+            }
+            let provider_name = app.provider.clone();
+            let http = ctx.http.clone();
+            let load = async move {
+                let cfg = Config::load()?;
+                let p = cfg.resolve(Some(&provider_name))?;
+                let manifest = Registry::builtin().get(&p.manifest_id)?;
+                let conn = provider::connect(p)?;
+                let mut models = conn.discover_models(&http).await?;
+                models.sort();
+                anyhow::Ok((manifest, models))
+            };
+            match app.wait("loading models", load).await {
+                Some(Ok((manifest, models))) if !models.is_empty() => {
+                    let picker = provider::model_picker(manifest, &models, Some(&app.model));
+                    let body = vec![look.paint(pal.muted, format!("{} models from {}", models.len(), app.provider))];
+                    app.pick = Some(Pick {
+                        kind: PickKind::Model,
+                        title: "Choose a model".into(),
+                        warn: false,
+                        body,
+                        picker,
+                        hint: "type to filter · ↑↓ · enter to choose · esc to cancel",
+                    });
+                }
+                Some(Ok(_)) => app.say("This provider didn't list any models; use /model <id>", pal.warning),
+                Some(Err(e)) => app.say(format!("Couldn't load models: {e:#}"), pal.danger),
+                None => {}
+            }
+        }
+        "/provider" => {
+            let cfg = Config::load().unwrap_or_default();
+            let mut items: Vec<Item> = cfg
+                .providers
+                .iter()
+                .map(|p| {
+                    let current = if p.name == app.provider { "current · " } else { "" };
+                    Item::new(
+                        p.name.clone(),
+                        format!("{current}{}", p.default_model.as_deref().unwrap_or("no model")),
+                        p.name.clone(),
+                    )
+                })
+                .collect();
+            items.push(Item::new("Add a provider", "paste an API key", "+add"));
+            let picker = Picker::new(items, false).select_value(&app.provider);
+            app.pick = Some(Pick {
+                kind: PickKind::Provider,
+                title: "Provider".into(),
+                warn: false,
+                body: vec![],
+                picker,
+                hint: "↑↓ · enter to choose · esc to cancel",
+            });
+        }
+        _ => app.say(format!("Unknown command {cmd} · type / to see them"), pal.warning),
     }
-    activity.finish();
+}
+
+fn set_mode(app: &mut App, m: Mode) {
+    app.bypass_allowed |= m == Mode::Bypass;
+    app.mode = m;
+    let line = mode_line(&app.look, m, false);
+    app.print(&[line]);
+}
+
+async fn on_picked(app: &mut App, ctx: &mut Ctx<'_>, kind: PickKind, value: String) {
+    let pal = app.look.pal;
+    match kind {
+        PickKind::Mode => {
+            if let Some(m) = Mode::parse(&value) {
+                set_mode(app, m);
+            }
+        }
+        PickKind::Model => {
+            if let Some(s) = ctx.s.as_mut() {
+                s.agent.cfg.model = value.clone();
+            }
+            app.model = value.clone();
+            let saved = remember_default(&app.provider.clone(), Some(&value)).is_ok();
+            let note = if saved { " (saved as the default)" } else { "" };
+            app.say(format!("Model: {value}{note}"), pal.muted);
+        }
+        PickKind::Provider if value == "+add" => {
+            app.kind = InputKind::Key;
+            app.input.clear();
+        }
+        PickKind::Provider => match reopen(app, ctx, &value, None) {
+            Ok(()) => {
+                let _ = remember_default(&value, None);
+                let msg = format!("Provider: {} · {}", app.provider, app.model);
+                app.say(msg, pal.muted);
+            }
+            Err(e) => app.say(format!("Couldn't switch: {e:#}"), pal.danger),
+        },
+        PickKind::Detected => {
+            let key = app.pending_add.take().map(|(_, k)| k);
+            if let (Some(key), Ok(m)) = (key, Registry::builtin().get(&value)) {
+                check_key(app, ctx, m, key).await;
+            }
+        }
+        PickKind::AddModel => {
+            if let Some((manifest, key)) = app.pending_add.take() {
+                finish_add(app, ctx, manifest, &key, value);
+            }
+        }
+        PickKind::Approval | PickKind::Trust => {}
+    }
+}
+
+async fn on_api_key(app: &mut App, ctx: &mut Ctx<'_>, key: String) {
+    let pal = app.look.pal;
+    let found = Registry::builtin().detect(&key);
+    match found.as_slice() {
+        [] => app.say(
+            "Couldn't recognise that key. Check it, or run `nasaq provider add <id>` for other providers \
+             (`nasaq provider catalog` lists them).",
+            pal.danger,
+        ),
+        [one] => check_key(app, ctx, one, key).await,
+        many => {
+            let items = many.iter().map(|m| Item::new(m.display_name.clone(), m.id.clone(), m.id.clone())).collect();
+            app.pending_add = Some((many[0], key));
+            app.pick = Some(Pick {
+                kind: PickKind::Detected,
+                title: "That key fits several providers. Which is it?".into(),
+                warn: false,
+                body: vec![],
+                picker: Picker::new(items, false),
+                hint: "↑↓ · enter to choose · esc to cancel",
+            });
+        }
+    }
+}
+
+async fn check_key(app: &mut App, ctx: &mut Ctx<'_>, manifest: &'static ProviderManifest, key: String) {
+    let look = app.look;
+    let pal = look.pal;
+    let http = ctx.http.clone();
+    let k = key.clone();
+    let label = format!("checking the {} key", manifest.display_name);
+    let checked = app.wait(&label, async move { provider::check(&http, manifest, None, Some(k)).await }).await;
+    match checked {
+        Some(Ok((_, models))) if !models.is_empty() => {
+            let picker = provider::model_picker(manifest, &models, None);
+            let body = vec![
+                look.paint(pal.success, format!("✓ {} key works · {} models", manifest.display_name, models.len())),
+            ];
+            app.pending_add = Some((manifest, key));
+            app.pick = Some(Pick {
+                kind: PickKind::AddModel,
+                title: "Choose a model".into(),
+                warn: false,
+                body,
+                picker,
+                hint: "type to filter · ↑↓ · enter to choose · esc to cancel",
+            });
+        }
+        Some(Ok(_)) => {
+            let guess = manifest.default_model_hints.first().cloned().unwrap_or_default();
+            finish_add(app, ctx, manifest, &key, guess);
+        }
+        Some(Err(e)) => app.say(format!("✗ {e:#}"), pal.danger),
+        None => {}
+    }
+}
+
+fn finish_add(app: &mut App, ctx: &mut Ctx<'_>, manifest: &'static ProviderManifest, key: &str, model: String) {
+    let pal = app.look.pal;
+    let saved = Config::load().and_then(|mut cfg| {
+        provider::save(&mut cfg, manifest, &manifest.id, None, Some(key), Some(model.clone()))?;
+        cfg.default_provider = Some(manifest.id.clone());
+        cfg.save()
+    });
+    if let Err(e) = saved {
+        app.say(format!("✗ {e:#}"), pal.danger);
+        return;
+    }
+    match reopen(app, ctx, &manifest.id, Some(model)) {
+        Ok(()) => {
+            app.kind = InputKind::Prompt;
+            let msg = format!("✓ Connected {} · {} · the key is in your OS keychain", manifest.display_name, app.model);
+            app.say(msg, pal.success);
+        }
+        Err(e) => app.say(format!("✗ {e:#}"), pal.danger),
+    }
+}
+
+/// Ask once per folder whether NASAQ may work in it. Returns false to exit.
+async fn trust(app: &mut App) -> Result<bool> {
+    let dir = std::env::current_dir()?;
+    let mut cfg = Config::load()?;
+    if cfg.is_trusted(&dir) {
+        return Ok(true);
+    }
+    let home = dirs::home_dir().is_some_and(|h| h == dir);
+    let look = app.look;
+    let pal = look.pal;
+    let body = vec![
+        String::new(),
+        look.paint(pal.bold, dir.display().to_string()),
+        String::new(),
+        "NASAQ can read, change and run code in this folder.".into(),
+        if home {
+            look.paint(pal.muted, "This is your home folder, so Yes lasts for this session only.")
+        } else {
+            look.paint(pal.muted, "Only trust folders whose code you trust.")
+        },
+    ];
+    let picker =
+        Picker::new(vec![Item::new("Yes, I trust this folder", "", "yes"), Item::new("No, exit", "", "no")], false);
+    app.pick = Some(Pick {
+        kind: PickKind::Trust,
+        title: "Trust this folder?".into(),
+        warn: true,
+        body,
+        picker,
+        hint: "↑↓ · enter to confirm · esc to exit",
+    });
+    loop {
+        app.draw();
+        let Some(ev) = app.next_key().await else { return Ok(false) };
+        match app.on_key(ev, false) {
+            Act::Picked(PickKind::Trust, v) => {
+                if v == "yes" && !home {
+                    cfg.trusted_folders.push(dir.display().to_string());
+                    cfg.save()?;
+                }
+                return Ok(v == "yes");
+            }
+            Act::Quit => return Ok(false),
+            _ => {}
+        }
+    }
+}
+
+/// Run the interactive session in this terminal.
+pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) -> Result<()> {
+    let look = Look::detect();
+    let term = term::Term::enter()?;
+    let keys = term::spawn_keys();
+    term::clear_screen();
+    let mode = opts.mode.map(Mode::from);
+    let mut app = App::new(look, keys, mode.unwrap_or_default());
+    app.verbose = opts.verbose;
+
+    if !trust(&mut app).await? {
+        app.live.clear();
+        drop(term);
+        return Ok(());
+    }
+    app.live.clear();
+    term::clear_screen();
+
+    let mut ctx = Ctx { http, opts: &opts, s: None };
+    let has_provider = Config::load().map(|c| !c.providers.is_empty()).unwrap_or(false);
+    let mut failure = None;
+    if has_provider {
+        match open_with(http, &opts, opts.provider.as_deref(), opts.model.clone(), mode) {
+            Ok(s) => {
+                app.mode = s.agent.mode();
+                app.bypass_allowed |= app.mode == Mode::Bypass;
+                app.provider = s.provider_name.clone();
+                app.model = s.agent.cfg.model.clone();
+                ctx.s = Some(s);
+            }
+            Err(e) => failure = Some(e),
+        }
+    }
+    if ctx.s.is_none() {
+        app.kind = InputKind::Key;
+    }
+    app.header();
+    if let Some(e) = failure {
+        app.say(format!("✗ {e:#}"), look.pal.danger);
+    }
+    if let Some(f) = first {
+        app.queue.push_back(f);
+    }
+
+    while !app.quit {
+        if ctx.s.is_some()
+            && app.pick.is_none()
+            && let Some(next) = app.queue.pop_front()
+        {
+            if next.trim_start().starts_with('/') {
+                command(&mut app, &mut ctx, &next).await;
+            } else {
+                request(&mut app, &mut ctx, next).await;
+            }
+            continue;
+        }
+        // Draw once per burst of keys (fast typing, or a paste without bracketed paste).
+        if app.ahead.is_empty() && app.keys.is_empty() {
+            app.draw();
+        }
+        tokio::select! {
+            ev = app.next_key() => {
+                let Some(ev) = ev else { break };
+                match app.on_key(ev, false) {
+                    Act::Submit(text) if text.trim_start().starts_with('/') => command(&mut app, &mut ctx, &text).await,
+                    Act::Submit(text) => request(&mut app, &mut ctx, text).await,
+                    Act::ApiKey(key) => on_api_key(&mut app, &mut ctx, key).await,
+                    Act::Picked(kind, value) => on_picked(&mut app, &mut ctx, kind, value).await,
+                    Act::Quit => app.quit = true,
+                    Act::Stop | Act::None => {}
+                }
+            }
+            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
+        }
+    }
+
+    app.live.clear();
+    let bye = look.paint(
+        look.pal.subtle,
+        format!("↑ {} ↓ {} tokens this session", compact_count(app.total_in), compact_count(app.total_out)),
+    );
+    app.live.print(&bye, &Frame::default());
+    term::set_title("nasaq");
+    drop(term);
     Ok(())
 }

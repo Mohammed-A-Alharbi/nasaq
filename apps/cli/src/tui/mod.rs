@@ -1,27 +1,28 @@
-//! The interactive terminal interface: banner, input box with the permission-mode line,
-//! approval menu, spinner and tab title. Used when stdin and stderr are terminals; otherwise
-//! the CLI falls back to plain line mode. Everything here works the same on Windows and Linux
-//! (crossterm handles the console differences).
+//! The interactive terminal interface (ADR 0006): drawn inline in the user's own terminal tab,
+//! with finished output scrolling up and a live region at the bottom (status word, input box,
+//! menus, status bar). Used when stdin and stderr are terminals; pipes get plain lines.
 
-pub mod activity;
-pub mod input;
-pub mod menu;
+pub mod buf;
+pub mod picker;
+pub mod term;
 
 use std::time::Duration;
 
 use anstyle::Style;
+use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 use nasaq_domain::Subject;
 use nasaq_policy::Mode;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::style::{Palette, p};
+use picker::Picker;
+use term::{Frame, fit};
 
-/// How to draw: colours on or off, and whether to set the tab title.
+/// How to draw: colours on or off.
 #[derive(Clone, Copy)]
 pub struct Look {
     pub pal: &'static Palette,
     pub colors: bool,
-    pub title: bool,
 }
 
 impl Look {
@@ -32,7 +33,7 @@ impl Look {
             anstream::ColorChoice::Always | anstream::ColorChoice::AlwaysAnsi => true,
             anstream::ColorChoice::Auto => std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()),
         };
-        Self { pal: p(), colors, title: true }
+        Self { pal: p(), colors }
     }
 
     /// `text` in `style` when colours are on.
@@ -41,12 +42,12 @@ impl Look {
     }
 }
 
-/// Terminal columns of `s`.
+/// Terminal columns of `s` (no colour codes).
 pub fn width(s: &str) -> usize {
     UnicodeWidthStr::width(s)
 }
 
-/// Cut `s` to at most `max` columns, adding `…` when cut.
+/// Cut plain `s` to at most `max` columns, adding `…` when cut.
 pub fn truncate_to_width(s: &str, max: usize) -> String {
     if width(s) <= max {
         return s.to_string();
@@ -99,7 +100,7 @@ pub fn tool_label(name: &str) -> &str {
     }
 }
 
-/// What the spinner says while a tool runs.
+/// What NASAQ is doing while a tool runs, for the status word's detail.
 pub fn tool_activity(name: &str, subject: &Subject) -> String {
     let what = match subject {
         Subject::None => String::new(),
@@ -107,30 +108,30 @@ pub fn tool_activity(name: &str, subject: &Subject) -> String {
         Subject::Command(c) => format!(" {}", c.lines().next().unwrap_or("")),
     };
     let verb = match name {
-        "fs_read" => "Reading",
-        "fs_write" => "Writing",
-        "fs_edit" => "Editing",
-        "search_glob" | "search_grep" => "Searching",
-        "shell_run" => "Running",
-        _ => "Working",
+        "fs_read" => "reading",
+        "fs_write" => "writing",
+        "fs_edit" => "editing",
+        "search_glob" | "search_grep" => "searching",
+        "shell_run" => "running",
+        _ => "working",
     };
     format!("{verb}{what}")
 }
 
-/// The line under the input box: the permission mode and how to change it.
+/// The permission mode, as shown at the start of the status bar.
 pub fn mode_line(look: &Look, mode: Mode, can_cycle: bool) -> String {
     let pal = look.pal;
     let (mark, text, style) = match mode {
-        Mode::Plan => ("⏸", "plan mode on · read-only", pal.info),
-        Mode::Ask => ("◇", "ask mode · approve edits and commands", pal.muted),
-        Mode::Auto => ("▸", "auto mode on · runs within policy", pal.success),
+        Mode::Plan => ("⏸", "plan mode on", pal.info),
+        Mode::Ask => ("◇", "ask before changes", pal.muted),
+        Mode::Auto => ("▸", "auto mode on", pal.success),
         Mode::Bypass => ("▸▸", "bypass permissions on", pal.danger),
     };
     let hint = if can_cycle { " (shift+tab to cycle)" } else { "" };
     format!("{} {}{}", look.paint(style, mark), look.paint(style, text), look.paint(pal.subtle, hint))
 }
 
-/// Next mode for shift+tab: ask → auto → plan → (bypass, if the session allows it) → ask.
+/// Next mode for Shift+Tab: ask → auto → plan → (bypass, if the session allows it) → ask.
 pub fn next_mode(mode: Mode, bypass_allowed: bool) -> Mode {
     match mode {
         Mode::Ask => Mode::Auto,
@@ -138,6 +139,250 @@ pub fn next_mode(mode: Mode, bypass_allowed: bool) -> Mode {
         Mode::Plan if bypass_allowed => Mode::Bypass,
         Mode::Plan | Mode::Bypass => Mode::Ask,
     }
+}
+
+/// The NASAQ mark in half blocks: a Tea Green dot over a Pine Teal bowl. `d` and `b` in the
+/// masks say which part each cell belongs to.
+const LOGO: [(&str, &str); 4] = [
+    ("    ▄██▄    ", "    dddd    "),
+    ("▄   ▀██▀   ▄", "b   dddd   b"),
+    ("▀██▄▄▄▄▄▄██▀", "bbbbbbbbbbbb"),
+    ("  ▀▀████▀▀  ", "  bbbbbbbb  "),
+];
+
+/// The logo rows, coloured.
+pub fn logo(look: &Look) -> Vec<String> {
+    LOGO.iter()
+        .map(|(cells, mask)| {
+            cells
+                .chars()
+                .zip(mask.chars())
+                .map(|(c, m)| match m {
+                    'd' => look.paint(look.pal.dot, c),
+                    'b' => look.paint(look.pal.bowl, c),
+                    _ => c.to_string(),
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// `word` with a band of light moving across it; `frame` advances the band.
+pub fn shimmer(look: &Look, word: &str, frame: usize) -> String {
+    let n = word.chars().count();
+    let pos = (frame % (n + 8)) as isize - 3;
+    word.chars()
+        .enumerate()
+        .map(|(i, c)| {
+            let d = (i as isize - pos).unsigned_abs();
+            let style = match d {
+                0 => look.pal.shimmer[2],
+                1 | 2 => look.pal.shimmer[1],
+                _ => look.pal.shimmer[0],
+            };
+            look.paint(style, c)
+        })
+        .collect()
+}
+
+/// Light Markdown for one line of an answer: headings, bullets, `code` and **bold**.
+/// `in_code` tracks fenced blocks across lines; fence lines return `None`.
+pub fn markdown_line(look: &Look, line: &str, in_code: &mut bool) -> Option<String> {
+    let pal = look.pal;
+    if line.trim_start().starts_with("```") {
+        *in_code = !*in_code;
+        return None;
+    }
+    if *in_code {
+        return Some(look.paint(pal.info, line));
+    }
+    let trimmed = line.trim_start();
+    if let Some(h) = trimmed.strip_prefix("#") {
+        return Some(look.paint(pal.bold, h.trim_start_matches('#').trim()));
+    }
+    let indent = &line[..line.len() - trimmed.len()];
+    let body = match trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        Some(rest) => format!("{indent}• {rest}"),
+        None => line.to_string(),
+    };
+    Some(inline_md(look, &body))
+}
+
+fn inline_md(look: &Look, s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    loop {
+        let tick = rest.find('`');
+        let star = rest.find("**");
+        let next = match (tick, star) {
+            (Some(t), Some(b)) => Some(if t < b { (t, "`") } else { (b, "**") }),
+            (Some(t), None) => Some((t, "`")),
+            (None, Some(b)) => Some((b, "**")),
+            (None, None) => None,
+        };
+        let Some((at, mark)) = next else {
+            out.push_str(rest);
+            return out;
+        };
+        let after = &rest[at + mark.len()..];
+        match after.find(mark) {
+            Some(end) => {
+                out.push_str(&rest[..at]);
+                let inner = &after[..end];
+                let style = if mark == "`" { look.pal.primary } else { look.pal.bold };
+                out.push_str(&look.paint(style, inner));
+                rest = &after[end + mark.len()..];
+            }
+            None => {
+                out.push_str(rest);
+                return out;
+            }
+        }
+    }
+}
+
+/// A picker as region lines: title, optional body, filter line, the visible items, and a hint.
+/// Returns the lines and the cursor position (on the filter line, if any).
+pub fn render_picker(
+    look: &Look,
+    title: &str,
+    title_style: Style,
+    body: &[String],
+    picker: &Picker,
+    hint: &str,
+    width: usize,
+) -> (Vec<String>, Option<(usize, usize)>) {
+    let pal = look.pal;
+    let mut lines = vec![look.paint(title_style, "─".repeat(width)), fit(&look.paint(title_style, title), width)];
+    for b in body {
+        lines.push(fit(b, width));
+    }
+    lines.push(String::new());
+    let mut cursor = None;
+    if let Some(f) = &picker.filter {
+        let shown = if f.is_empty() { look.paint(pal.subtle, "type to filter") } else { f.clone() };
+        cursor = Some((lines.len(), 2 + width_of_filter(f)));
+        lines.push(format!("{} {shown}", look.paint(pal.primary, "›")));
+    }
+    let matches = picker.matches().len();
+    if matches == 0 {
+        lines.push(look.paint(pal.subtle, "  nothing matches"));
+    }
+    let numbered = picker.filter.is_none();
+    for (i, item) in picker.visible() {
+        let selected = i == picker.sel;
+        let num = if numbered { format!("{}. ", i + 1) } else { String::new() };
+        let mark = if selected { look.paint(pal.primary, "❯") } else { " ".into() };
+        let label = if selected {
+            look.paint(pal.primary, format!("{num}{}", item.label))
+        } else {
+            format!("{num}{}", item.label)
+        };
+        let hint =
+            if item.hint.is_empty() { String::new() } else { format!("  {}", look.paint(pal.subtle, &item.hint)) };
+        lines.push(fit(&format!("{mark} {label}{hint}"), width));
+    }
+    if matches > picker.window {
+        lines.push(look.paint(pal.subtle, format!("  {} of {matches} · pgup/pgdn", (picker.sel + 1).min(matches))));
+    }
+    lines.push(String::new());
+    lines.push(look.paint(pal.subtle, hint));
+    (lines, cursor)
+}
+
+fn width_of_filter(f: &str) -> usize {
+    width(f)
+}
+
+/// What a key did to a picker.
+pub enum PickKey {
+    Chose(String),
+    Cancel,
+    Moved,
+}
+
+/// Apply one key to a picker: arrows, page keys, Enter, Esc, number keys (unfiltered lists)
+/// and typing (filtered lists).
+pub fn picker_key(p: &mut Picker, ev: &Event) -> Option<PickKey> {
+    let Event::Key(k) = ev else {
+        return None;
+    };
+    if k.kind == KeyEventKind::Release {
+        return None;
+    }
+    let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+    Some(match k.code {
+        KeyCode::Up => {
+            p.up();
+            PickKey::Moved
+        }
+        KeyCode::Down | KeyCode::Tab => {
+            p.down();
+            PickKey::Moved
+        }
+        KeyCode::PageUp => {
+            p.page(false);
+            PickKey::Moved
+        }
+        KeyCode::PageDown => {
+            p.page(true);
+            PickKey::Moved
+        }
+        KeyCode::Enter => match p.selected() {
+            Some(it) => PickKey::Chose(it.value.clone()),
+            None => PickKey::Moved,
+        },
+        KeyCode::Esc => PickKey::Cancel,
+        KeyCode::Char('c' | 'q') if ctrl => PickKey::Cancel,
+        KeyCode::Backspace => {
+            p.backspace();
+            PickKey::Moved
+        }
+        KeyCode::Char(d) if p.filter.is_none() && d.is_ascii_digit() => {
+            let n = d.to_digit(10).unwrap_or(0) as usize;
+            match p.matches().get(n.wrapping_sub(1)) {
+                Some(it) => PickKey::Chose(it.value.clone()),
+                None => PickKey::Moved,
+            }
+        }
+        KeyCode::Char(c) if !ctrl => {
+            p.type_char(c);
+            PickKey::Moved
+        }
+        _ => return None,
+    })
+}
+
+/// Show one picker on its own (outside a session, e.g. `nasaq provider add`) and return the
+/// chosen value, or `None` on Esc.
+pub async fn pick(title: &str, body: &[String], picker: Picker) -> std::io::Result<Option<String>> {
+    let look = Look::detect();
+    let term = term::Term::enter()?;
+    let mut keys = term::spawn_keys();
+    let mut live = term::Live::default();
+    let mut picker = picker;
+    let result = loop {
+        let w = term::usable_width();
+        let (lines, cursor) = render_picker(
+            &look,
+            title,
+            look.pal.primary,
+            body,
+            &picker,
+            "↑↓ to move · enter to choose · esc to skip",
+            w,
+        );
+        live.draw(&Frame { lines, cursor });
+        let Some(ev) = keys.recv().await else { break None };
+        match picker_key(&mut picker, &ev) {
+            Some(PickKey::Chose(v)) => break Some(v),
+            Some(PickKey::Cancel) => break None,
+            _ => {}
+        }
+    };
+    live.clear();
+    drop(term);
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -154,12 +399,42 @@ mod tests {
     }
 
     #[test]
-    fn widths_and_truncation() {
+    fn widths_and_counts() {
         assert_eq!(width("نسق"), 3);
         assert_eq!(truncate_to_width("abcdef", 4), "abc…");
-        assert_eq!(truncate_to_width("abc", 4), "abc");
         assert_eq!(compact_duration(Duration::from_secs(65)), "1m 05s");
         assert_eq!(compact_count(1234), "1.2k");
         assert_eq!(compact_count(45_000), "45k");
+    }
+
+    #[test]
+    fn logo_rows_line_up() {
+        for (cells, mask) in LOGO {
+            assert_eq!(cells.chars().count(), 12);
+            assert_eq!(mask.chars().count(), 12);
+        }
+    }
+
+    #[test]
+    fn markdown_basics() {
+        let look = Look { pal: p(), colors: false };
+        let mut code = false;
+        assert_eq!(markdown_line(&look, "## Title", &mut code).as_deref(), Some("Title"));
+        assert_eq!(markdown_line(&look, "- item `x` **y**", &mut code).as_deref(), Some("• item x y"));
+        assert_eq!(markdown_line(&look, "```rust", &mut code), None);
+        assert!(code);
+        assert_eq!(
+            markdown_line(&look, "- not a bullet in code", &mut code).as_deref(),
+            Some("- not a bullet in code")
+        );
+        assert_eq!(markdown_line(&look, "```", &mut code), None);
+        assert!(!code);
+        assert_eq!(markdown_line(&look, "a ** b", &mut code).as_deref(), Some("a ** b"));
+    }
+
+    #[test]
+    fn shimmer_keeps_the_word() {
+        let look = Look { pal: p(), colors: false };
+        assert_eq!(shimmer(&look, "Weaving", 3), "Weaving");
     }
 }

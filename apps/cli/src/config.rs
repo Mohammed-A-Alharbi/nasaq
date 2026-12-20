@@ -30,6 +30,9 @@ pub struct Config {
     pub default_provider: Option<String>,
     #[serde(default)]
     pub providers: Vec<ProviderConnection>,
+    /// Folders the user said they trust (the session asks once per folder).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_folders: Vec<String>,
 }
 
 fn schema_version() -> u32 {
@@ -63,6 +66,11 @@ impl Config {
         std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
         std::fs::rename(&tmp, &path)?;
         Ok(())
+    }
+
+    /// Whether `dir` or a folder above it was trusted.
+    pub fn is_trusted(&self, dir: &std::path::Path) -> bool {
+        self.trusted_folders.iter().any(|t| dir.starts_with(t))
     }
 
     pub fn find(&self, name: &str) -> Option<&ProviderConnection> {
