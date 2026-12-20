@@ -6,7 +6,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Milestone | Layer | Progress |
 |---|---|---|
-| [F Foundations](#f-foundations) | repo | 6/8 |
+| [F Foundations](#f-foundations) | repo | 7/9 |
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 8/9 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 2/10 |
@@ -16,6 +16,10 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 0/5 |
 | [X Execution prototype (parked)](#x-execution-prototype-parked) | L7 | 3/3 |
+
+## Needs the owner
+
+- **A10** Landing page font and hosting (Thmanyah licence) (Decision, Low priority)
 
 ## F Foundations
 
@@ -30,6 +34,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | CI: fmt, clippy, tests on Windows + Linux; hub tests; PR title check | Green on PRs #1-#5 |
 | 🟡 in progress | Releases: release-please + CLI archives for Windows and Linux | Release PR #6 (0.2.0) is open; archives are built when it merges |
 | ✅ done | Owner hub app (apps/hub) | Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007) |
+| ✅ done | Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit | Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10) |
 | ✅ done | GitHub repository, labels and merge settings | github.com/Mohammed-A-Alharbi/nasaq (private) |
 | ⛔ blocked | Branch rulesets for main and v* tags | Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo |
 

@@ -15,6 +15,7 @@ milestones:
       - { title: "CI: fmt, clippy, tests on Windows + Linux; hub tests; PR title check", status: done, note: "Green on PRs #1-#5" }
       - { title: "Releases: release-please + CLI archives for Windows and Linux", status: in_progress, note: "Release PR #6 (0.2.0) is open; archives are built when it merges" }
       - { title: "Owner hub app (apps/hub)", status: done, note: "Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007)" }
+      - { title: "Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit", status: done, note: "Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10)" }
       - { title: "GitHub repository, labels and merge settings", status: done, note: "github.com/Mohammed-A-Alharbi/nasaq (private)" }
       - { title: "Branch rulesets for main and v* tags", status: blocked, note: "Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo" }
 

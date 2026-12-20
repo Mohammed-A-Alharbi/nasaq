@@ -117,3 +117,16 @@ items:
       nothing personal leaves this PC, but the repo holds the hub with the owner's notes, answers
       and plans (and git history keeps them), which must stay private. Going public later means
       first moving the hub and its data to a separate private repo.
+
+  - id: A10
+    kind: decision
+    priority: low
+    status: open
+    title: Landing page font and hosting (Thmanyah licence)
+    detail: >-
+      apps/site uses Thmanyah only in local preview, from your own copy in a git-ignored folder; built
+      and hosted copies use IBM Plex (ADR 0013). To show Thmanyah on a hosted page, choose one: ask
+      Thmanyah for written permission (Ask@thmanyah.com), use a packed font served from a separate
+      font host as your other project does (a risk: Thmanyah may not count it as "obfuscated"), or
+      keep IBM Plex when hosted. Also pick where the page is hosted, if at all; nothing is deployed.
+      The page shows `nasaq settings`, which lands with feat/desktop-parity-files.
