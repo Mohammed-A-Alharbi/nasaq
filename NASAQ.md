@@ -24,7 +24,7 @@ Each kind of information lives in exactly one place. Everything else links to it
 
 ```text
 apps/cli/            nasaq terminal app (L8): run `nasaq` in any folder
-apps/hub/            NASAQ Hub: owner workspace, React Native + web (frontend only)
+apps/hub/            NASAQ Hub: owner workspace, plain HTML/CSS/JS + JSON data (data/)
 apps/desktop/        Flutter desktop app over the same engine (M0, not yet created)
 crates/<name>/       Rust crates, one layer each (layers.toml)
 providers/           model provider manifests
@@ -62,14 +62,15 @@ L2 warsha/wasla · L1 providers · L0 kernel
 1. **Start from the roadmap.** Pick an item in `status/roadmap.yaml`. If it isn't there, add it first.
 2. **Branch** from up-to-date `main`: `<type>/<short-topic>`, for example `feat/storage-sqlite`. Never commit to `main` directly.
 3. **Small commits** in [Conventional Commits](https://www.conventionalcommits.org) form: `feat(storage): add WAL migrations`.
-4. **Keep the tree green:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo xtask check`. For the hub: `npm run check` in `apps/hub`.
+4. **Keep the tree green:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo xtask check`. For the hub: `npm test` in `apps/hub`.
 5. **Update what the change affects, in the same PR:**
    - `status/roadmap.yaml` item status, plus a `status/log.yaml` entry; then `cargo xtask status`.
    - `status/attention.yaml` when something now needs the owner (a decision, an action, a risk).
    - Docs whose behaviour changed (READMEs, plan sections, CLI help).
    - An ADR when the change picks between real alternatives or changes a rule.
 6. **Open a PR** using the template. The title is a Conventional Commit; it becomes the squash commit.
-7. **The owner merges.** AI agents never merge, approve, force-push, or change rulesets.
+7. **The owner merges**, or tells an agent to merge a named PR. AI agents never merge on their own,
+   approve, force-push, or change rulesets.
 
 Details: [`docs/process/git-workflow.md`](docs/process/git-workflow.md).
 
@@ -98,9 +99,11 @@ and web build, and the PR title format.
 - Files are written atomically (temp file, then rename).
 - Public items get a one-line doc comment that says what they are for.
 
-**TypeScript (hub)**
-- Strict mode. No `any` without a comment saying why.
-- Colours, spacing, radius and type come from `src/theme/` (built from `brand/tokens.json`), never literals.
+**JavaScript (hub)**
+- Plain ES modules, no build step. No npm packages without an ADR; Node built-ins only in `server.mjs`.
+- Colours, spacing, radius and type come from the brand CSS variables (`var(--n-…)`), never literals.
+- Every editable data file has a version and is checked by `js/schema.js`, in the browser and the server.
+- Build DOM with `h()` from `js/ui.js` (text nodes only), never `innerHTML` with data.
 
 **Both**
 - Tests live next to the code they test. A bug fix comes with a test that fails without it.
@@ -134,7 +137,7 @@ and web build, and the PR title format.
   pipeline.md §2.
 - Copy says what happens ("Start run", "Edited 6 files in `src/auth/`"). Never "Submit" or "OK".
 - A token changes in `brand/tokens.json`, `brand/css/nasaq.tokens.css` and
-  `brand/flutter/nasaq_theme.dart` together, then in the hub theme.
+  `brand/flutter/nasaq_theme.dart` together; the hub reads the CSS directly.
 
 ## 10. Definition of done
 

@@ -1,6 +1,6 @@
 # ADR 0003 — NASAQ Hub: an Expo (React Native + web) owner workspace
 
-**Status:** accepted · 2026-12-20
+**Status:** superseded by [ADR 0007](0007-plain-web-hub.md) · 2026-12-20
 
 ## Context
 The owner wants one place to see progress, the plan, what needs a decision, the docs (brand, roles,

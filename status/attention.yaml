@@ -38,21 +38,30 @@ items:
   - id: A4
     kind: decision
     priority: low
-    status: open
+    status: resolved
     title: Confirm the open decisions in pipeline.md §17
     detail: >-
       Seven defaults are in place (brand names, G2 gate, container volumes, committing
       .nasaq/, agent submitters, Asas location, Hirfa distribution). Confirm or change them.
+    resolution: >-
+      All seven defaults confirmed (owner, 2026-12-20).
 
   - id: A5
     kind: risk
     priority: medium
-    status: open
+    status: resolved
     title: Commands from the agent are not sandboxed yet
     detail: >-
       shell_run runs with your user permissions, gated only by the policy rules.
       OS sandboxing (Job Objects on Windows, Landlock/bubblewrap on Linux) comes with
       nasaq-platform. Use ask mode on real projects until then.
+    resolution: >-
+      Owner (2026-12-20): NASAQ must work inside people's existing projects with the tools they
+      already installed (Flutter, npm…), so no Docker by default. Decision: commands run on the
+      host, protected by the permission modes, the project-folder boundary and the blocked-command
+      list. A light OS layer comes with nasaq-platform (Windows Job Objects so a stopped command
+      takes its child processes with it; Linux Landlock to keep writes inside the project), opt-out
+      with a flag. Containers stay an opt-in for the later execution stage.
 
   - id: A6
     kind: review
@@ -80,20 +89,28 @@ items:
   - id: A8
     kind: review
     priority: low
-    status: open
+    status: resolved
     title: The hub has no automated UI tests yet
     detail: >-
       The hub passes type checks, lint and the web build, and its pages were checked in a browser at
       phone and desktop sizes, in Night/Day and English/Arabic. A test runner (jest-expo) for the
       canvas layout and import/merge logic is the next step for it.
+    resolution: >-
+      The plain-web hub (ADR 0007) has `npm test` in CI on Windows and Linux: data files, schema,
+      canvas layout, merge logic, server rules. Page rendering is still checked by hand in a browser.
 
   - id: A9
     kind: decision
     priority: medium
-    status: open
+    status: resolved
     title: Branch protection needs GitHub Pro or a public repo
     detail: >-
       GitHub refuses rulesets on private repos for free accounts, so `main` is not protected yet: the
       required checks and "no direct push" in docs/process/git-workflow.md are not enforced. Choose:
       upgrade to Pro, make the repo public (MIT allows it; also enables build attestations), or stay
       private and rely on the PR habit for now. Then apply the rulesets in git-workflow.md yourself.
+    resolution: >-
+      Stay private and rely on the PR habit (owner, 2026-12-20). The owner would go public only if
+      nothing personal leaves this PC, but the repo holds the hub with the owner's notes, answers
+      and plans (and git history keeps them), which must stay private. Going public later means
+      first moving the hub and its data to a separate private repo.

@@ -43,7 +43,7 @@ Nothing is released by pushing a tag by hand.
 
 ## Owner hub
 
-`apps/hub` builds to a static site (`npm run build:web` → `apps/hub/dist/`). CI uploads it as an
-artifact on every run. Deploy it to any static host (Cloudflare Pages, Netlify, GitHub Pages). It has no
-backend; notes stay in the browser until exported. **The hub shows internal plans, so deploy it behind
-access control** (for example Cloudflare Access) or keep it local.
+`apps/hub` is not released. It runs locally with `scripts/hub.ps1` / `scripts/hub.sh` (ADR 0004,
+ADR 0007), saving notes into `apps/hub/data/`. Its files can be served by any static host as a read-only
+view (notes then stay in that browser). **The hub shows internal plans, so put access control in front of
+any hosted copy** (for example Cloudflare Access) or keep it local.

@@ -6,7 +6,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Milestone | Layer | Progress |
 |---|---|---|
-| [F Foundations](#f-foundations) | repo | 5/8 |
+| [F Foundations](#f-foundations) | repo | 6/8 |
 | [M0 Kernel](#m0-kernel) | L0 | 4/14 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/8 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 0/8 |
@@ -16,13 +16,6 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 0/5 |
 | [X Execution prototype (parked)](#x-execution-prototype-parked) | L7 | 3/3 |
-
-## Needs the owner
-
-- **A4** Confirm the open decisions in pipeline.md §17 (Decision, Low priority)
-- **A5** Commands from the agent are not sandboxed yet (Risk, Medium priority)
-- **A8** The hub has no automated UI tests yet (Review, Low priority)
-- **A9** Branch protection needs GitHub Pro or a public repo (Decision, Medium priority)
 
 ## F Foundations
 
@@ -34,11 +27,11 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Repository layout, docs index, plans v2.1 / v1.1 |  |
 | ✅ done | Project rules (NASAQ.md) and enforced checks (cargo xtask check) |  |
 | ✅ done | Brand system 1.0 imported into brand/ |  |
-| 🟡 in progress | CI: fmt, clippy, tests on Windows + Linux; hub build; PR title check | Workflows written; first run happens when the GitHub repo exists |
-| 🟡 in progress | Releases: release-please + CLI archives for Windows and Linux | Configured; untested until first release |
-| ✅ done | Owner hub app (apps/hub) | Overview, canvas, roadmap, attention, notes, docs; static web export |
+| ✅ done | CI: fmt, clippy, tests on Windows + Linux; hub tests; PR title check | Green on PRs #1-#5 |
+| 🟡 in progress | Releases: release-please + CLI archives for Windows and Linux | Release PR #6 (0.2.0) is open; archives are built when it merges |
+| ✅ done | Owner hub app (apps/hub) | Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007) |
 | ✅ done | GitHub repository, labels and merge settings | github.com/Mohammed-A-Alharbi/nasaq (private) |
-| ⛔ blocked | Branch rulesets for main and v* tags | Needs GitHub Pro or a public repo: attention item A9 |
+| ⛔ blocked | Branch rulesets for main and v* tags | Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo |
 
 ## M0 Kernel
 
@@ -52,7 +45,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ⚪ to do | nasaq-storage (SQLite WAL, migrations, atomic files) |  |
 | ⚪ to do | nasaq-events (append-only log, subscriptions) |  |
 | ⚪ to do | nasaq-projects (project shell, project.toml, registry) |  |
-| ⚪ to do | nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell) |  |
+| ⚪ to do | nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell) | Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux |
 | ⚪ to do | nasaqd daemon with local IPC and event stream |  |
 | ⚪ to do | Stage trait and pipeline engine with a dummy stage |  |
 | ✅ done | Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts | Windows verified end to end; Linux in CI |
@@ -103,7 +96,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 |---|---|---|
 | ⚪ to do | Request model; human and agent submitters; `nasaq task` and desktop composer |  |
 | ⚪ to do | Project shell creation; default NasaqProjects folder |  |
-| ⚪ to do | Source ingest and analysis; digests; SRC index |  |
+| ⚪ to do | Source ingest and analysis; digests; SRC index | First formats (owner note): PDF, .md, .txt, code files (.py, .dart…), images (PNG, JPEG, WebP, AVIF, SVG) |
 | ⚪ to do | Classification (size, risk, type) and mode selection |  |
 | ⚪ to do | Canvas C2: live events; request, source, stage nodes |  |
 

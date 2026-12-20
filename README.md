@@ -52,7 +52,8 @@ commands), `auto` (within `.nasaq/policy.toml`), `bypass` (`--skip-permissions`)
 
 ## NASAQ Hub (owner workspace)
 
-Progress, plan, open decisions, notes and docs, on your own machine:
+Progress, plan, open decisions, notes and docs, on your own machine. Notes and answers are saved to
+`apps/hub/data/*.json`, where agents read them:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\hub.ps1     # Windows
@@ -68,7 +69,7 @@ scripts/hub.sh                                               # Linux
 cargo test --workspace          # all crates
 cargo xtask check               # repository rules (layers, brand tokens, generated status)
 cargo xtask status              # regenerate roadmap.md and hub data after editing status/*.yaml
-cd apps/hub && npm install && npm run web   # the owner hub in a browser
+cd apps/hub && npm test         # hub tests (no packages to install)
 ```
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).

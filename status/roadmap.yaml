@@ -12,11 +12,11 @@ milestones:
       - { title: "Repository layout, docs index, plans v2.1 / v1.1", status: done }
       - { title: "Project rules (NASAQ.md) and enforced checks (cargo xtask check)", status: done }
       - { title: "Brand system 1.0 imported into brand/", status: done }
-      - { title: "CI: fmt, clippy, tests on Windows + Linux; hub build; PR title check", status: in_progress, note: "Workflows written; first run happens when the GitHub repo exists" }
-      - { title: "Releases: release-please + CLI archives for Windows and Linux", status: in_progress, note: "Configured; untested until first release" }
-      - { title: "Owner hub app (apps/hub)", status: done, note: "Overview, canvas, roadmap, attention, notes, docs; static web export" }
+      - { title: "CI: fmt, clippy, tests on Windows + Linux; hub tests; PR title check", status: done, note: "Green on PRs #1-#5" }
+      - { title: "Releases: release-please + CLI archives for Windows and Linux", status: in_progress, note: "Release PR #6 (0.2.0) is open; archives are built when it merges" }
+      - { title: "Owner hub app (apps/hub)", status: done, note: "Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007)" }
       - { title: "GitHub repository, labels and merge settings", status: done, note: "github.com/Mohammed-A-Alharbi/nasaq (private)" }
-      - { title: "Branch rulesets for main and v* tags", status: blocked, note: "Needs GitHub Pro or a public repo: attention item A9" }
+      - { title: "Branch rulesets for main and v* tags", status: blocked, note: "Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo" }
 
   - id: M0
     title: Kernel
@@ -29,7 +29,7 @@ milestones:
       - { title: "nasaq-storage (SQLite WAL, migrations, atomic files)", status: todo }
       - { title: "nasaq-events (append-only log, subscriptions)", status: todo }
       - { title: "nasaq-projects (project shell, project.toml, registry)", status: todo }
-      - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: todo }
+      - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: todo, note: "Includes the light command guard from A5: Job Objects on Windows, Landlock on Linux" }
       - { title: "nasaqd daemon with local IPC and event stream", status: todo }
       - { title: "Stage trait and pipeline engine with a dummy stage", status: todo }
       - { title: "Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts", status: done, note: "Windows verified end to end; Linux in CI" }
@@ -77,7 +77,7 @@ milestones:
     items:
       - { title: "Request model; human and agent submitters; `nasaq task` and desktop composer", status: todo }
       - { title: "Project shell creation; default NasaqProjects folder", status: todo }
-      - { title: "Source ingest and analysis; digests; SRC index", status: todo }
+      - { title: "Source ingest and analysis; digests; SRC index", status: todo, note: "First formats (owner note): PDF, .md, .txt, code files (.py, .dart…), images (PNG, JPEG, WebP, AVIF, SVG)" }
       - { title: "Classification (size, risk, type) and mode selection", status: todo }
       - { title: "Canvas C2: live events; request, source, stage nodes", status: todo }
 

@@ -1,6 +1,18 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: NASAQ Hub as plain HTML/CSS/JS with JSON data files
+    branch: feat/hub-plain-web
+    areas: [hub, docs, ci]
+    summary: >-
+      Replaced the Expo hub with plain HTML, CSS and JS (no build, no npm packages) and a small Node
+      server that saves notes, answers and canvas positions to apps/hub/data/*.json, so the owner and
+      agents edit the same files. First open moves the old hub's browser notes into the files. Same
+      pages (overview, canvas, roadmap, needs-you, notes, docs) in Night/Day and English/Arabic.
+      `npm test` in CI on Windows and Linux; Dependabot's npm alerts go away with the old packages
+      (ADR 0007, supersedes 0003).
+
+  - date: 2026-12-20
     title: Terminal session v2
     branch: feat/cli-session-v2
     areas: [L8]

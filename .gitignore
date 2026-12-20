@@ -3,5 +3,3 @@
 .env
 .env.*
 
-# Notes exported from the NASAQ Hub (read by agents, not committed)
-owner-notes*.json

@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 pub const ROADMAP_MD: &str = "docs/plan/roadmap.md";
-pub const HUB_JSON: &str = "apps/hub/src/content/status.generated.json";
+pub const HUB_JSON: &str = "apps/hub/data/status.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

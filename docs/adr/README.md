@@ -18,4 +18,8 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 |---|---|---|
 | [0001](0001-phase1-first-slice.md) | Phase 1 begins with BYOK + streaming CLI | accepted |
 | [0002](0002-repository-structure.md) | Repository structure, enforced rules and status files | accepted |
-| [0003](0003-owner-hub.md) | NASAQ Hub: an Expo (React Native + web) owner workspace | accepted |
+| [0003](0003-owner-hub.md) | NASAQ Hub: an Expo (React Native + web) owner workspace | superseded by 0007 |
+| [0004](0004-local-hub-and-scripts.md) | Run NASAQ Hub locally; add a `scripts/` folder | accepted |
+| [0005](0005-terminal-and-desktop.md) | Two front ends (terminal and desktop) and a `bypass` permission mode | accepted |
+| [0006](0006-terminal-interface.md) | Terminal interface: inline drawing with crossterm, not a full-screen TUI | accepted |
+| [0007](0007-plain-web-hub.md) | NASAQ Hub as plain HTML/CSS/JS with JSON data files | accepted |

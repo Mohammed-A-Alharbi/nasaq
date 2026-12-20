@@ -12,11 +12,11 @@ says nothing new goes at the repository root without an ADR.
   leave the computer.
 - A new root folder, `scripts/`, holds launchers and installers. Each script comes as a pair with the
   same name and options: `<name>.ps1` (Windows, CRLF) and `<name>.sh` (Linux, LF, executable).
-- `scripts/hub.ps1` / `scripts/hub.sh`: install packages on first run, refresh status data with
-  `cargo xtask status` when cargo is present, then start the Expo dev server (default) or build and
-  serve the static site (`-Static` / `--static`).
+- `scripts/hub.ps1` / `scripts/hub.sh`: refresh status data with `cargo xtask status` when cargo is
+  present, then start the hub's local server and open the browser. (Updated for
+  [ADR 0007](0007-plain-web-hub.md): the hub has no packages to install and no build step.)
 
 ## Consequences
-- The static build (`npm run build:web`) still works, so hosting later is a decision about access
-  control, not a code change.
-- Scripts are thin wrappers: the real commands stay in `package.json` and `cargo xtask`, which CI runs.
+- The hub's files can still be served by any static host (read only, notes in the browser), so
+  hosting later is a decision about access control, not a code change.
+- Scripts are thin wrappers: the real commands stay in `apps/hub/server.mjs` and `cargo xtask`.

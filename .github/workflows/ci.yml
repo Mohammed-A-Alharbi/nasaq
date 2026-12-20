@@ -52,25 +52,20 @@ jobs:
           retention-days: 7
 
   hub:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/hub
+    name: hub (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version-file: apps/hub/.nvmrc
-          cache: npm
-          cache-dependency-path: apps/hub/package-lock.json
-      - run: npm ci
-      - run: npm run check
-      - run: npm run build:web
-      - uses: actions/upload-artifact@v4
-        with:
-          name: hub-web
-          path: apps/hub/dist
-          retention-days: 7
+      # Plain HTML/CSS/JS with no packages: nothing to install or build (ADR 0007).
+      - run: npm test
+        working-directory: apps/hub
 
   secrets:
     runs-on: ubuntu-latest
