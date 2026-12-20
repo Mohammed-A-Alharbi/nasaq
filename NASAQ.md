@@ -11,6 +11,7 @@ Each kind of information lives in exactly one place. Everything else links to it
 | What | Where | Notes |
 |---|---|---|
 | What to build now, and in what order | [`docs/plan/pipeline.md`](docs/plan/pipeline.md) §16 | Milestones M0–M7 |
+| The MIMAR delivery method (plan format, bricks, validator rules) | [`docs/plan/mimar.md`](docs/plan/mimar.md) | Read by Al-Mukhattit; implemented in `nasaq-mimar` |
 | Long-term platform design | [`docs/plan/architecture.md`](docs/plan/architecture.md) | `pipeline.md` wins on conflict |
 | Progress, owner attention items, work log | [`status/*.yaml`](status/) | Generates `docs/plan/roadmap.md` and the hub data |
 | Visual identity: colours, type, icons, logo | [`brand/`](brand/) (`DESIGN-GUIDE.md`, `tokens.json`) | Apps copy or import from here |
@@ -29,10 +30,11 @@ crates/<name>/       Rust crates, one layer each (layers.toml)
 providers/           model provider manifests
 brand/               brand system 1.0: tokens, CSS, Flutter theme, icons, logos, fonts
 status/              roadmap.yaml, attention.yaml, log.yaml (source of truth for progress)
-docs/plan/           architecture.md, pipeline.md, roadmap.md (generated)
+docs/plan/           architecture.md, pipeline.md, mimar.md, roadmap.md (generated)
 docs/process/        git-workflow.md, releases.md
 docs/adr/            architecture decision records
 xtask/               repository checks and generators (cargo xtask …)
+scripts/             launchers and installers, each as .ps1 (Windows) and .sh (Linux)
 .github/             CI, release, templates, CODEOWNERS, Dependabot
 .nasaq/              this repo's own NASAQ policy
 ```

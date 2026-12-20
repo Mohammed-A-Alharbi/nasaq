@@ -36,6 +36,18 @@ with OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, xAI, DeepSeek, Mistral,
 any OpenAI-compatible endpoint. Modes: `plan` (read-only), `ask` (default; approve changes and
 commands), `auto` (within `.nasaq/policy.toml`).
 
+## NASAQ Hub (owner workspace)
+
+Progress, plan, open decisions, notes and docs, on your own machine:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\hub.ps1     # Windows
+```
+
+```bash
+scripts/hub.sh                                               # Linux
+```
+
 ## Develop
 
 ```bash
@@ -46,3 +58,7 @@ cd apps/hub && npm install && npm run web   # the owner hub in a browser
 ```
 
 Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Security: [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE). The bundled IBM Plex fonts are under the SIL Open Font License ([brand/fonts/OFL-IBM-Plex.txt](brand/fonts/OFL-IBM-Plex.txt)).

@@ -18,20 +18,24 @@ items:
   - id: A2
     kind: decision
     priority: medium
-    status: open
+    status: resolved
     title: License
     detail: >-
       No LICENSE file yet, so the code is "all rights reserved" by default. Choose one
       (proprietary, Apache-2.0, MIT, AGPL-3.0...) before making the repo public.
+    resolution: >-
+      MIT, chosen by the owner on 2026-12-20. LICENSE added; Cargo license set to MIT.
 
   - id: A3
     kind: action
     priority: medium
-    status: open
+    status: resolved
     title: Add MIMAR_Method.md to the repo
     detail: >-
       pipeline.md builds on MIMAR_Method.md (the delivery method and the reference
       mimar.py validator), but it is not in the repo. M4 needs it. Put it in docs/plan/.
+    resolution: >-
+      Owner provided MIMAR_Method.md v1.0. Adapted to the pipeline as docs/plan/mimar.md v1.1 (plan vs MIMAR+ split, Asas, Rust validator rules).
 
   - id: A4
     kind: decision
@@ -55,21 +59,25 @@ items:
   - id: A6
     kind: review
     priority: low
-    status: open
+    status: resolved
     title: Name of the owner hub app
     detail: >-
       The project-owner workspace is called "NASAQ Hub" (apps/hub) for now. Rename it if
       you prefer a brand word (the plan keeps names as data, so this is a one-place change).
+    resolution: >-
+      Owner confirmed "NASAQ Hub" on 2026-12-20.
 
   - id: A7
     kind: decision
     priority: medium
-    status: open
+    status: resolved
     title: Where to deploy the hub, and who can open it
     detail: >-
       The hub is a static site (apps/hub/dist) that shows project status and plans. Pick a host
       (Cloudflare Pages, GitHub Pages, Netlify…) and put access control in front of it, or keep it
       local with `npm run web`. Notes stay in each browser either way.
+    resolution: >-
+      No hosting for now (owner, 2026-12-20). Run it locally with scripts/hub.ps1 (Windows) or scripts/hub.sh (Linux).
 
   - id: A8
     kind: review

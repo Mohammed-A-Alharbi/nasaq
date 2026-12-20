@@ -83,7 +83,7 @@ milestones:
     goal: A task becomes a validated MIMAR plan on the canvas.
     exit: Zero validator errors on 20 benchmark tasks across the four modes; G1 approved on the canvas.
     items:
-      - { title: "nasaq-mimar: schema types, validator, renderers", status: todo, note: "Needs MIMAR_Method.md: attention item A3" }
+      - { title: "nasaq-mimar: schema types, validator, renderers", status: todo, note: "Spec in docs/plan/mimar.md (v1.1), validator rules §9" }
       - { title: "Four planning modes as data profiles", status: todo }
       - { title: "Clarification with skip and recorded assumptions", status: todo }
       - { title: "Asas (Pillar 0) generation", status: todo }

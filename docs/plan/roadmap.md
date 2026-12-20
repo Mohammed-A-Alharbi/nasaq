@@ -20,12 +20,8 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 ## Needs the owner
 
 - **A1** Create the GitHub repository and push (Action, High priority)
-- **A2** License (Decision, Medium priority)
-- **A3** Add MIMAR_Method.md to the repo (Action, Medium priority)
 - **A4** Confirm the open decisions in pipeline.md §17 (Decision, Low priority)
 - **A5** Commands from the agent are not sandboxed yet (Risk, Medium priority)
-- **A6** Name of the owner hub app (Review, Low priority)
-- **A7** Where to deploy the hub, and who can open it (Decision, Medium priority)
 - **A8** The hub has no automated UI tests yet (Review, Low priority)
 
 ## F Foundations
@@ -114,7 +110,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | nasaq-mimar: schema types, validator, renderers | Needs MIMAR_Method.md: attention item A3 |
+| ⚪ to do | nasaq-mimar: schema types, validator, renderers | Spec in docs/plan/mimar.md (v1.1), validator rules §9 |
 | ⚪ to do | Four planning modes as data profiles |  |
 | ⚪ to do | Clarification with skip and recorded assumptions |  |
 | ⚪ to do | Asas (Pillar 0) generation |  |

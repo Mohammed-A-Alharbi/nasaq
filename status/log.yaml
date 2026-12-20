@@ -1,6 +1,15 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: MIT license, MIMAR method v1.1, local hub launcher
+    branch: chore/license-mimar-hub-launcher
+    areas: [repo, docs, hub]
+    summary: >-
+      MIT LICENSE; MIMAR_Method.md adapted to the pipeline as docs/plan/mimar.md (plan vs MIMAR+
+      split, Asas as Pillar 0, Rust validator rule IDs); scripts/hub.ps1 and scripts/hub.sh start
+      NASAQ Hub locally (ADR 0004); resolved attention items A2, A3, A6, A7.
+
+  - date: 2026-12-20
     title: Repository structure, rules, brand, CI, owner hub
     branch: chore/repo-structure
     areas: [repo, docs, brand, ci, hub]

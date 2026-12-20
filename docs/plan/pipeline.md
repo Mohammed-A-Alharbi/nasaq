@@ -7,7 +7,7 @@
 | | |
 |---|---|
 | **Status** | Design + build plan v1.1 (2026-12-20): Windows and Linux now, macOS later. Progress: [`roadmap.md`](roadmap.md) |
-| **Builds on** | [`architecture.md`](architecture.md) (platform), `MIMAR_Method.md` (delivery method; not yet in the repo) |
+| **Builds on** | [`architecture.md`](architecture.md) (platform), [`mimar.md`](mimar.md) (the MIMAR delivery method) |
 | **Covers** | Intake → Planning → Assignment → Initialization & Environment Setup |
 | **Entry cases** | New project · New task in an existing NASAQ project · Adopting an existing repository |
 | **UI** | Al-Lawha: a live, interactive, endless canvas in the Flutter app |
@@ -315,7 +315,7 @@ This is what fixes flaw 1: the Planner now has a place to read from and write to
 - Source digests, with retrieval into the full sources
 - **Capability summary** from Al-Warsha: one line per installed Hirfa, available connections, and model tiers the user has keys for
 - Project state (existing projects): current tree, conventions, code map
-- The MIMAR method specification
+- The MIMAR method specification ([`mimar.md`](mimar.md))
 
 ## 6.2 The four planning modes
 
