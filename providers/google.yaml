@@ -1,0 +1,13 @@
+id: google
+display_name: Google Gemini (AI Studio)
+kind: openai_compatible
+base_url: https://generativelanguage.googleapis.com/v1beta/openai
+auth:
+  type: bearer
+  key_patterns: ["^AIza[A-Za-z0-9_-]{35}$"]
+  env_vars: [GEMINI_API_KEY, GOOGLE_API_KEY]
+validation: { method: GET, path: /models }
+discovery: { path: /models, id_field: id }
+default_model_hints: ["models/gemini-2.5-flash", "models/gemini-2.5-pro", "models/gemini"]
+quirks: { stream_usage: true }
+docs_url: https://ai.google.dev/gemini-api/docs/openai

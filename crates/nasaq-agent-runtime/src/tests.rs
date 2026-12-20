@@ -1,0 +1,176 @@
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+use serde_json::json;
+use tokio::sync::mpsc;
+
+use super::*;
+
+/// Replays one scripted reply per model call and records the requests.
+struct Scripted {
+    replies: Mutex<VecDeque<Vec<StreamEvent>>>,
+    requests: Mutex<Vec<ChatRequest>>,
+}
+
+impl Scripted {
+    fn new(replies: Vec<Vec<StreamEvent>>) -> Self {
+        Self { replies: Mutex::new(replies.into()), requests: Mutex::new(Vec::new()) }
+    }
+}
+
+impl Model for Scripted {
+    fn stream<'a>(&'a self, req: &'a ChatRequest) -> BoxFuture<'a, Result<EventStream, GatewayError>> {
+        self.requests.lock().unwrap().push(req.clone());
+        let reply = self.replies.lock().unwrap().pop_front().expect("model called more often than scripted");
+        Box::pin(async move {
+            let (tx, rx) = mpsc::channel(64);
+            for ev in reply {
+                tx.send(Ok(ev)).await.unwrap();
+            }
+            tx.send(Ok(StreamEvent::Done { stop_reason: None })).await.unwrap();
+            Ok(rx)
+        })
+    }
+}
+
+fn call(id: &str, name: &str, args: Value) -> StreamEvent {
+    StreamEvent::ToolCall { id: id.into(), name: name.into(), arguments: args }
+}
+
+fn say(text: &str) -> StreamEvent {
+    StreamEvent::TextDelta { text: text.into() }
+}
+
+struct TestIo {
+    answers: VecDeque<Approval>,
+    asked: Vec<ApprovalRequest>,
+    events: Vec<AgentEvent>,
+}
+
+impl TestIo {
+    fn answering(answers: Vec<Approval>) -> Self {
+        Self { answers: answers.into(), asked: vec![], events: vec![] }
+    }
+}
+
+impl AgentIo for TestIo {
+    fn event(&mut self, ev: &AgentEvent) {
+        self.events.push(ev.clone());
+    }
+    fn approve<'a>(&'a mut self, req: &'a ApprovalRequest) -> BoxFuture<'a, Approval> {
+        self.asked.push(req.clone());
+        let a = self.answers.pop_front().expect("unexpected approval request");
+        Box::pin(async move { a })
+    }
+}
+
+fn agent(dir: &tempfile::TempDir, mode: Mode, replies: Vec<Vec<StreamEvent>>) -> Agent<Scripted> {
+    let cfg = AgentConfig {
+        model: "test".into(),
+        max_tokens: 100,
+        max_turns: 10,
+        system: "sys".into(),
+        tools_enabled: true,
+    };
+    Agent::new(Scripted::new(replies), cfg, Policy::defaults(mode), ToolContext::new(dir.path()).unwrap())
+}
+
+#[tokio::test]
+async fn approved_write_runs_then_completes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(
+        &dir,
+        Mode::Ask,
+        vec![
+            vec![say("Creating it."), call("c1", "fs_write", json!({"path": "hello.txt", "content": "hi"}))],
+            vec![say("Done.")],
+        ],
+    );
+    let mut io = TestIo::answering(vec![Approval::Once]);
+    let reason = a.run("make hello.txt", &mut io).await.unwrap();
+
+    assert_eq!(reason, StopReason::Completed);
+    assert_eq!(std::fs::read_to_string(dir.path().join("hello.txt")).unwrap(), "hi");
+    assert_eq!(io.asked.len(), 1);
+    assert_eq!(io.asked[0].subject, Subject::Path("hello.txt".into()));
+    let roles: Vec<Role> = a.messages.iter().map(|m| m.role).collect();
+    assert_eq!(roles, [Role::User, Role::Assistant, Role::User, Role::Assistant]);
+    assert!(matches!(&a.messages[2].parts[0], Part::ToolResult { call_id, is_error: false, .. } if call_id == "c1"));
+    // The system prompt goes first in every request.
+    let reqs = a.model.requests.lock().unwrap();
+    assert_eq!(reqs[0].messages[0].role, Role::System);
+    assert_eq!(reqs.len(), 2);
+}
+
+#[tokio::test]
+async fn denied_write_is_reported_to_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(
+        &dir,
+        Mode::Ask,
+        vec![vec![call("c1", "fs_write", json!({"path": "x.txt", "content": "x"}))], vec![say("OK, not writing.")]],
+    );
+    let mut io = TestIo::answering(vec![Approval::Deny { feedback: Some("use y.txt".into()) }]);
+    a.run("write x", &mut io).await.unwrap();
+    assert!(!dir.path().join("x.txt").exists());
+    match &a.messages[2].parts[0] {
+        Part::ToolResult { is_error, content, .. } => {
+            assert!(is_error);
+            assert!(content.contains("use y.txt"));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn plan_mode_offers_only_read_tools_and_blocks_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(
+        &dir,
+        Mode::Plan,
+        vec![vec![call("c1", "shell_run", json!({"command": "echo hi"}))], vec![say("Plan: …")]],
+    );
+    let mut io = TestIo::answering(vec![]);
+    a.run("plan it", &mut io).await.unwrap();
+    let reqs = a.model.requests.lock().unwrap();
+    let offered: Vec<&str> = reqs[0].tools.iter().map(|t| t.name.as_str()).collect();
+    assert!(offered.contains(&"fs_read") && !offered.contains(&"fs_write") && !offered.contains(&"shell_run"));
+    assert!(matches!(&a.messages[2].parts[0], Part::ToolResult { is_error: true, content, .. } if content.contains("plan mode")));
+}
+
+#[tokio::test]
+async fn always_approval_is_remembered() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(
+        &dir,
+        Mode::Ask,
+        vec![
+            vec![call("c1", "fs_write", json!({"path": "a.txt", "content": "1"}))],
+            vec![call("c2", "fs_write", json!({"path": "b.txt", "content": "2"}))],
+            vec![say("done")],
+        ],
+    );
+    let mut io = TestIo::answering(vec![Approval::Always]);
+    a.run("two files", &mut io).await.unwrap();
+    assert_eq!(io.asked.len(), 1);
+    assert!(dir.path().join("b.txt").exists());
+}
+
+#[tokio::test]
+async fn repeated_failure_stops_the_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    let bad = || vec![call("c", "fs_read", json!({"path": "missing.txt"}))];
+    let mut a = agent(&dir, Mode::Ask, vec![bad(), bad(), bad(), vec![say("never reached")]]);
+    let mut io = TestIo::answering(vec![]);
+    assert_eq!(a.run("read it", &mut io).await.unwrap(), StopReason::RepeatedFailure);
+}
+
+#[tokio::test]
+async fn unknown_tool_and_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(&dir, Mode::Ask, vec![vec![call("c1", "nope", json!({}))], vec![say("sorry")]]);
+    let mut io = TestIo::answering(vec![]);
+    a.run("x", &mut io).await.unwrap();
+    assert!(matches!(&a.messages[2].parts[0], Part::ToolResult { is_error: true, content, .. } if content.contains("unknown tool")));
+    assert!(matches!(io.events.last(), Some(AgentEvent::Finished { reason: StopReason::Completed })));
+}

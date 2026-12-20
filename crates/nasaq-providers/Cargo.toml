@@ -1,0 +1,18 @@
+[package]
+name = "nasaq-providers"
+description = "Provider manifests, key detection, validation and model discovery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

@@ -1,0 +1,14 @@
+# NASAQ policy for this repo (plan §22.2). Built-in defaults always apply first:
+# secrets paths and destructive commands are denied; read-only git/ls are allowed.
+
+[defaults]
+mode = "ask"
+
+[[allow]]
+tool = "shell.run"
+match = ["cargo test*", "cargo check*", "cargo build*", "cargo clippy*", "cargo fmt*",
+         "flutter analyze*", "flutter test*"]
+
+[[ask]]
+tool = "shell.run"
+match = ["cargo publish*", "git commit*", "git push*"]

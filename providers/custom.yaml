@@ -1,0 +1,11 @@
+id: custom
+display_name: Custom OpenAI-compatible endpoint
+kind: openai_compatible
+auth:
+  type: bearer
+  key_patterns: []
+  env_vars: []
+validation: { method: GET, path: /models }
+discovery: { path: /models, id_field: id }
+default_model_hints: []
+quirks: { stream_usage: false }

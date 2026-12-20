@@ -1,0 +1,23 @@
+[package]
+name = "nasaq-agent-runtime"
+description = "Agent turn loop, approvals, budgets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nasaq-domain.workspace = true
+nasaq-providers.workspace = true
+nasaq-model-gateway.workspace = true
+nasaq-policy.workspace = true
+nasaq-tools.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

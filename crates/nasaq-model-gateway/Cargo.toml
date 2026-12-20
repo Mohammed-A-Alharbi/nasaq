@@ -1,0 +1,16 @@
+[package]
+name = "nasaq-model-gateway"
+description = "Provider adapters and streaming normalization"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nasaq-domain.workspace = true
+nasaq-providers.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+futures-util.workspace = true

@@ -1,0 +1,13 @@
+id: ollama
+display_name: Ollama (local)
+kind: openai_compatible
+base_url: http://localhost:11434/v1
+auth:
+  type: none
+  key_patterns: []
+  env_vars: []
+validation: { method: GET, path: /models }
+discovery: { path: /models, id_field: id }
+default_model_hints: []
+quirks: { stream_usage: true }
+docs_url: https://github.com/ollama/ollama/blob/main/docs/openai.md

@@ -1,0 +1,13 @@
+id: groq
+display_name: Groq
+kind: openai_compatible
+base_url: https://api.groq.com/openai/v1
+auth:
+  type: bearer
+  key_patterns: ["^gsk_[A-Za-z0-9]{20,}$"]
+  env_vars: [GROQ_API_KEY]
+validation: { method: GET, path: /models }
+discovery: { path: /models, id_field: id }
+default_model_hints: ["llama-3.3-70b", "llama", "qwen"]
+quirks: { stream_usage: true }
+docs_url: https://console.groq.com/docs

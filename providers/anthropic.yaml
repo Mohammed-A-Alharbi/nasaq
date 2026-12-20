@@ -1,0 +1,12 @@
+id: anthropic
+display_name: Anthropic
+kind: anthropic
+base_url: https://api.anthropic.com/v1
+auth:
+  type: x_api_key
+  key_patterns: ["^sk-ant-[A-Za-z0-9_-]{20,}$"]
+  env_vars: [ANTHROPIC_API_KEY]
+validation: { method: GET, path: /models }
+discovery: { path: /models, id_field: id }
+default_model_hints: ["claude-sonnet", "claude-opus", "claude-haiku"]
+docs_url: https://docs.claude.com

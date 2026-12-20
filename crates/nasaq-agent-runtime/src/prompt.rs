@@ -1,0 +1,65 @@
+//! System prompt assembly: base instructions, environment, and project
+//! instructions from NASAQ.md (with AGENTS.md / CLAUDE.md read compatibility).
+
+use std::path::Path;
+
+use nasaq_policy::Mode;
+
+const PROJECT_FILES: [&str; 3] = ["NASAQ.md", "AGENTS.md", "CLAUDE.md"];
+const MAX_PROJECT_CHARS: usize = 20_000;
+
+const BASE: &str = "\
+You are NASAQ (نَسَق), a software engineering agent working in the user's project through tools.
+
+How to work:
+- Understand before changing: use search_glob, search_grep and fs_read to inspect the relevant code. Don't guess about files you haven't read.
+- Make focused changes that match the project's existing style. Prefer fs_edit for changes to existing files.
+- Verify your work: run the project's build, tests or linters with shell_run when they exist, and fix what you broke.
+- For tasks with several steps, keep a checklist with todo_write.
+- If a tool call is denied, don't repeat it; adapt or ask the user.
+- If the request is ambiguous in a way that matters, ask a short question instead of guessing.
+- Reply in the user's language (Arabic or English). Keep the final answer short: what you changed, how you verified it, and anything left to do.";
+
+pub fn system_prompt(root: &Path, mode: Mode, shell: &str) -> String {
+    let mut s = String::from(BASE);
+    s.push_str("\n\n");
+    s.push_str(match mode {
+        Mode::Plan => "Mode: PLAN. You can only read. Investigate, then present a concrete step-by-step plan for the user to approve. Don't claim to have changed anything.",
+        Mode::Ask => "Mode: ASK. Reads run freely; file changes and commands may need the user's approval.",
+        Mode::Auto => "Mode: AUTO. Actions run without approval unless policy says otherwise. Be careful and stay within the task.",
+    });
+    let git = if root.join(".git").exists() { "yes" } else { "no" };
+    s.push_str(&format!(
+        "\n\nEnvironment:\n- Workspace root: {}\n- OS: {} ({})\n- Shell for shell_run: {shell}\n- Git repository: {git}",
+        root.display(),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    ));
+
+    for name in PROJECT_FILES {
+        let Ok(text) = std::fs::read_to_string(root.join(name)) else { continue };
+        let text: String = text.chars().take(MAX_PROJECT_CHARS).collect();
+        s.push_str(&format!(
+            "\n\n<project_instructions file=\"{name}\">\n{}\n</project_instructions>",
+            text.trim()
+        ));
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn includes_project_files() {
+        let dir = std::env::temp_dir().join(format!("nasaq-prompt-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("AGENTS.md"), "Use tabs.").unwrap();
+        let s = system_prompt(&dir, Mode::Plan, "PowerShell");
+        assert!(s.contains("Mode: PLAN"));
+        assert!(s.contains("<project_instructions file=\"AGENTS.md\">\nUse tabs."));
+        assert!(!s.contains("CLAUDE.md\""));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

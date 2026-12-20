@@ -1,0 +1,13 @@
+id: mistral
+display_name: Mistral
+kind: openai_compatible
+base_url: https://api.mistral.ai/v1
+auth:
+  type: bearer
+  key_patterns: []
+  env_vars: [MISTRAL_API_KEY]
+validation: { method: GET, path: /models }
+discovery: { path: /models, id_field: id }
+default_model_hints: ["mistral-large", "mistral-medium", "mistral-small"]
+quirks: { stream_usage: false }
+docs_url: https://docs.mistral.ai

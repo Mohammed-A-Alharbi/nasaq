@@ -1,0 +1,176 @@
+//! Anthropic Messages API wire format.
+
+use nasaq_domain::{ChatRequest, Part, Role, StreamEvent, Usage, Value};
+use serde_json::json;
+
+use crate::{DecodeState, Decoded, GatewayError, PendingCall, role_str};
+
+pub fn body(req: &ChatRequest) -> Value {
+    let system: Vec<String> =
+        req.messages.iter().filter(|m| m.role == Role::System).map(|m| m.text()).collect();
+    let messages: Vec<Value> = req
+        .messages
+        .iter()
+        .filter(|m| m.role != Role::System)
+        .map(|m| {
+            // Tool results first: Anthropic requires them at the start of the turn.
+            let mut blocks: Vec<Value> = m
+                .parts
+                .iter()
+                .filter_map(|p| match p {
+                    Part::ToolResult { call_id, content, is_error } => Some(json!({
+                        "type": "tool_result", "tool_use_id": call_id, "content": content, "is_error": is_error,
+                    })),
+                    _ => None,
+                })
+                .collect();
+            for p in &m.parts {
+                match p {
+                    Part::Text { text } if !text.is_empty() => {
+                        blocks.push(json!({ "type": "text", "text": text }));
+                    }
+                    Part::ToolCall { id, name, arguments } => {
+                        let input = if arguments.is_object() { arguments.clone() } else { json!({}) };
+                        blocks.push(json!({ "type": "tool_use", "id": id, "name": name, "input": input }));
+                    }
+                    _ => {}
+                }
+            }
+            json!({ "role": role_str(m.role), "content": blocks })
+        })
+        .collect();
+    let mut body = json!({
+        "model": req.model,
+        "max_tokens": req.max_tokens,
+        "messages": messages,
+        "stream": true,
+    });
+    if !system.is_empty() {
+        body["system"] = json!(system.join("\n\n"));
+    }
+    if !req.tools.is_empty() {
+        body["tools"] = req
+            .tools
+            .iter()
+            .map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.input_schema }))
+            .collect();
+    }
+    body
+}
+
+pub fn decode(data: &str, st: &mut DecodeState) -> Decoded {
+    let v: Value = match serde_json::from_str(data) {
+        Ok(v) => v,
+        Err(e) => return vec![Err(GatewayError::Protocol(e.to_string()))],
+    };
+    let index = v["index"].as_u64().unwrap_or(0);
+    match v["type"].as_str().unwrap_or_default() {
+        "message_start" => {
+            let u = &v["message"]["usage"];
+            st.usage.merge(Usage {
+                input_tokens: u["input_tokens"].as_u64().unwrap_or(0)
+                    + u["cache_creation_input_tokens"].as_u64().unwrap_or(0)
+                    + u["cache_read_input_tokens"].as_u64().unwrap_or(0),
+                output_tokens: u["output_tokens"].as_u64().unwrap_or(0),
+                cached_input_tokens: u["cache_read_input_tokens"].as_u64().unwrap_or(0),
+            });
+            vec![]
+        }
+        "content_block_start" if v["content_block"]["type"] == "tool_use" => {
+            let b = &v["content_block"];
+            st.calls.insert(
+                index,
+                PendingCall {
+                    id: b["id"].as_str().unwrap_or_default().to_string(),
+                    name: b["name"].as_str().unwrap_or_default().to_string(),
+                    args: String::new(),
+                },
+            );
+            vec![]
+        }
+        "content_block_delta" => match v["delta"]["type"].as_str() {
+            Some("text_delta") => {
+                let text = v["delta"]["text"].as_str().unwrap_or_default().to_string();
+                vec![Ok(StreamEvent::TextDelta { text })]
+            }
+            Some("input_json_delta") => {
+                if let Some(c) = st.calls.get_mut(&index) {
+                    c.args.push_str(v["delta"]["partial_json"].as_str().unwrap_or_default());
+                }
+                vec![]
+            }
+            _ => vec![],
+        },
+        "content_block_stop" => match st.calls.remove(&index) {
+            Some(c) => vec![Ok(c.into_event(index))],
+            None => vec![],
+        },
+        "message_delta" => {
+            if let Some(r) = v["delta"]["stop_reason"].as_str() {
+                st.stop_reason = Some(r.to_string());
+            }
+            if let Some(n) = v["usage"]["output_tokens"].as_u64() {
+                st.usage.output_tokens = n;
+            }
+            vec![]
+        }
+        "message_stop" => st.finish(),
+        "error" => vec![Err(GatewayError::Provider(0, v["error"].to_string()))],
+        _ => vec![],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::{calls, texts};
+    use nasaq_domain::Message;
+
+    fn run(chunks: &[&str]) -> Decoded {
+        let mut st = DecodeState::default();
+        chunks.iter().flat_map(|d| decode(d, &mut st)).collect()
+    }
+
+    #[test]
+    fn text_and_tool_use_decode() {
+        let all = run(&[
+            r#"{"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}"#,
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me look."}}"#,
+            r#"{"type":"content_block_stop","index":0}"#,
+            r#"{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"fs_read","input":{}}}"#,
+            r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\": \"a"}}"#,
+            r#"{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":".rs\"}"}}"#,
+            r#"{"type":"content_block_stop","index":1}"#,
+            r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":30}}"#,
+            r#"{"type":"message_stop"}"#,
+        ]);
+        assert_eq!(texts(&all), "Let me look.");
+        assert_eq!(calls(&all), vec![("toolu_1".into(), "fs_read".into(), json!({"path": "a.rs"}))]);
+        assert_eq!(all.last().unwrap(), &Ok(StreamEvent::Done { stop_reason: Some("tool_use".into()) }));
+    }
+
+    #[test]
+    fn body_lifts_system_and_orders_tool_results() {
+        let req = ChatRequest {
+            model: "m".into(),
+            max_tokens: 10,
+            tools: vec![],
+            messages: vec![
+                Message::system("be brief"),
+                Message {
+                    role: Role::User,
+                    parts: vec![
+                        Part::Text { text: "and also".into() },
+                        Part::ToolResult { call_id: "t1".into(), content: "ok".into(), is_error: false },
+                    ],
+                },
+            ],
+        };
+        let b = body(&req);
+        assert_eq!(b["system"], "be brief");
+        let content = &b["messages"][0]["content"];
+        assert_eq!(content[0]["type"], "tool_result");
+        assert_eq!(content[1]["type"], "text");
+    }
+}

@@ -1,0 +1,13 @@
+id: deepseek
+display_name: DeepSeek
+kind: openai_compatible
+base_url: https://api.deepseek.com/v1
+auth:
+  type: bearer
+  key_patterns: ["^sk-[a-f0-9]{32}$"]
+  env_vars: [DEEPSEEK_API_KEY]
+validation: { method: GET, path: /models }
+discovery: { path: /models, id_field: id }
+default_model_hints: ["deepseek-chat"]
+quirks: { stream_usage: true }
+docs_url: https://api-docs.deepseek.com
