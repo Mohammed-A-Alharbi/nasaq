@@ -218,17 +218,32 @@ void main() {
     });
 
     test('rules, live events, stages and layout', () {
-      expect(j(EngineCommand.readRule('NASAQ.md')), {'cmd': 'read_rule', 'name': 'NASAQ.md'});
+      expect(j(EngineCommand.readRule('NASAQ.md')), {'cmd': 'read_rule', 'name': 'NASAQ.md', 'scope': 'project'});
+      expect(j(EngineCommand.readRule('NASAQ.md', scope: 'default')), {
+        'cmd': 'read_rule',
+        'name': 'NASAQ.md',
+        'scope': 'default',
+      });
       expect(j(EngineCommand.writeRule('NASAQ.md', text: '# Rules')), {
         'cmd': 'write_rule',
         'name': 'NASAQ.md',
+        'scope': 'project',
         'text': '# Rules',
       });
       expect(j(EngineCommand.writeRule('.nasaq/policy.toml', create: true)), {
         'cmd': 'write_rule',
         'name': '.nasaq/policy.toml',
+        'scope': 'project',
         'create': true,
       });
+      expect(j(EngineCommand.writeRule('NASAQ.md', create: true, fromDefault: true)), {
+        'cmd': 'write_rule',
+        'name': 'NASAQ.md',
+        'scope': 'project',
+        'create': true,
+        'from': 'default',
+      });
+      expect(j(EngineCommand.deleteRule('NASAQ.md')), {'cmd': 'delete_rule', 'name': 'NASAQ.md', 'scope': 'project'});
       expect(j(EngineCommand.subscribeEvents()), {'cmd': 'subscribe_events'});
       expect(j(EngineCommand.subscribeEvents(after: 12)), {'cmd': 'subscribe_events', 'after': 12});
       expect(j(EngineCommand.unsubscribeEvents()), {'cmd': 'unsubscribe_events'});

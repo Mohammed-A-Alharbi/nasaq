@@ -16,93 +16,187 @@ use tokio::task::AbortHandle;
 
 use crate::store;
 
-/// Rule files a front end may write: the instruction files and the permission rules.
+/// Rule files a front end may write in a project: the instruction files and the permission rules.
 const WRITABLE: [&str; 4] = ["NASAQ.md", "AGENTS.md", "CLAUDE.md", ".nasaq/policy.toml"];
+/// The user's default files for every project (beside `config.json`).
+const DEFAULT_FILES: [(&str, &str); 2] = [("instructions", "NASAQ.md"), ("policy", "policy.toml")];
+
+pub use crate::settings_api::Scope;
 
 /// Starting content for `write_rule` with `create: true`.
-pub fn starter(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "NASAQ.md" => {
+pub fn starter(name: &str, scope: Scope) -> Option<&'static str> {
+    Some(match (scope, name) {
+        (Scope::Project, "NASAQ.md") => {
             "# Rules for NASAQ in this project\n\n\
-             NASAQ reads this file at the start of every request in this folder. Keep it short and specific.\n\n\
+             NASAQ reads this file at the start of every request in this folder, after your defaults for\n\
+             every project. Where the two differ, this file wins. Keep it short and specific.\n\n\
              ## What this project is\n- \n\n\
              ## How to work here\n- Build: \n- Test: \n- Style: \n\n\
              ## Never\n- \n"
         }
-        ".nasaq/policy.toml" => {
+        (Scope::Project, ".nasaq/policy.toml") => {
             "# Permission rules for this project. Built-in rules always apply first: secret files and\n\
-             # destructive commands are denied, and read-only commands are allowed.\n\n\
-             [defaults]\nmode = \"ask\"   # plan, ask, auto or bypass\n\n\
+             # destructive commands are denied, and read-only commands are allowed. Your default rules\n\
+             # for every project apply too, unless `inherit = false`.\n\n\
+             [defaults]\nmode = \"ask\"   # plan, ask, auto or bypass\n# inherit = false   # ignore your default rules here\n\n\
              # Run without asking.\n# [[allow]]\n# tool = \"shell.run\"\n# match = [\"npm test*\", \"npm run build*\"]\n\n\
              # Always ask first, even in auto mode.\n# [[ask]]\n# tool = \"shell.run\"\n# match = [\"git push*\"]\n\n\
              # Never allowed.\n# [[deny]]\n# tool = \"fs.write\"\n# match = [\"*.lock\"]\n"
+        }
+        (Scope::Default, "NASAQ.md") => {
+            "# My rules for every project\n\n\
+             NASAQ reads this before each project's own NASAQ.md, in every folder. Put here what is true\n\
+             everywhere; a project's file wins where they differ.\n\n\
+             ## How I like to work\n- Language: \n- Style: \n\n\
+             ## Never\n- \n"
+        }
+        (Scope::Default, "policy.toml") => {
+            "# My permission rules for every project. Built-in rules apply first; each project's\n\
+             # .nasaq/policy.toml adds its own rules and may set its own mode.\n\n\
+             [defaults]\nmode = \"ask\"   # plan, ask, auto or bypass\n\n\
+             # Run without asking, in every project.\n# [[allow]]\n# tool = \"shell.run\"\n# match = [\"git status*\", \"git diff*\"]\n\n\
+             # Always ask first.\n# [[ask]]\n# tool = \"shell.run\"\n# match = [\"git push*\"]\n\n\
+             # Never allowed.\n# [[deny]]\n# tool = \"shell.run\"\n# match = [\"npm publish*\"]\n"
         }
         _ => return None,
     })
 }
 
-/// The project's rule files: instructions the agent reads, the permission rules, the project file.
+fn is_policy(name: &str) -> bool {
+    name == ".nasaq/policy.toml" || name == "policy.toml"
+}
+
+/// The rule files: the user's defaults for every project (`scope: default`), then this project's
+/// instructions, permission rules and project file (`scope: project`). A project file that doesn't
+/// exist inherits the default.
 pub fn rules(root: &Path) -> Vec<Value> {
     let mut items = Vec::new();
+    for (kind, name) in DEFAULT_FILES {
+        let Ok(path) = crate::config::defaults_file(name) else { continue };
+        let chars = std::fs::read_to_string(&path).map(|t| t.chars().count()).ok();
+        items.push(json!({
+            "scope": "default", "kind": kind, "name": name, "path": path, "exists": chars.is_some(),
+            "truncated": kind == "instructions" && chars.is_some_and(|c| c > nasaq_agent_runtime::MAX_PROJECT_CHARS),
+            "starter": true,
+        }));
+    }
     for name in nasaq_agent_runtime::PROJECT_FILES {
         let path = root.join(name);
         let chars = std::fs::read_to_string(&path).map(|t| t.chars().count()).ok();
         items.push(json!({
-            "kind": "instructions", "name": name, "path": path, "exists": chars.is_some(),
+            "scope": "project", "kind": "instructions", "name": name, "path": path, "exists": chars.is_some(),
             "truncated": chars.is_some_and(|c| c > nasaq_agent_runtime::MAX_PROJECT_CHARS),
-            "starter": starter(name).is_some(),
+            "starter": starter(name, Scope::Project).is_some(),
         }));
     }
     for (kind, name) in [("policy", ".nasaq/policy.toml"), ("project", ".nasaq/project.toml")] {
         let path = root.join(name);
-        items.push(json!({ "kind": kind, "name": name, "path": path, "exists": path.is_file(), "truncated": false,
-                           "starter": starter(name).is_some() }));
+        let mut item = json!({ "scope": "project", "kind": kind, "name": name, "path": path, "exists": path.is_file(),
+                               "truncated": false, "starter": starter(name, Scope::Project).is_some() });
+        if kind == "policy" {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let inherit =
+                toml::from_str::<toml::Table>(&text).ok().and_then(|t| t.get("defaults")?.get("inherit")?.as_bool())
+                    != Some(false);
+            item["inherit"] = json!(inherit);
+        }
+        items.push(item);
     }
     items
 }
 
-fn rule_path(root: &Path, name: &str) -> Result<PathBuf> {
-    let known =
-        nasaq_agent_runtime::PROJECT_FILES.contains(&name) || name.starts_with(".nasaq/") && name.ends_with(".toml");
-    if !known || !rules(root).iter().any(|r| r["name"] == name) {
-        bail!("`{name}` isn't one of this project's rule files");
+fn rule_path(root: &Path, name: &str, scope: Scope) -> Result<PathBuf> {
+    match scope {
+        Scope::Default => {
+            if !DEFAULT_FILES.iter().any(|(_, n)| *n == name) {
+                bail!("`{name}` isn't one of your default files (NASAQ.md or policy.toml)");
+            }
+            crate::config::defaults_file(name)
+        }
+        Scope::Project => {
+            let known = nasaq_agent_runtime::PROJECT_FILES.contains(&name)
+                || name.starts_with(".nasaq/") && name.ends_with(".toml");
+            if !known || !rules(root).iter().any(|r| r["name"] == name && r["scope"] == "project") {
+                bail!("`{name}` isn't one of this project's rule files");
+            }
+            Ok(root.join(name))
+        }
     }
-    Ok(root.join(name))
+}
+
+fn writable(name: &str, scope: Scope) -> bool {
+    scope == Scope::Default || WRITABLE.contains(&name)
 }
 
 /// `rule`: a rule file's text (empty when it doesn't exist yet).
-pub fn read_rule(root: &Path, name: &str) -> Result<Value> {
-    let path = rule_path(root, name)?;
+pub fn read_rule(root: &Path, name: &str, scope: Scope) -> Result<Value> {
+    let path = rule_path(root, name, scope)?;
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e).with_context(|| format!("couldn't read {}", path.display())),
     };
-    Ok(json!({ "type": "rule", "name": name, "path": path, "text": text, "read_only": !WRITABLE.contains(&name) }))
+    Ok(json!({ "type": "rule", "scope": scope_name(scope), "name": name, "path": path, "text": text,
+               "read_only": !writable(name, scope) }))
 }
 
-/// Writes a rule file atomically; permission rules are checked first. `create`: write the starter,
-/// refusing to replace a file that exists.
-pub fn write_rule(root: &Path, name: &str, text: Option<&str>, create: bool) -> Result<()> {
-    let path = rule_path(root, name)?;
-    if !WRITABLE.contains(&name) {
+fn scope_name(scope: Scope) -> &'static str {
+    match scope {
+        Scope::Default => "default",
+        Scope::Project => "project",
+    }
+}
+
+/// How `write_rule` gets the text: given, the starter, or a copy of the user's default file.
+pub enum Source<'a> {
+    Text(&'a str),
+    Starter,
+    FromDefault,
+}
+
+/// Writes a rule file atomically; permission rules are checked first. `Starter` and `FromDefault`
+/// refuse to replace a file that exists.
+pub fn write_rule(root: &Path, name: &str, scope: Scope, source: Source<'_>) -> Result<()> {
+    let path = rule_path(root, name, scope)?;
+    if !writable(name, scope) {
         bail!("`{name}` is managed by NASAQ and can't be edited here");
     }
-    let text = if create {
-        if path.exists() {
-            bail!("{name} already exists");
+    let copied;
+    let text = match source {
+        Source::Text(t) => t,
+        Source::Starter | Source::FromDefault if path.exists() => bail!("{name} already exists"),
+        Source::Starter => starter(name, scope).unwrap_or(""),
+        Source::FromDefault => {
+            let default = match (scope, name) {
+                (Scope::Project, "NASAQ.md") => "NASAQ.md",
+                (Scope::Project, ".nasaq/policy.toml") => "policy.toml",
+                _ => bail!("only a project's NASAQ.md and .nasaq/policy.toml start from your defaults"),
+            };
+            copied = std::fs::read_to_string(crate::config::defaults_file(default)?)
+                .map_err(|_| anyhow!("you have no default {default} yet"))?;
+            &copied
         }
-        starter(name).unwrap_or("")
-    } else {
-        text.ok_or_else(|| anyhow!("`write_rule` needs `text` or `create: true`"))?
     };
-    if name == ".nasaq/policy.toml" {
+    if is_policy(name) {
         nasaq_policy::Policy::from_toml(text, None).map_err(|e| anyhow!("{e}"))?;
     }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("couldn't create {}", dir.display()))?;
     }
     nasaq_storage::write_atomic(&path, text.as_bytes()).with_context(|| format!("couldn't write {}", path.display()))
+}
+
+/// Deletes a rule file: a project's file then inherits the default again.
+pub fn delete_rule(root: &Path, name: &str, scope: Scope) -> Result<()> {
+    let path = rule_path(root, name, scope)?;
+    if !writable(name, scope) {
+        bail!("`{name}` is managed by NASAQ and can't be removed here");
+    }
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e).with_context(|| format!("couldn't remove {}", path.display())),
+    }
 }
 
 fn layout_path(root: &Path) -> PathBuf {
@@ -334,12 +428,37 @@ impl Live {
         let ok = || json!({ "type": "ok" });
         Some(match cmd["cmd"].as_str()? {
             "list_rules" => Ok(json!({ "type": "rules", "items": rules(root) })),
-            "read_rule" => read_rule(root, cmd["name"].as_str().unwrap_or("")),
-            "write_rule" => write_rule(
+            "read_rule" => Scope::parse(cmd["scope"].as_str())
+                .and_then(|scope| read_rule(root, cmd["name"].as_str().unwrap_or(""), scope)),
+            "write_rule" => Scope::parse(cmd["scope"].as_str()).and_then(|scope| {
+                let source = match (cmd["text"].as_str(), cmd["create"].as_bool() == Some(true), cmd["from"].as_str()) {
+                    (_, true, Some("default")) => Source::FromDefault,
+                    (_, true, _) => Source::Starter,
+                    (Some(t), false, _) => Source::Text(t),
+                    (None, false, _) => bail!("`write_rule` needs `text` or `create: true`"),
+                };
+                write_rule(root, cmd["name"].as_str().unwrap_or(""), scope, source).map(|()| ok())
+            }),
+            "delete_rule" => Scope::parse(cmd["scope"].as_str())
+                .and_then(|scope| delete_rule(root, cmd["name"].as_str().unwrap_or(""), scope))
+                .map(|()| ok()),
+            "get_settings" => crate::settings_api::get(root),
+            "set_setting" => Scope::parse(cmd["scope"].as_str())
+                .and_then(|scope| {
+                    crate::settings_api::set(root, cmd["key"].as_str().unwrap_or(""), scope, cmd["value"].as_str())
+                })
+                .map(|from| json!({ "type": "ok", "from": from })),
+            "remove_provider" => {
+                crate::settings_api::remove_provider(cmd["name"].as_str().unwrap_or("")).map(|()| ok())
+            }
+            "list_dir" => crate::files_api::list_dir(root, cmd["path"].as_str().unwrap_or("")),
+            "read_file" => {
+                crate::files_api::read_file(root, cmd["path"].as_str().unwrap_or(""), cmd["max_bytes"].as_u64())
+            }
+            "open_path" => crate::files_api::open_path(
                 root,
-                cmd["name"].as_str().unwrap_or(""),
-                cmd["text"].as_str(),
-                cmd["create"].as_bool() == Some(true),
+                cmd["path"].as_str().unwrap_or(""),
+                cmd["reveal"].as_bool() == Some(true),
             )
             .map(|()| ok()),
             "check_policy" => nasaq_policy::Policy::from_toml(cmd["text"].as_str().unwrap_or(""), None)
@@ -399,6 +518,7 @@ mod tests {
         std::fs::create_dir(dir.path().join(".nasaq")).unwrap();
         std::fs::write(dir.path().join(".nasaq/policy.toml"), "[defaults]\nmode = \"ask\"\n").unwrap();
         let items = rules(dir.path());
+        let items: Vec<_> = items.into_iter().filter(|r| r["scope"] == "project").collect();
         let names: Vec<_> = items.iter().map(|r| r["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["NASAQ.md", "AGENTS.md", "CLAUDE.md", ".nasaq/policy.toml", ".nasaq/project.toml"]);
         assert_eq!(items[0]["truncated"], true, "longer than the agent reads");
@@ -411,23 +531,35 @@ mod tests {
     fn rules_are_created_from_starters_read_written_and_checked() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        assert_eq!(read_rule(root, "NASAQ.md").unwrap()["text"], "");
-        write_rule(root, "NASAQ.md", None, true).unwrap();
-        assert!(read_rule(root, "NASAQ.md").unwrap()["text"].as_str().unwrap().starts_with("# Rules for NASAQ"));
-        let again = write_rule(root, "NASAQ.md", None, true).unwrap_err();
+        assert_eq!(read_rule(root, "NASAQ.md", Scope::Project).unwrap()["text"], "");
+        write_rule(root, "NASAQ.md", Scope::Project, Source::Starter).unwrap();
+        assert!(
+            read_rule(root, "NASAQ.md", Scope::Project).unwrap()["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("# Rules for NASAQ")
+        );
+        let again = write_rule(root, "NASAQ.md", Scope::Project, Source::Starter).unwrap_err();
         assert!(format!("{again}").contains("already exists"), "a starter never replaces a file");
 
-        write_rule(root, ".nasaq/policy.toml", None, true).unwrap();
+        write_rule(root, ".nasaq/policy.toml", Scope::Project, Source::Starter).unwrap();
         nasaq_policy::Policy::load(root, None).expect("the starter is valid");
         let bad =
-            write_rule(root, ".nasaq/policy.toml", Some("[defaults]\nmode = \"sometimes\"\n"), false).unwrap_err();
+            write_rule(root, ".nasaq/policy.toml", Scope::Project, Source::Text("[defaults]\nmode = \"sometimes\"\n"))
+                .unwrap_err();
         assert!(format!("{bad}").contains("sometimes"));
         assert!(
-            read_rule(root, ".nasaq/policy.toml").unwrap()["text"].as_str().unwrap().contains("mode = \"ask\""),
+            read_rule(root, ".nasaq/policy.toml", Scope::Project).unwrap()["text"]
+                .as_str()
+                .unwrap()
+                .contains("mode = \"ask\""),
             "a rejected write leaves the file as it was"
         );
-        write_rule(root, "NASAQ.md", Some("Use tabs.\n"), false).unwrap();
-        assert_eq!(read_rule(root, "NASAQ.md").unwrap()["text"], "Use tabs.\n");
+        write_rule(root, "NASAQ.md", Scope::Project, Source::Text("Use tabs.\n")).unwrap();
+        assert_eq!(read_rule(root, "NASAQ.md", Scope::Project).unwrap()["text"], "Use tabs.\n");
+        delete_rule(root, "NASAQ.md", Scope::Project).unwrap();
+        assert!(!root.join("NASAQ.md").exists(), "deleted: the project inherits the default again");
+        delete_rule(root, "NASAQ.md", Scope::Project).expect("deleting twice is fine");
     }
 
     #[test]
@@ -435,12 +567,16 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         std::fs::write(root.join("secret.txt"), "x").unwrap();
-        assert!(read_rule(root, "secret.txt").is_err());
-        assert!(read_rule(root, "../outside.md").is_err());
-        assert!(write_rule(root, "src/main.rs", Some("x"), false).is_err());
-        assert!(write_rule(root, ".nasaq/project.toml", Some("x"), false).is_err(), "managed by NASAQ");
-        assert_eq!(read_rule(root, ".nasaq/project.toml").unwrap()["read_only"], true);
-        assert!(write_rule(root, "NASAQ.md", None, false).is_err(), "needs text or create");
+        assert!(read_rule(root, "secret.txt", Scope::Project).is_err());
+        assert!(read_rule(root, "../outside.md", Scope::Project).is_err());
+        assert!(write_rule(root, "src/main.rs", Scope::Project, Source::Text("x")).is_err());
+        assert!(
+            write_rule(root, ".nasaq/project.toml", Scope::Project, Source::Text("x")).is_err(),
+            "managed by NASAQ"
+        );
+        assert_eq!(read_rule(root, ".nasaq/project.toml", Scope::Project).unwrap()["read_only"], true);
+        assert!(read_rule(root, "../outside.md", Scope::Default).is_err(), "only NASAQ.md and policy.toml");
+        assert!(delete_rule(root, ".nasaq/project.toml", Scope::Project).is_err(), "managed by NASAQ");
     }
 
     #[test]

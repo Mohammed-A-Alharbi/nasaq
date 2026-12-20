@@ -46,6 +46,13 @@ fn schema_version() -> u32 {
     1
 }
 
+/// One of the user's default files for every project, beside `config.json`: `NASAQ.md`
+/// (instructions) or `policy.toml` (permission rules).
+pub fn defaults_file(name: &str) -> Result<PathBuf> {
+    let cfg = Config::path()?;
+    Ok(cfg.parent().map(std::path::Path::to_path_buf).unwrap_or_default().join(name))
+}
+
 impl Config {
     pub fn path() -> Result<PathBuf> {
         Ok(nasaq_platform::paths::config_file()?)

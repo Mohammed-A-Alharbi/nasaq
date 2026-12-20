@@ -5,22 +5,30 @@ import 'package:nasaq_desktop/app.dart';
 import 'package:nasaq_desktop/engine/projects_cli.dart';
 import 'package:nasaq_desktop/state/settings.dart';
 import 'package:nasaq_desktop/state/workspace_session.dart';
+import 'package:nasaq_desktop/ui/preview/media_view.dart' show PdfViewerBuilder;
 import 'package:nasaq_desktop/ui/workspace/workspace_screen.dart';
 
 import 'fake_link.dart';
 
 const project = Project(id: 'shop-1', name: 'shop', path: '/tmp/shop', createdUnix: 0, lastOpenedUnix: 0, exists: true);
 
-Future<(WorkspaceSession, FakeLink)> pumpWorkspace(WidgetTester tester, {Language language = Language.en}) async {
-  tester.view.physicalSize = const Size(1400, 900);
+Future<(WorkspaceSession, FakeLink)> pumpWorkspace(
+  WidgetTester tester, {
+  Language language = Language.en,
+  ThemeChoice theme = ThemeChoice.night,
+  FakeLink? fake,
+  Size size = const Size(1400, 900),
+  PdfViewerBuilder? pdfViewer,
+}) async {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final link = FakeLink();
+  final link = fake ?? FakeLink();
   final session = WorkspaceSession(projectName: 'shop', projectPath: '/tmp/shop', connect: () async => link);
   await tester.pumpWidget(
     NasaqApp(
-      settings: AppSettings(language: language),
-      home: WorkspaceScreen(project: project, session: session),
+      settings: AppSettings(language: language)..theme = theme,
+      home: WorkspaceScreen(project: project, session: session, pdfViewer: pdfViewer),
     ),
   );
   await session.start();

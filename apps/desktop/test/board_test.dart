@@ -28,7 +28,7 @@ Future<(WorkspaceSession, FakeLink)> openBoard(
   await session.start();
   link.emit(readyMessage());
   await tester.pump();
-  await tester.tap(find.text(language == Language.ar ? 'اللوحة' : 'Board'));
+  await tester.tap(find.byKey(const ValueKey('rail-board')));
   await tester.pump();
   await tester.pump();
   return (session, link);
@@ -153,10 +153,11 @@ void main() {
       'artifacts': ['.nasaq/runs/run-9/dummy.json'],
     });
     await tester.pump();
-    expect(find.text('Select a stage to see what it consumes and produces.'), findsOneWidget);
+    expect(find.text('Consumes'), findsNothing, reason: 'the sidebar shows the chat until a stage is picked');
     await tester.tap(node('dummy'));
     await tester.pump();
     expect(session.selectedStage, 'dummy');
+    expect(find.byKey(const ValueKey('panel-inspector')), findsOneWidget);
     expect(find.text('Consumes'), findsOneWidget);
     expect(find.text('request'), findsOneWidget);
     expect(find.text('dummy.json'), findsOneWidget);
@@ -194,7 +195,7 @@ void main() {
     await session.start();
     link.emit(readyMessage());
     await tester.pump();
-    await tester.tap(find.text('Board'));
+    await tester.tap(find.byKey(const ValueKey('rail-board')));
     await tester.pump();
     await tester.pump();
     expect(Theme.of(tester.element(node('dummy'))).brightness, Brightness.light);

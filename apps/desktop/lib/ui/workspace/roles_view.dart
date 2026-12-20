@@ -61,16 +61,18 @@ class _RolesViewState extends State<RolesView> {
           title: s.roles,
           lead: s.rolesLead,
           children: [
-            Row(
+            Wrap(
+              spacing: NasaqSpace.s3,
+              runSpacing: NasaqSpace.s2,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(s.saveChangesFor, style: context.text.labelMedium?.copyWith(color: t.textMuted)),
-                const SizedBox(width: NasaqSpace.s3),
                 SegmentedButton<String>(
                   key: const ValueKey('role-scope'),
                   showSelectedIcon: false,
                   segments: [
-                    ButtonSegment(value: scopeProject, label: Text(s.scopeProject)),
                     ButtonSegment(value: scopeGlobal, label: Text(s.scopeGlobal)),
+                    ButtonSegment(value: scopeProject, label: Text(s.scopeProject)),
                   ],
                   selected: {_scope},
                   onSelectionChanged: (v) => setState(() => _scope = v.first),

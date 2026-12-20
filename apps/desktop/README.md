@@ -7,8 +7,9 @@ as the terminal app ([`apps/cli`](../cli/README.md)): for each open project it s
 `nasaq project list | new | add | remove --json` commands.
 
 The app is only UI over the engine (engine-protocol.md, "Logic lives in the engine"): every read or
-write of project data — rule files, the board layout, events, stage runs — goes through a protocol
-command, so the engine's tests cover it. The app adds layout and input handling.
+write of project data — rule files, settings, the project's files, the board layout, events, stage
+runs — goes through a protocol command, so the engine's tests cover it. The app adds layout, input
+handling and rendering (highlighting, Markdown, PDF pages).
 
 ## What it does
 
@@ -16,7 +17,39 @@ command, so the engine's tests cover it. The app adds layout and input handling.
   folders are greyed out. *Create project* (name, optional folder; default `~/NasaqProjects/<slug>`),
   *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
   system folder dialog (`file_selector`), and typing or pasting a path still works, *Remove from list* (the folder is not touched).
-- **Workspace**, one engine per project:
+- **Workspace**, one engine per project, laid out like an editor:
+  - **Start sidebar**: Chat and the views (Board, Roles, Activity, Skills, Rules, Settings), then
+    **Files**, the project folder as a tree from `list_dir`. Folders open on demand (one level per
+    request), folders first; entries the project's `.gitignore` leaves out are dimmed and italic,
+    secret files (per the permission rules) have a lock and never open, links are marked.
+    *Refresh* lists the open folders again; *Collapse all*. Right-click a file or folder for
+    *Open in system app*, *Show in folder* (`open_path`, with `reveal`), *Copy path* and
+    *Copy relative path*. The sidebar collapses to icons.
+  - **Editor**: tabs for files and views side by side; the Board opens first. A click on a file opens
+    a preview tab (title in italics) that the next click replaces; a double click (on the file or the
+    tab) keeps it. Tabs close with ×, a middle click or **Ctrl+W**; **Ctrl+Tab** / **Ctrl+Shift+Tab**
+    cycle; the strip scrolls sideways when full. Right-click a tab for *Close*, *Close others*,
+    *Keep open*, *Open in system app*, *Show in folder* and the copy actions. Each tab keeps its place
+    while others show.
+  - **End sidebar**: the **Chat** and, beside it, the **Inspector** (a tool step's output, or the
+    selected Board stage). Recent conversations are under the clock button, *New conversation* is +.
+    **Ctrl+J** (or the top bar button) hides and shows it. In a narrow window the start sidebar
+    shrinks to icons; when there isn't room for the editor beside the chat, the chat fills the window
+    until it's hidden.
+  - **File previews** (`read_file`, by the `kind` the engine reports):
+    - *text*: code with syntax highlighting (`re_highlight`, by the engine's `language` or the file
+      name) and line numbers, in IBM Plex Mono, left to right in Arabic too, selectable and copyable;
+      big files highlight off the UI thread. **Markdown** renders (headings, lists and task lists,
+      tables, quotes, rules, highlighted code blocks, links: project files open in a tab, web links
+      in the browser, images from the project) with a *Source* switch. **JSON** shows formatted
+      (*Formatted*), as a foldable *Tree*, or *Raw*; invalid JSON says so and shows the text.
+      **CSV / TSV** show as a *Table*. YAML, TOML and the rest are highlighted. A file cut at the
+      engine's limit says so, with *Load more* (asks again with a larger `max_bytes`, up to 4 MB).
+    - *image*: fitted to the view, zoom (buttons, Ctrl+wheel, pinch) and pan; SVG is drawn, with a
+      *Source* switch.
+    - *pdf*: the pages (`pdfrx`, PDFium), scrolling, the page number, previous/next and zoom.
+    - *binary*, *too_large*: what it is and *Open in system app*; *secret*: why it isn't shown.
+    Highlighting colours come from the brand tokens, so they follow Night and Day.
   - Top bar: the mark (back to projects), project name, permission mode badge (bypass in the danger
     colour, with a confirmation), model menu, and the state: *Idle*, *Working* (the live dot),
     *Needs you* (an approval waits) or *Failed*.
@@ -35,9 +68,8 @@ command, so the engine's tests cover it. The app adds layout and input handling.
     `.nasaq/local/attachments/` (never committed) and lists them for the agent, which reads them with
     its tools and skills on the model you chose. Sent messages show their files as chips, and long
     messages are folded.
-  - **Sidebars**: the left one (sections and recent conversations) collapses to icons; both it and
-    the inspector on the right are resized by dragging their edge (double-click resets). Sizes are
-    remembered.
+  - **Sidebars**: both are resized by dragging their edge (double-click resets); widths and whether
+    each is open are remembered.
   - **Board** (Al-Lawha, first form): the pipeline stages from `list_stages` as nodes on a pan-and-zoom
     canvas, joined in order; stages not built yet are dimmed and say *Not built yet*. Each node shows
     its status live from `stage_started` / `stage_progress` / `stage_finished`: not run yet, running
@@ -49,13 +81,13 @@ command, so the engine's tests cover it. The app adds layout and input handling.
     questions, artifacts) in the inspector. The canvas stays left to right; labels follow the language.
   - **Roles** (pipeline.md §15.1): one card per role from `list_roles`, in order, with its name in
     the app's language and its purpose; the model it is *set to* (`provider:model` or `route:<name>`)
-    and where (*This project*, *All projects*, *Default*); the model it *uses now* and the route it
+    and where (*This project*, *Your defaults*, *Role default*); the model it *uses now* and the route it
     came through, each choice the engine skipped (a route that isn't set, a provider that isn't
     connected) as a warning line, or why nothing can be used as an error. Roles whose stage isn't
     built say *Runs once its stage is built*; their model can still be chosen. *Change model* lists
     the routes and every connected provider's models (`list_providers`, then `list_models` for each)
     and *Use default* (`binding: null`); the change goes to `set_role` with the scope chosen at the
-    top (*This project* → `project`, *All projects* → `global`), and the engine's error (such as a
+    top (*Defaults (all projects)* → `global`, *This project* → `project`), and the engine's error (such as a
     folder that isn't a project) shows under the card. **Routes** (fast, balanced, smart and any
     others) show their model or *Not set* and change the same way with `set_route` (*Clear route*
     sends `null`). After any change the view lists roles and routes again. Each role that can run
@@ -64,9 +96,15 @@ command, so the engine's tests cover it. The app adds layout and input handling.
     the end (`role_finished`) the output JSON in Mono, left to right, with the model used, attempts
     and tokens. One run at a time; `busy` and other errors show beside the button. The app only
     sends commands and draws replies: resolving, checking and writing settings files is the engine's.
-  - **Rules**: the project's instructions (`NASAQ.md`, plus `AGENTS.md` / `CLAUDE.md` when present),
-    its permission rules (`.nasaq/policy.toml`) and the project file, read with `read_rule` and saved
-    with `write_rule`. *Create* asks the engine for its starter (`write_rule` with `create: true`).
+  - **Rules**, in two layers (`list_rules`): **Defaults (all projects)**, your `NASAQ.md` and
+    `policy.toml` beside the engine's `config.json` (scope `default`), and **This project**, its
+    `NASAQ.md` (plus `AGENTS.md` / `CLAUDE.md` when present), `.nasaq/policy.toml` and the project
+    file (scope `project`). Files are read with `read_rule` and saved with `write_rule`, with the
+    scope. A project file that doesn't exist *Inherits defaults*: *Customise from defaults* copies
+    your default (`write_rule` with `create: true, from: "default"`; disabled until the default
+    exists) and *Start from scratch* uses the engine's starter. A project file that exists has
+    *Use defaults instead*, which deletes it after a confirmation (`delete_rule`). A missing default
+    has *Create from starter*. A project policy with `inherit = false` says it ignores your defaults.
     The engine checks permission rules when saving; a problem shows under the editor.
   - **Activity**: the folder's event log, live: the history comes from `events`, then
     `subscribe_events` pushes each new event (from this app, a terminal session or a stage run) until
@@ -75,14 +113,27 @@ command, so the engine's tests cover it. The app adds layout and input handling.
     stage run shows a toast with *Open chat* / *Open board*. Successes close after 5 s; approvals and
     failures stay until dismissed, and an approval's toast goes when it is answered.
   - **Skills**: what `list_skills` returns.
-  - **Settings**: providers and *Connect provider* (the key field is masked; the engine keeps the key
-    in the OS keychain), model, permission mode with what each one means, theme (Night, Day, System),
-    language (English, العربية), engine path, *Restart engine*.
+  - **Settings**:
+    - **Defaults and this project** (`get_settings`, `set_setting`), with a switch between
+      *Defaults (all projects)* and *This project*: the start mode, provider and model (picked from
+      `list_models` of the provider in use), and for the project *Use my default permission rules*
+      (`inherit_rules`). In *This project* each one shows *Inherits: <default>* with *Customise*, or
+      the project's own value (marked *This project*) with *Use default* (`value: null`). A default
+      mode can go back to the built-in one. Outside a project, its own provider and model are
+      disabled with the reason; any error the engine returns shows under the setting. The files they
+      are saved in are listed.
+    - **Providers** (`list_providers`): *Make default* (`set_setting provider`, scope `default`),
+      remove (`remove_provider`, after a confirmation: the engine deletes the key from the OS
+      keychain) and *Connect provider* (the key field is masked).
+    - **This session**: the model and permission mode the open session uses now.
+    - Theme (Night, Day, System), language (English, العربية), engine path, *Restart engine*.
   - First run without a provider (`ready.connected` is false): paste an API key, then choose a model.
   - If the engine can't start or exits: what happened, the last lines it wrote to stderr, and
     *Restart engine*.
 - Keys: **Ctrl+S** stop, **Ctrl+N** new conversation, **Ctrl+K** focus the composer,
-  **Shift+Tab** cycle ask → auto → plan (bypass only when chosen in the mode menu or Settings).
+  **Shift+Tab** cycle ask → auto → plan (bypass only when chosen in the mode menu or Settings),
+  **Ctrl+W** close the tab, **Ctrl+Tab** / **Ctrl+Shift+Tab** next / previous tab, **Ctrl+J** hide or
+  show the chat, **Ctrl+B** collapse or expand the start sidebar.
 - Night is the default theme; Arabic lays everything out right to left. Colours, type, radius and
   spacing come from the brand theme; the fonts (IBM Plex Sans Arabic, IBM Plex Mono, SIL OFL) and
   icons are bundled.
@@ -129,7 +180,11 @@ engine (project bindings in memory, global ones in `FAKE_NASAQ_HOME`; `set_role 
 fails in a folder that isn't a registered project), runs `run_role test` with one rejected attempt
 before the answer (text containing `fail` is rejected three times and fails), lists stages and runs `dummy` in four steps
 (`FAKE_NASAQ_STAGE_OUTCOME` = `done`, `needs_input`, `send_back` or `failed` picks the ending), reads
-and writes rule files in the project folder (with starters and a rough policy check) and the layout
+and writes rule files in two layers (your defaults in `FAKE_NASAQ_HOME/defaults`, the project's in
+its folder; starters, copies from the default, removal and a rough policy check), keeps settings
+(defaults in `FAKE_NASAQ_HOME/settings.json`, the project's in memory), removes providers for the run,
+lists and previews the real folder (`list_dir`, `read_file`: `.git` skipped, `.gitignore` names
+dimmed, secrets never read; `open_path` only logs), keeps the layout
 in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
 `retry` shows a retry, `slow` streams slowly. Projects it creates live in `FAKE_NASAQ_HOME`
 (default: the temp folder); `FAKE_NASAQ_DISCONNECTED=1` starts without a provider to show onboarding.
@@ -164,7 +219,30 @@ Board (nodes from `stages`, *Run test stage*, live status, dragging saves the la
 Day), Roles (`test/roles_test.dart`: parsing lines captured from the real engine, the session's roles,
 routes and role runs, cards from `roles`, *Change model* sending `set_role` / `set_route` with the
 scope and refreshing, inline errors, the test panel's attempts, rejections and output, `busy`,
-Arabic, Day), Rules through `read_rule` / `write_rule`, live Activity, notices and the folder picker.
+Arabic, Day), Rules in two layers (scoped `read_rule` / `write_rule`, *Customise from defaults*,
+*Start from scratch*, *Use defaults instead* with its confirmation, engine errors inline), live
+Activity, notices and the folder picker. `test/protocol_files_test.dart` parses `settings`, `rules`,
+`dir` and `file` lines captured from `nasaq serve`; `test/editor_tabs_test.dart` covers the tab and
+file-tree state; `test/editor_test.dart` the layout (sidebars swap in Arabic, Ctrl+J, small widths),
+the explorer, preview and kept tabs, closing and cycling, the tab menu and every preview kind;
+`test/settings_test.dart` inherit, override and reset, the model list, *Use my default permission
+rules*, a folder that isn't a project, providers, and Arabic and Day.
+
+## Packages
+
+Rendering is UI, so it uses packages (all MIT or BSD):
+
+| Package | For |
+|---|---|
+| `re_highlight` | syntax highlighting (a highlight.js port; colours mapped to brand tokens) |
+| `markdown` | parsing Markdown (GitHub flavour); the app draws the tree itself |
+| `pdfrx` | PDF pages through PDFium, on Windows and Linux |
+| `url_launcher` | opening web links from Markdown in the browser |
+| `flutter_svg` | icons and SVG previews |
+| `file_selector`, `desktop_drop`, `pasteboard` | folder dialog, dropped and pasted files |
+
+`pdfrx` bundles PDFium as a native asset; on Windows the build needs symbolic links, so turn on
+Developer Mode (Settings → System → For developers) before the first `flutter build windows`.
 
 ## Build
 

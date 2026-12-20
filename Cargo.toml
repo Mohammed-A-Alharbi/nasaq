@@ -64,6 +64,7 @@ rpassword = "7"
 dirs = "7"
 jsonschema = { version = "0.67", default-features = false }
 toml = "1"
+toml_edit = "0.25"
 globset = "0.4"
 ignore = "0.4"
 dunce = "1"

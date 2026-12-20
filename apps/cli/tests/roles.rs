@@ -151,6 +151,32 @@ fn bindings_are_set_per_scope_and_unreachable_models_are_skipped() {
 }
 
 #[test]
+fn settings_have_defaults_and_project_overrides_from_the_terminal() {
+    let env = Env::new("http://127.0.0.1:9");
+    let dir = tempfile::tempdir().expect("dir");
+    let show = |env: &Env| -> Value {
+        let (ok, out, err) = env.nasaq(dir.path(), &["settings", "show", "--json"]);
+        assert!(ok, "{err}");
+        serde_json::from_str(out.trim()).expect("json")
+    };
+    let mode = |v: &Value| v["items"][0].clone();
+    assert!(env.nasaq(dir.path(), &["settings", "set", "mode", "auto"]).0);
+    assert_eq!(mode(&show(&env))["effective"], "auto");
+    assert!(env.home.path().join("policy.toml").is_file(), "the default lives beside config.json");
+    assert!(env.nasaq(dir.path(), &["settings", "set", "mode", "plan", "--project"]).0);
+    assert_eq!(
+        (mode(&show(&env))["project"].as_str(), mode(&show(&env))["effective"].as_str()),
+        (Some("plan"), Some("plan"))
+    );
+    assert!(env.nasaq(dir.path(), &["settings", "reset", "mode"]).0);
+    assert_eq!(mode(&show(&env))["effective"], "auto", "inherits again");
+    let (ok, _, err) = env.nasaq(dir.path(), &["settings", "set", "model", "x", "--project"]);
+    assert!(!ok && err.contains("isn't a project"), "{err}");
+    let (ok, out, _) = env.nasaq(dir.path(), &["settings", "show"]);
+    assert!(ok && out.contains("mode") && out.contains("auto"), "{out}");
+}
+
+#[test]
 fn front_ends_list_set_and_run_roles_through_the_engine() {
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;

@@ -42,7 +42,7 @@ Future<(WorkspaceSession, FakeLink)> openRoles(
   await session.start();
   link.emit(readyMessage());
   await tester.pump();
-  await tester.tap(find.text(language == Language.ar ? 'الأدوار' : 'Roles'));
+  await tester.tap(find.byKey(const ValueKey('rail-roles')));
   await tester.pumpAndSettle();
   return (session, link);
 }
@@ -305,7 +305,7 @@ void main() {
       expect(tester.getTopLeft(card('muassis')).dy, lessThan(tester.getTopLeft(card('test')).dy));
       final test = find.descendant(of: card('test'), matching: find.byType(Text));
       String texts(Finder f) => tester.widgetList<Text>(f).map((t) => t.data ?? t.textSpan?.toPlainText()).join(' | ');
-      expect(texts(test), allOf(contains('Test role'), contains('route:fast'), contains('Default')));
+      expect(texts(test), allOf(contains('Test role'), contains('route:fast'), contains('Role default')));
       expect(texts(test), contains('anthropic:claude-haiku-5'));
       expect(texts(test), contains('through route:fast'));
       // Not built yet: labelled, and still choosable.
@@ -338,7 +338,7 @@ void main() {
       expect(set.fields, {'role': 'test', 'binding': 'openai:gpt-5', 'scope': 'global'}, reason: 'like the CLI');
       final cmds = link.sent.map((c) => c.cmd).toList();
       expect(cmds.sublist(cmds.lastIndexOf('set_role') + 1), containsAll(['list_roles', 'list_routes']));
-      expect(find.descendant(of: card('test'), matching: find.text('All projects')), findsOneWidget);
+      expect(find.descendant(of: card('test'), matching: find.text('Your defaults')), findsOneWidget);
       expect(find.descendant(of: card('test'), matching: find.text('openai:gpt-5')), findsWidgets);
 
       // This project, a route, then back to the default (binding: null).
@@ -351,7 +351,7 @@ void main() {
       await pick(tester, 'role-menu-muassis', 'reset');
       set = link.sent.lastWhere((c) => c.cmd == 'set_role');
       expect(set.fields, {'role': 'muassis', 'binding': null, 'scope': 'project'});
-      expect(find.descendant(of: card('muassis'), matching: find.text('Default')), findsOneWidget);
+      expect(find.descendant(of: card('muassis'), matching: find.text('Role default')), findsOneWidget);
     });
 
     testWidgets('a set_role error shows inline on the card', (tester) async {

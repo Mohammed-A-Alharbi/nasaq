@@ -1,0 +1,331 @@
+//! Settings in two layers for front ends: the user's **defaults** for every project, and what one
+//! **project** sets for itself. A project setting that isn't set inherits the default.
+//!
+//! | Setting | Default lives in | Project lives in |
+//! |---|---|---|
+//! | `mode` (start mode) | `<config dir>/policy.toml` `[defaults] mode` | `.nasaq/policy.toml` `[defaults] mode` |
+//! | `inherit_rules` | — | `.nasaq/policy.toml` `[defaults] inherit` |
+//! | `provider` | `config.json` `default_provider` | `.nasaq/project.toml` `[defaults] provider` |
+//! | `model` | the default provider's `default_model` | `.nasaq/project.toml` `[defaults] model` |
+//!
+//! Role and route models have the same two layers through `set_role` / `set_route`. Files are
+//! edited in place, so comments and the rest of each file stay as they were.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, anyhow, bail};
+use nasaq_domain::{NewEvent, Value};
+use nasaq_policy::Policy;
+use serde_json::json;
+
+use crate::config::{Config, defaults_file};
+use crate::store;
+
+/// Where a setting is changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The user's defaults, for every project.
+    Default,
+    /// This project only.
+    Project,
+}
+
+impl Scope {
+    /// From the protocol's `scope`: `default` (also `global`) or `project`.
+    pub fn parse(s: Option<&str>) -> Result<Self> {
+        match s.unwrap_or("project") {
+            "default" | "global" => Ok(Self::Default),
+            "project" => Ok(Self::Project),
+            other => bail!("unknown scope `{other}` (default or project)"),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Project => "project",
+        }
+    }
+}
+
+const MODES: [&str; 4] = ["plan", "ask", "auto", "bypass"];
+
+fn project_toml(root: &Path) -> PathBuf {
+    root.join(".nasaq").join("project.toml")
+}
+
+fn project_policy(root: &Path) -> PathBuf {
+    root.join(".nasaq").join("policy.toml")
+}
+
+/// `[defaults] key` in a TOML file, as text.
+fn read_key(path: &Path, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let doc: toml::Table = toml::from_str(&text).ok()?;
+    match doc.get("defaults")?.get(key)? {
+        toml::Value::String(s) => Some(s.clone()),
+        other => Some(other.to_string()),
+    }
+}
+
+/// The provider and model a project starts with, when its `project.toml` sets them.
+pub fn project_defaults(root: &Path) -> (Option<String>, Option<String>) {
+    let p = project_toml(root);
+    (read_key(&p, "provider"), read_key(&p, "model"))
+}
+
+/// The provider and model a session starts with: flags first, then the project's own choice, then
+/// (`None`) the defaults. An explicit `--provider` drops the project's model, which belongs to the
+/// project's provider.
+pub fn pick(
+    provider: Option<&str>,
+    model: Option<String>,
+    project: (Option<String>, Option<String>),
+) -> (Option<String>, Option<String>) {
+    let (project_provider, project_model) = project;
+    match provider {
+        Some(p) => (Some(p.to_string()), model),
+        None => (project_provider, model.or(project_model)),
+    }
+}
+
+/// Sets or removes `[defaults] key` in `path`, keeping everything else; `check` sees the new text
+/// before it's written. A missing file starts from `header`.
+fn edit_key(
+    path: &Path,
+    header: &str,
+    key: &str,
+    value: Option<toml_edit::Value>,
+    check: impl Fn(&str) -> Result<()>,
+) -> Result<()> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if value.is_none() {
+                return Ok(());
+            }
+            header.to_string()
+        }
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let mut doc: toml_edit::DocumentMut = text.parse().with_context(|| format!("reading {}", path.display()))?;
+    match value {
+        Some(v) => {
+            let table = doc
+                .entry("defaults")
+                .or_insert(toml_edit::table())
+                .as_table_mut()
+                .ok_or_else(|| anyhow!("`defaults` in {} isn't a table", path.display()))?;
+            table[key] = toml_edit::Item::Value(v);
+        }
+        None => {
+            if let Some(t) = doc.get_mut("defaults").and_then(|t| t.as_table_mut()) {
+                t.remove(key);
+            }
+        }
+    }
+    let out = doc.to_string();
+    check(&out)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).with_context(|| format!("couldn't create {}", dir.display()))?;
+    }
+    nasaq_storage::write_atomic(path, out.as_bytes()).with_context(|| format!("couldn't write {}", path.display()))
+}
+
+fn check_policy(text: &str) -> Result<()> {
+    Policy::from_toml(text, None).map(|_| ()).map_err(|e| anyhow!("{e}"))
+}
+
+fn require_project(root: &Path) -> Result<()> {
+    if !project_toml(root).is_file() {
+        bail!("this folder isn't a project yet: add it as a project first, or change the default instead");
+    }
+    Ok(())
+}
+
+/// `settings`: each setting's default, this project's value (or `null`: inherits) and the value
+/// in force.
+pub fn get(root: &Path) -> Result<Value> {
+    let cfg = Config::load()?;
+    let user_policy = defaults_file("policy.toml")?;
+    let mode_default = read_key(&user_policy, "mode");
+    let mode_project = read_key(&project_policy(root), "mode");
+    let (mode_effective, mode_error) = match Policy::load_layered(Some(&user_policy), root, None) {
+        Ok(p) => (Some(p.mode().name().to_string()), None),
+        Err(e) => (None, Some(e.to_string())),
+    };
+    let inherit = read_key(&project_policy(root), "inherit").as_deref() != Some("false");
+
+    let provider_default = cfg.default_provider.clone().or_else(|| cfg.providers.first().map(|p| p.name.clone()));
+    let (provider_project, model_project) = project_defaults(root);
+    let provider_effective = provider_project.clone().or(provider_default.clone());
+    let model_of = |name: Option<&String>| name.and_then(|n| cfg.find(n)).and_then(|p| p.default_model.clone());
+    let model_default = model_of(provider_default.as_ref());
+    let model_effective = model_project.clone().or_else(|| model_of(provider_effective.as_ref()));
+    let providers: Vec<&str> = cfg.providers.iter().map(|p| p.name.as_str()).collect();
+
+    Ok(json!({
+        "type": "settings",
+        "project": project_toml(root).is_file(),
+        "items": [
+            { "key": "mode", "default": mode_default, "project": mode_project, "effective": mode_effective,
+              "error": mode_error, "choices": MODES },
+            { "key": "inherit_rules", "default": true, "project": inherit, "effective": inherit },
+            { "key": "provider", "default": provider_default, "project": provider_project,
+              "effective": provider_effective, "choices": providers },
+            { "key": "model", "default": model_default, "project": model_project, "effective": model_effective },
+        ],
+        "files": {
+            "default_policy": user_policy, "default_instructions": defaults_file("NASAQ.md")?,
+            "project_policy": project_policy(root), "project": project_toml(root),
+        },
+    }))
+}
+
+/// Changes one setting; `None` removes it (a project setting then inherits the default).
+/// Returns the previous value.
+pub fn set(root: &Path, key: &str, scope: Scope, value: Option<&str>) -> Result<Option<String>> {
+    let value = value.map(str::trim).filter(|v| !v.is_empty());
+    let before = match (key, scope) {
+        ("mode", _) => {
+            if let Some(v) = value
+                && !MODES.contains(&v)
+            {
+                bail!("unknown mode `{v}` (plan, ask, auto or bypass)");
+            }
+            let (path, header) = match scope {
+                Scope::Default => (
+                    defaults_file("policy.toml")?,
+                    "# Your permission rules for every project. Each project's .nasaq/policy.toml adds to these.\n",
+                ),
+                Scope::Project => (project_policy(root), "# Permission rules for this project.\n"),
+            };
+            let before = read_key(&path, "mode");
+            edit_key(&path, header, "mode", value.map(Into::into), check_policy)?;
+            before
+        }
+        ("inherit_rules", Scope::Project) => {
+            let v = match value {
+                None | Some("true") => None,
+                Some("false") => Some(false.into()),
+                Some(o) => bail!("`inherit_rules` is true or false, not `{o}`"),
+            };
+            let path = project_policy(root);
+            let before = read_key(&path, "inherit");
+            edit_key(&path, "# Permission rules for this project.\n", "inherit", v, check_policy)?;
+            before
+        }
+        ("provider", Scope::Default) => {
+            let v = value.ok_or_else(|| anyhow!("the default provider can't be empty"))?;
+            let mut cfg = Config::load()?;
+            let name = cfg.find(v).map(|p| p.name.clone()).ok_or_else(|| anyhow!("no provider named `{v}`"))?;
+            let before = cfg.default_provider.replace(name);
+            cfg.save()?;
+            before
+        }
+        ("model", Scope::Default) => {
+            let v = value.ok_or_else(|| anyhow!("the default model can't be empty"))?;
+            let mut cfg = Config::load()?;
+            let name = cfg
+                .default_provider
+                .clone()
+                .or_else(|| cfg.providers.first().map(|p| p.name.clone()))
+                .ok_or_else(|| anyhow!("connect a provider first"))?;
+            let p = cfg.find_mut(&name).ok_or_else(|| anyhow!("no provider named `{name}`"))?;
+            let before = p.default_model.replace(v.to_string());
+            cfg.save()?;
+            before
+        }
+        ("provider" | "model", Scope::Project) => {
+            require_project(root)?;
+            if key == "provider"
+                && let Some(v) = value
+                && Config::load()?.find(v).is_none()
+            {
+                bail!("no provider named `{v}`");
+            }
+            let path = project_toml(root);
+            let before = read_key(&path, key);
+            edit_key(&path, "", key, value.map(Into::into), |t| {
+                toml::from_str::<toml::Table>(t).map(|_| ()).map_err(|e| anyhow!("{e}"))
+            })?;
+            before
+        }
+        ("inherit_rules", Scope::Default) => bail!("`inherit_rules` is a project setting"),
+        (other, _) => bail!("unknown setting `{other}` (mode, inherit_rules, provider or model)"),
+    };
+    if let Ok(log) = store::events(root) {
+        let _ = log.append(NewEvent::new("setting.changed").payload(json!({
+            "key": key, "scope": scope.name(), "from": before, "to": value,
+        })));
+    }
+    Ok(before)
+}
+
+/// Removes a connected provider and deletes its key from the keychain.
+pub fn remove_provider(name: &str) -> Result<()> {
+    let mut cfg = Config::load()?;
+    let idx = cfg
+        .providers
+        .iter()
+        .position(|p| p.name.eq_ignore_ascii_case(name))
+        .ok_or_else(|| anyhow!("no provider named `{name}`"))?;
+    let p = cfg.providers.remove(idx);
+    if let Some(s) = &p.secret {
+        s.delete()?;
+    }
+    if cfg.default_provider.as_deref() == Some(p.name.as_str()) {
+        cfg.default_provider = cfg.providers.first().map(|p| p.name.clone());
+    }
+    cfg.save()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editing_a_key_keeps_comments_and_removing_it_inherits() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join(".nasaq/policy.toml");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "# my rules\n[defaults]\nmode = \"ask\" # start here\n\n[[allow]]\ntool = \"shell.run\"\nmatch = [\"npm test*\"]\n")
+            .unwrap();
+        edit_key(&path, "", "mode", Some("plan".into()), check_policy).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# my rules\n"), "{text}");
+        assert!(text.contains("mode = \"plan\""), "{text}");
+        assert!(text.contains("match = [\"npm test*\"]"), "{text}");
+        assert_eq!(read_key(&path, "mode").as_deref(), Some("plan"));
+        edit_key(&path, "", "mode", None, check_policy).unwrap();
+        assert_eq!(read_key(&path, "mode"), None);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("npm test*"));
+    }
+
+    #[test]
+    fn a_change_that_breaks_the_file_is_refused() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("policy.toml");
+        let err = edit_key(&path, "", "mode", Some("sometimes".into()), check_policy).unwrap_err();
+        assert!(err.to_string().contains("sometimes") || err.to_string().contains("mode"), "{err}");
+        assert!(!path.exists(), "nothing written");
+        edit_key(&path, "", "mode", None, check_policy).unwrap();
+        assert!(!path.exists(), "removing from a missing file writes nothing");
+    }
+
+    #[test]
+    fn flags_beat_the_project_and_the_project_beats_the_defaults() {
+        let project = || (Some("openrouter".to_string()), Some("deepseek/v4".to_string()));
+        assert_eq!(pick(None, None, project()), project());
+        assert_eq!(pick(None, Some("m".into()), project()), (Some("openrouter".into()), Some("m".into())));
+        assert_eq!(pick(Some("anthropic"), None, project()), (Some("anthropic".into()), None), "project model dropped");
+        assert_eq!(pick(None, None, (None, None)), (None, None), "defaults decide");
+    }
+
+    #[test]
+    fn scopes_parse() {
+        assert_eq!(Scope::parse(Some("global")).unwrap(), Scope::Default);
+        assert_eq!(Scope::parse(None).unwrap(), Scope::Project);
+        assert!(Scope::parse(Some("team")).is_err());
+    }
+}

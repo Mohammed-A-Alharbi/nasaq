@@ -200,7 +200,7 @@ pub(crate) fn open_for(
 pub(crate) fn build_system(root: &Path, mode: Mode, opts: &ChatOpts) -> String {
     let mut system = match &opts.system_prompt {
         Some(own) => own.clone(),
-        None => system_prompt(root, mode, shell_name()),
+        None => system_prompt(root, mode, shell_name(), crate::config::defaults_file("NASAQ.md").ok().as_deref()),
     };
     if !opts.no_tools {
         system.push_str(&skills_prompt(root));
@@ -229,13 +229,15 @@ pub(crate) fn open_with(
     mode: Option<Mode>,
 ) -> Result<Session> {
     let cfg = Config::load()?;
-    let prov = cfg.resolve(provider)?;
+    let root = std::env::current_dir()?;
+    let (provider, model) = crate::settings_api::pick(provider, model, crate::settings_api::project_defaults(&root));
+    let prov = cfg.resolve(provider.as_deref())?;
     let conn = connect(prov)?;
     let model = model.or_else(|| prov.default_model.clone()).with_context(|| {
         format!("no model chosen; pass --model or run `nasaq provider default {} --model …`", prov.name)
     })?;
-    let root = std::env::current_dir()?;
-    let mut policy = Policy::load(&root, mode.or(opts.mode.map(Mode::from)))?;
+    let user_policy = crate::config::defaults_file("policy.toml").ok();
+    let mut policy = Policy::load_layered(user_policy.as_deref(), &root, mode.or(opts.mode.map(Mode::from)))?;
     for (kind, list) in
         [(RuleKind::Allow, &opts.rules.allow), (RuleKind::Ask, &opts.rules.ask), (RuleKind::Deny, &opts.rules.deny)]
     {

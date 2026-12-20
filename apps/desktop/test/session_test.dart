@@ -354,7 +354,7 @@ void main() {
       expect(rule!.text, '# Rules\n');
       expect(await s.writeRule('NASAQ.md', text: '# New\n'), isNull);
       expect(link.files['NASAQ.md'], '# New\n');
-      expect(link.sent.last.cmd, 'list_rules');
+      expect(link.sent.reversed.take(2).map((c) => c.cmd), containsAll(['list_rules', 'get_settings']));
     });
 
     test('write_rule returns the policy problem', () async {
@@ -362,6 +362,82 @@ void main() {
       link.policyProblem = (t) => 'line 2: unknown table [[alow]]';
       expect(await s.writeRule('.nasaq/policy.toml', text: '[[alow]]'), 'line 2: unknown table [[alow]]');
       expect(link.files, isEmpty);
+    });
+  });
+
+  group('settings in two layers', () {
+    test('get_settings fills settings; set_setting refreshes them', () async {
+      final (s, link) = await started();
+      await s.refreshSettings();
+      expect(s.settings!['provider']!.effective, 'anthropic');
+      expect(s.settings!['mode']!.projectSets, isFalse);
+      expect(await s.setSetting('mode', scope: 'project', value: 'plan'), isNull);
+      expect(s.settings!['mode']!.projectValue, 'plan');
+      expect(s.settings!['mode']!.projectSets, isTrue);
+      expect(await s.setSetting('mode', scope: 'project', value: null), isNull);
+      expect(s.settings!['mode']!.projectSets, isFalse, reason: 'null goes back to the default');
+      expect(link.log.map((e) => e['kind']), contains('setting.changed'));
+    });
+
+    test('a project setting outside a project returns the engine error', () async {
+      final (s, link) = await started();
+      link.isProject = false;
+      final err = await s.setSetting('provider', scope: 'project', value: 'anthropic');
+      expect(err, contains("isn't a project yet"));
+    });
+
+    test('the default provider refreshes the providers too', () async {
+      final (s, link) = await started();
+      link.sent.clear();
+      await s.setSetting('provider', scope: 'default', value: 'openai');
+      await pumpEvents();
+      expect(link.sent.map((c) => c.cmd), containsAll(['set_setting', 'get_settings', 'list_providers']));
+    });
+
+    test('remove_provider forgets its models and returns errors', () async {
+      final (s, link) = await started();
+      s.modelsByProvider['openai'] = const [];
+      expect(await s.removeProvider('openai'), isNull);
+      expect(s.modelsByProvider.containsKey('openai'), isFalse);
+      expect(link.providerModels.containsKey('openai'), isFalse);
+      expect(await s.removeProvider('nope'), 'no provider named `nope`');
+    });
+  });
+
+  group('rules in two layers', () {
+    test('delete_rule removes a project file and refreshes', () async {
+      final (s, link) = await started();
+      link.files['NASAQ.md'] = 'x';
+      expect(await s.deleteRule('NASAQ.md'), isNull);
+      expect(link.files, isEmpty);
+      expect(link.sent.last.cmd, anyOf('list_rules', 'get_settings'));
+      expect(await s.deleteRule('.nasaq/project.toml'), contains('managed by NASAQ'));
+    });
+
+    test('Customise from defaults needs a default', () async {
+      final (s, link) = await started();
+      expect(await s.writeRule('NASAQ.md', create: true, fromDefault: true), 'you have no default NASAQ.md yet');
+      link.defaultFiles['NASAQ.md'] = '# mine\n';
+      expect(await s.writeRule('NASAQ.md', create: true, fromDefault: true), isNull);
+      expect(link.files['NASAQ.md'], '# mine\n');
+      final (rule, _) = await s.readRule('NASAQ.md', scope: 'default');
+      expect(rule!.scope, 'default');
+    });
+  });
+
+  group('files', () {
+    test('list_dir, read_file and open_path go through the engine', () async {
+      final (s, link) = await started();
+      final (dir, _) = await s.listDir('src');
+      expect(dir!.items.map((e) => e.path), ['src/lib', 'src/main.rs']);
+      final (file, _) = await s.readFile('src/main.rs', maxBytes: 2048);
+      expect(file!.kind, FileKind.text);
+      expect(link.sent.last.fields['max_bytes'], 2048);
+      final (_, err) = await s.readFile('../x');
+      expect(err, isNotNull);
+      expect(await s.openPath('doc.pdf'), isNull);
+      expect(await s.openPath('src', reveal: true), isNull);
+      expect(link.opened, ['doc.pdf', 'reveal:src']);
     });
   });
 }

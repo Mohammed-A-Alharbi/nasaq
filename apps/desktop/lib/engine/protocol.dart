@@ -180,11 +180,20 @@ sealed class EngineMessage {
       ),
       'rule' => RuleMessage(
         req: _optStr(j, 'req'),
+        scope: _str(j, 'scope', 'project'),
         name: _str(j, 'name'),
         path: _str(j, 'path'),
         text: _str(j, 'text'),
         readOnly: _bool(j, 'read_only'),
       ),
+      'settings' => SettingsMessage.fromJson(j),
+      'dir' => DirMessage(
+        req: _optStr(j, 'req'),
+        path: _str(j, 'path'),
+        items: [for (final e in _objects(j, 'items')) DirEntry.fromJson(e)],
+        truncated: _bool(j, 'truncated'),
+      ),
+      'file' => FileMessage.fromJson(j),
       'layout' => LayoutMessage(
         req: _optStr(j, 'req'),
         layout: CanvasLayout.fromJson(j['layout'] is Map ? (j['layout'] as Map).cast<String, dynamic>() : const {}),
@@ -435,28 +444,51 @@ final class SkillInfo {
   final String name, hirfa, description, source;
 }
 
-/// One of the project's rule files: `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, read by the
-/// agent), `policy` (permission rules) or `project` (the project file).
+/// The two layers of settings and rule files: your defaults for every project, and one project's own.
+const scopeDefault = 'default', scopeProjectLayer = 'project';
+
+/// One rule file: `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, read by the agent), `policy`
+/// (permission rules) or `project` (the project file), in [scope] `default` (your defaults, beside
+/// `config.json`) or `project` (this project's).
 final class RuleFile {
   const RuleFile({
+    this.scope = scopeProjectLayer,
     required this.kind,
     required this.name,
     required this.path,
     required this.exists,
     this.truncated = false,
+    this.starter = false,
+    this.inherit,
   });
   factory RuleFile.fromJson(Map<String, dynamic> j) => RuleFile(
+    scope: _str(j, 'scope', scopeProjectLayer),
     kind: _str(j, 'kind'),
     name: _str(j, 'name'),
     path: _str(j, 'path'),
     exists: _bool(j, 'exists'),
     truncated: _bool(j, 'truncated'),
+    starter: _bool(j, 'starter'),
+    inherit: j['inherit'] is bool ? j['inherit'] as bool : null,
   );
+
+  /// `default` or `project`.
+  final String scope;
   final String kind, name, path;
   final bool exists;
 
   /// Longer than the agent reads.
   final bool truncated;
+
+  /// `write_rule` can create it from a starter.
+  final bool starter;
+
+  /// For a project's policy: false when it ignores your default rules.
+  final bool? inherit;
+
+  /// This file, now existing (after it was created).
+  RuleFile created() =>
+      RuleFile(scope: scope, kind: kind, name: name, path: path, exists: true, starter: starter, inherit: inherit);
 }
 
 /// The project's rule files.
@@ -588,9 +620,19 @@ final class StageFinished extends EngineMessage {
 
 /// Reply to `read_rule`: one rule file's text.
 final class RuleMessage extends EngineMessage {
-  const RuleMessage({this.req, required this.name, required this.path, required this.text, required this.readOnly});
+  const RuleMessage({
+    this.req,
+    this.scope = scopeProjectLayer,
+    required this.name,
+    required this.path,
+    required this.text,
+    required this.readOnly,
+  });
   @override
   final String? req;
+
+  /// `default` or `project`.
+  final String scope;
   final String name, path;
 
   /// Empty when the file doesn't exist.
@@ -598,6 +640,194 @@ final class RuleMessage extends EngineMessage {
 
   /// True for files the engine manages (`.nasaq/project.toml`).
   final bool readOnly;
+}
+
+/// One setting in two layers (`get_settings`): your default, this project's own value (null when it
+/// inherits the default) and the value in force. Values are text, or a bool for `inherit_rules`.
+final class SettingItem {
+  const SettingItem({
+    required this.key,
+    this.defaultValue,
+    this.projectValue,
+    this.effective,
+    this.choices,
+    this.error,
+  });
+  factory SettingItem.fromJson(Map<String, dynamic> j) => SettingItem(
+    key: _str(j, 'key'),
+    defaultValue: j['default'],
+    projectValue: j['project'],
+    effective: j['effective'],
+    choices: j['choices'] is List ? [for (final c in j['choices'] as List) c.toString()] : null,
+    error: _optStr(j, 'error'),
+  );
+
+  /// `mode`, `inherit_rules`, `provider` or `model`.
+  final String key;
+  final Object? defaultValue, projectValue, effective;
+
+  /// The values it can take, when the engine lists them.
+  final List<String>? choices;
+
+  /// Why the value in force couldn't be worked out (a broken policy file).
+  final String? error;
+
+  /// Whether this project sets its own value. `inherit_rules` is always sent as a bool: the
+  /// project sets it only when it differs from the default (`true`).
+  bool get projectSets => key == 'inherit_rules' ? projectValue == false : projectValue != null;
+
+  /// A value as text, or null.
+  static String? text(Object? v) => v?.toString();
+}
+
+/// Reply to `get_settings`.
+final class SettingsMessage extends EngineMessage {
+  const SettingsMessage({this.req, required this.isProject, required this.items, this.files = const {}});
+  factory SettingsMessage.fromJson(Map<String, dynamic> j) => SettingsMessage(
+    req: _optStr(j, 'req'),
+    isProject: _bool(j, 'project'),
+    items: [for (final i in _objects(j, 'items')) SettingItem.fromJson(i)],
+    files: {
+      if (j['files'] is Map)
+        for (final e in (j['files'] as Map).entries)
+          if (e.value != null) e.key.toString(): e.value.toString(),
+    },
+  );
+  @override
+  final String? req;
+
+  /// Whether the folder is a project (`.nasaq/project.toml`); project settings need one.
+  final bool isProject;
+  final List<SettingItem> items;
+
+  /// Where each layer lives: `default_policy`, `default_instructions`, `project_policy`, `project`.
+  final Map<String, String> files;
+
+  /// The setting named [key], if the engine sent it.
+  SettingItem? operator [](String key) => items.where((i) => i.key == key).firstOrNull;
+}
+
+/// One entry of a project folder (`list_dir`).
+final class DirEntry {
+  const DirEntry({
+    required this.name,
+    required this.path,
+    required this.isDir,
+    this.size,
+    this.ignored = false,
+    this.secret = false,
+    this.link = false,
+  });
+  factory DirEntry.fromJson(Map<String, dynamic> j) => DirEntry(
+    name: _str(j, 'name'),
+    path: _str(j, 'path'),
+    isDir: _str(j, 'kind') == 'dir',
+    size: j['size'] is num ? (j['size'] as num).toInt() : null,
+    ignored: _bool(j, 'ignored'),
+    secret: _bool(j, 'secret'),
+    link: _bool(j, 'link'),
+  );
+  final String name;
+
+  /// Relative to the project, with `/`.
+  final String path;
+  final bool isDir;
+
+  /// Bytes, for files.
+  final int? size;
+
+  /// Left out by `.gitignore`.
+  final bool ignored;
+
+  /// Never previewed (per the permission rules).
+  final bool secret;
+
+  /// A symbolic link.
+  final bool link;
+}
+
+/// Reply to `list_dir`: one folder, folders first.
+final class DirMessage extends EngineMessage {
+  const DirMessage({this.req, required this.path, required this.items, this.truncated = false});
+  @override
+  final String? req;
+
+  /// Relative to the project; empty for the project folder.
+  final String path;
+  final List<DirEntry> items;
+
+  /// Over 2000 entries; the rest aren't listed.
+  final bool truncated;
+}
+
+/// What `read_file` found.
+enum FileKind { text, image, pdf, binary, secret, tooLarge }
+
+/// Reply to `read_file`: a preview of one file.
+final class FileMessage extends EngineMessage {
+  const FileMessage({
+    this.req,
+    required this.path,
+    required this.name,
+    required this.size,
+    required this.kind,
+    this.text,
+    this.language = 'text',
+    this.lines = 0,
+    this.truncated = false,
+    this.mediaType,
+    this.data,
+  });
+  factory FileMessage.fromJson(Map<String, dynamic> j) => FileMessage(
+    req: _optStr(j, 'req'),
+    path: _str(j, 'path'),
+    name: _str(j, 'name'),
+    size: _int(j, 'size'),
+    kind: switch (_str(j, 'kind')) {
+      'text' => FileKind.text,
+      'image' => FileKind.image,
+      'pdf' => FileKind.pdf,
+      'secret' => FileKind.secret,
+      'too_large' => FileKind.tooLarge,
+      _ => FileKind.binary,
+    },
+    text: _optStr(j, 'text'),
+    language: _str(j, 'language', 'text'),
+    lines: _int(j, 'lines'),
+    truncated: _bool(j, 'truncated'),
+    mediaType: _optStr(j, 'media_type'),
+    data: _optStr(j, 'data'),
+  );
+  @override
+  final String? req;
+  final String path, name;
+  final int size;
+  final FileKind kind;
+
+  /// For `text` (and SVG images): the text, cut at the limit when [truncated].
+  final String? text;
+
+  /// For `text`: a short language name from the file name (`rust`, `json`, `markdown`, `text`…).
+  final String language;
+  final int lines;
+  final bool truncated;
+
+  /// For `image` and `pdf`.
+  final String? mediaType;
+
+  /// For `image` and `pdf`: the bytes, base64.
+  final String? data;
+
+  /// [data] decoded, or empty.
+  List<int> get bytes {
+    final d = data;
+    if (d == null || d.isEmpty) return const [];
+    try {
+      return base64Decode(d);
+    } on FormatException {
+      return const [];
+    }
+  }
 }
 
 /// A node's place on the canvas, in canvas units.
@@ -940,13 +1170,50 @@ final class EngineCommand {
   /// Ask for the project's rule files.
   factory EngineCommand.listRules() => const EngineCommand('list_rules');
 
-  /// Read one rule file (a `name` from `rules`) → `rule`.
-  factory EngineCommand.readRule(String name) => EngineCommand('read_rule', {'name': name});
+  /// Read one rule file (a `name` and `scope` from `rules`) → `rule`.
+  factory EngineCommand.readRule(String name, {String scope = scopeProjectLayer}) =>
+      EngineCommand('read_rule', {'name': name, 'scope': scope});
 
   /// Write a rule file; the engine checks permission rules first. With [create], the engine writes
-  /// its starter instead of [text].
-  factory EngineCommand.writeRule(String name, {String text = '', bool create = false}) =>
-      EngineCommand('write_rule', {'name': name, if (create) 'create': true else 'text': text});
+  /// its starter instead of [text], or with [fromDefault] a copy of your default file.
+  factory EngineCommand.writeRule(
+    String name, {
+    String scope = scopeProjectLayer,
+    String text = '',
+    bool create = false,
+    bool fromDefault = false,
+  }) => EngineCommand('write_rule', {
+    'name': name,
+    'scope': scope,
+    if (create) 'create': true else 'text': text,
+    if (create && fromDefault) 'from': 'default',
+  });
+
+  /// Delete a project's rule file, so the project inherits the default again.
+  factory EngineCommand.deleteRule(String name, {String scope = scopeProjectLayer}) =>
+      EngineCommand('delete_rule', {'name': name, 'scope': scope});
+
+  /// Ask for the settings in both layers → `settings`.
+  factory EngineCommand.getSettings() => const EngineCommand('get_settings');
+
+  /// Change a setting in [scope] (`default` or `project`); a null [value] removes it, so a project
+  /// inherits the default → `ok` with `from`.
+  factory EngineCommand.setSetting(String key, {required String scope, required String? value}) =>
+      EngineCommand('set_setting', {'key': key, 'scope': scope, 'value': value});
+
+  /// Remove a provider and its keychain entry.
+  factory EngineCommand.removeProvider(String name) => EngineCommand('remove_provider', {'name': name});
+
+  /// List one project folder ([path] relative; empty for the project) → `dir`.
+  factory EngineCommand.listDir(String path) => EngineCommand('list_dir', {'path': path});
+
+  /// Preview one project file → `file`; [maxBytes] raises the text limit (up to 4 MB).
+  factory EngineCommand.readFile(String path, {int? maxBytes}) =>
+      EngineCommand('read_file', {'path': path, 'max_bytes': ?maxBytes});
+
+  /// Open a project file or folder in the system's app, or with [reveal] show it in the file manager.
+  factory EngineCommand.openPath(String path, {bool reveal = false}) =>
+      EngineCommand('open_path', {'path': path, if (reveal) 'reveal': true});
 
   /// Push each new event (`event`) until [EngineCommand.unsubscribeEvents]; [after] replays from a seq.
   factory EngineCommand.subscribeEvents({int? after}) => EngineCommand('subscribe_events', {'after': ?after});

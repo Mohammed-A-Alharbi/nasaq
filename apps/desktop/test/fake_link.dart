@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:nasaq_desktop/engine/engine_link.dart';
 import 'package:nasaq_desktop/engine/protocol.dart';
@@ -60,12 +61,31 @@ const fakeRoleDefs = [
   },
 ];
 
+/// The project folder a [FakeLink] lists and previews: text files by path, and a few others.
+Map<String, Object> fakeProjectTree() => {
+  'src/main.rs': 'fn main() {\n    println!("hi");\n}\n',
+  'src/lib/util.rs': 'pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n',
+  'README.md': '# Shop\n\nA small shop.\n\n- one\n- two\n',
+  'data.json': '{"name": "shop", "tags": ["a", "b"], "n": 3}\n',
+  'Cargo.toml': '[package]\nname = "shop"\n',
+  'prices.csv': 'item,price\ntea,3\ncake,5\n',
+  '.env': 'TOKEN=secret\n',
+  'target/debug/shop.exe': [0x4d, 0x5a, 0, 1],
+  'logo.png': base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  ),
+  'doc.pdf': utf8.encode('%PDF-1.4\n'),
+  'blob.bin': [1, 2, 0, 3],
+};
+
 /// An engine link for tests: push messages with [emit], read what the app sent in [sent].
 ///
-/// It answers the board, rules and live-event commands the way `nasaq serve --stdio` does:
-/// `list_stages`, `get_layout` / `save_layout`, `read_rule` / `write_rule` (on [files], with
-/// [policyProblem] as the permission check), `subscribe_events` / `unsubscribe_events` (see
-/// [record]) and `run_stage`. Everything else gets `ok`.
+/// It answers the commands the way `nasaq serve --stdio` does: the board (`list_stages`,
+/// `get_layout` / `save_layout`, `run_stage`), rules in two layers (`list_rules`, `read_rule`,
+/// `write_rule`, `delete_rule` on [files] and [defaultFiles], with [policyProblem] as the permission
+/// check), settings (`get_settings`, `set_setting`, `remove_provider`), the project's files
+/// (`list_dir`, `read_file`, `open_path` on [tree]), roles and routes, and live events (see
+/// [record]). Everything else gets `ok`.
 class FakeLink implements EngineLink {
   FakeLink() {
     reply = answer;
@@ -78,8 +98,31 @@ class FakeLink implements EngineLink {
   /// Reply given to [request]; default [answer].
   late EngineMessage Function(EngineCommand c, String req) reply;
 
-  /// Rule files by name; a missing name doesn't exist yet.
+  /// This project's rule files by name; a missing name doesn't exist yet.
   final files = <String, String>{};
+
+  /// Your default rule files (`NASAQ.md`, `policy.toml`) by name.
+  final defaultFiles = <String, String>{};
+
+  /// The project folder: text (a String) or bytes by relative path.
+  Map<String, Object> tree = fakeProjectTree();
+
+  /// Files in [tree] that `read_file` says are too large to preview.
+  final tooLarge = <String>{};
+
+  /// Paths `.gitignore` leaves out.
+  Set<String> ignored = {'target'};
+
+  /// What `open_path` was asked to open: `path` or `reveal:path`.
+  final opened = <String>[];
+
+  /// Your default settings, and this project's (null: inherits).
+  final defaultSettings = <String, String?>{'mode': null, 'provider': 'anthropic'};
+  final projectSettings = <String, String?>{'mode': null, 'provider': null, 'model': null};
+  bool inheritRules = true;
+
+  /// Each provider's default model; the last listed one otherwise.
+  final providerDefaults = <String, String>{};
 
   /// What `write_rule` says about `.nasaq/policy.toml` text; null accepts it.
   String? Function(String text) policyProblem = (_) => null;
@@ -274,24 +317,79 @@ class FakeLink implements EngineLink {
       case 'save_layout':
         layout = (f['layout'] as Map).cast<String, dynamic>();
         return OkMessage(req);
+      case 'list_rules':
+        return EngineMessage.fromJson({'type': 'rules', 'req': req, 'items': ruleItems});
       case 'read_rule':
         final name = f['name'] as String;
-        return RuleMessage(
-          req: req,
-          name: name,
-          path: '/tmp/shop/$name',
-          text: files[name] ?? '',
-          readOnly: name == '.nasaq/project.toml',
-        );
+        final scope = f['scope'] == 'default' ? 'default' : 'project';
+        final layer = scope == 'default' ? defaultFiles : files;
+        if (!ruleItems.any((r) => r['scope'] == scope && r['name'] == name)) {
+          return ErrorMessage(req: req, message: 'no rule file named `$name`');
+        }
+        return EngineMessage.fromJson({
+          'type': 'rule',
+          'req': req,
+          'scope': scope,
+          'name': name,
+          'path': rulePath(scope, name),
+          'text': layer[name] ?? '',
+          'read_only': name == '.nasaq/project.toml',
+        });
       case 'write_rule':
         final name = f['name'] as String;
+        final scope = f['scope'] == 'default' ? 'default' : 'project';
+        final layer = scope == 'default' ? defaultFiles : files;
         if (name == '.nasaq/project.toml') {
           return ErrorMessage(req: req, message: '.nasaq/project.toml is managed by NASAQ');
         }
-        final text = f['create'] == true ? 'starter for $name\n' : f['text'] as String;
-        final problem = name == '.nasaq/policy.toml' ? policyProblem(text) : null;
+        String text;
+        if (f['create'] == true) {
+          if (layer.containsKey(name)) return ErrorMessage(req: req, message: '$name already exists');
+          if (f['from'] == 'default') {
+            final base = defaultFiles[name == '.nasaq/policy.toml' ? 'policy.toml' : name];
+            if (base == null) {
+              return ErrorMessage(req: req, message: 'you have no default ${name.split('/').last} yet');
+            }
+            text = base;
+          } else {
+            text = 'starter for $name\n';
+          }
+        } else {
+          text = f['text'] as String;
+        }
+        final problem = name.endsWith('policy.toml') ? policyProblem(text) : null;
         if (problem != null) return ErrorMessage(req: req, message: problem);
-        files[name] = text;
+        layer[name] = text;
+        return OkMessage(req);
+      case 'delete_rule':
+        final name = f['name'] as String;
+        if (f['scope'] == 'default') {
+          return ErrorMessage(req: req, message: 'only a project\'s rule files can be removed');
+        }
+        if (name == '.nasaq/project.toml') {
+          return ErrorMessage(req: req, message: "`.nasaq/project.toml` is managed by NASAQ and can't be removed here");
+        }
+        files.remove(name);
+        return OkMessage(req);
+      case 'get_settings':
+        return EngineMessage.fromJson(settingsJson(req));
+      case 'set_setting':
+        return setSetting(f, req);
+      case 'remove_provider':
+        final name = f['name'] as String;
+        if (providerModels.remove(name) == null) return ErrorMessage(req: req, message: 'no provider named `$name`');
+        if (defaultSettings['provider'] == name) defaultSettings['provider'] = providerModels.keys.firstOrNull;
+        return OkMessage(req);
+      case 'list_dir':
+        return listDir(f['path'] as String? ?? '', req);
+      case 'read_file':
+        return readFile(f['path'] as String, f['max_bytes'] as int?, req);
+      case 'open_path':
+        final path = f['path'] as String;
+        if (!tree.keys.any((k) => k == path || k.startsWith('$path/'))) {
+          return ErrorMessage(req: req, message: '`$path` doesn\'t exist');
+        }
+        opened.add(f['reveal'] == true ? 'reveal:$path' : path);
         return OkMessage(req);
       case 'run_stage':
         final stage = stages.where((s) => s['id'] == f['stage']).firstOrNull;
@@ -308,8 +406,13 @@ class FakeLink implements EngineLink {
           'type': 'providers',
           'req': req,
           'items': [
-            for (final (i, p) in providerModels.keys.indexed)
-              {'name': p, 'kind': p, 'default_model': providerModels[p]!.last, 'is_default': i == 0},
+            for (final p in providerModels.keys)
+              {
+                'name': p,
+                'kind': p,
+                'default_model': providerDefaults[p] ?? providerModels[p]!.last,
+                'is_default': p == (defaultSettings['provider'] ?? providerModels.keys.firstOrNull),
+              },
           ],
         });
       case 'list_models':
@@ -364,8 +467,243 @@ class FakeLink implements EngineLink {
     }
   }
 
+  /// Where a rule file lives, as the engine says.
+  String rulePath(String scope, String name) => scope == 'default' ? '/home/me/.config/nasaq/$name' : '/tmp/shop/$name';
+
+  /// The `rules` items: your defaults, then this project's files, shaped like the engine's.
+  List<Map<String, dynamic>> get ruleItems => [
+    for (final (kind, name) in [('instructions', 'NASAQ.md'), ('policy', 'policy.toml')])
+      {
+        'scope': 'default',
+        'kind': kind,
+        'name': name,
+        'path': rulePath('default', name),
+        'exists': defaultFiles.containsKey(name),
+        'truncated': false,
+        'starter': true,
+      },
+    for (final (kind, name) in [
+      ('instructions', 'NASAQ.md'),
+      ('instructions', 'AGENTS.md'),
+      ('instructions', 'CLAUDE.md'),
+      ('policy', '.nasaq/policy.toml'),
+      ('project', '.nasaq/project.toml'),
+    ])
+      {
+        'scope': 'project',
+        'kind': kind,
+        'name': name,
+        'path': rulePath('project', name),
+        'exists': kind == 'project' ? isProject : files.containsKey(name),
+        'truncated': false,
+        'starter': name == 'NASAQ.md' || kind == 'policy',
+        if (kind == 'policy') 'inherit': inheritRules,
+      },
+  ];
+
+  /// The `settings` reply, shaped like the engine's.
+  Map<String, dynamic> settingsJson(String? req) {
+    final provider = defaultSettings['provider'];
+    String? modelOf(String? p) => p == null ? null : providerDefaults[p] ?? providerModels[p]?.last;
+    final effectiveProvider = projectSettings['provider'] ?? provider;
+    return {
+      'type': 'settings',
+      'req': req,
+      'project': isProject,
+      'items': [
+        {
+          'key': 'mode',
+          'default': defaultSettings['mode'],
+          'project': projectSettings['mode'],
+          'effective': projectSettings['mode'] ?? defaultSettings['mode'] ?? 'ask',
+          'error': null,
+          'choices': ['plan', 'ask', 'auto', 'bypass'],
+        },
+        {'key': 'inherit_rules', 'default': true, 'project': inheritRules, 'effective': inheritRules},
+        {
+          'key': 'provider',
+          'default': provider,
+          'project': projectSettings['provider'],
+          'effective': effectiveProvider,
+          'choices': providerModels.keys.toList(),
+        },
+        {
+          'key': 'model',
+          'default': modelOf(provider),
+          'project': projectSettings['model'],
+          'effective': projectSettings['model'] ?? modelOf(effectiveProvider),
+        },
+      ],
+      'files': {
+        'default_policy': '/home/me/.config/nasaq/policy.toml',
+        'default_instructions': '/home/me/.config/nasaq/NASAQ.md',
+        'project_policy': '/tmp/shop/.nasaq/policy.toml',
+        'project': '/tmp/shop/.nasaq/project.toml',
+      },
+    };
+  }
+
+  /// `set_setting`, checked like the engine checks it.
+  EngineMessage setSetting(Map<String, Object?> f, String? req) {
+    final key = f['key'] as String;
+    final scope = f['scope'] == 'project' ? 'project' : 'default';
+    final value = (f['value'] as String?)?.trim();
+    final v = value == null || value.isEmpty ? null : value;
+    String? from;
+    switch ((key, scope)) {
+      case ('mode', _):
+        if (v != null && !['plan', 'ask', 'auto', 'bypass'].contains(v)) {
+          return ErrorMessage(req: req, message: 'unknown mode `$v` (plan, ask, auto or bypass)');
+        }
+        final m = scope == 'default' ? defaultSettings : projectSettings;
+        from = m['mode'];
+        m['mode'] = v;
+      case ('inherit_rules', 'project'):
+        if (v != null && v != 'true' && v != 'false') {
+          return ErrorMessage(req: req, message: '`inherit_rules` is true or false, not `$v`');
+        }
+        from = inheritRules ? null : 'false';
+        inheritRules = v != 'false';
+      case ('inherit_rules', _):
+        return ErrorMessage(req: req, message: '`inherit_rules` is a project setting');
+      case ('provider', 'default'):
+        if (v == null) return ErrorMessage(req: req, message: "the default provider can't be empty");
+        if (!providerModels.containsKey(v)) return ErrorMessage(req: req, message: 'no provider named `$v`');
+        from = defaultSettings['provider'];
+        defaultSettings['provider'] = v;
+      case ('model', 'default'):
+        if (v == null) return ErrorMessage(req: req, message: "the default model can't be empty");
+        final p = defaultSettings['provider'];
+        if (p == null) return ErrorMessage(req: req, message: 'connect a provider first');
+        from = providerDefaults[p] ?? providerModels[p]?.last;
+        providerDefaults[p] = v;
+      case ('provider' || 'model', 'project'):
+        if (!isProject) {
+          return ErrorMessage(
+            req: req,
+            message: "this folder isn't a project yet: add it as a project first, or change the default instead",
+          );
+        }
+        if (key == 'provider' && v != null && !providerModels.containsKey(v)) {
+          return ErrorMessage(req: req, message: 'no provider named `$v`');
+        }
+        from = projectSettings[key];
+        projectSettings[key] = v;
+      default:
+        return ErrorMessage(req: req, message: 'unknown setting `$key` (mode, inherit_rules, provider or model)');
+    }
+    record('setting.changed', {'key': key, 'scope': scope, 'from': from, 'to': v});
+    return EngineMessage.fromJson({'type': 'ok', 'req': req, 'from': from});
+  }
+
+  static bool _isSecret(String path) {
+    final name = path.split('/').last;
+    return name == '.env' || name.startsWith('.env.') || name.endsWith('.pem') || name.endsWith('.key');
+  }
+
+  bool _ignored(String path) => ignored.any((i) => path == i || path.startsWith('$i/'));
+
+  /// `list_dir` on [tree]: folders first, then files, by name.
+  EngineMessage listDir(String path, String? req) {
+    final prefix = path.isEmpty ? '' : '$path/';
+    if (path.isNotEmpty && !tree.keys.any((k) => k.startsWith(prefix))) {
+      return ErrorMessage(req: req, message: '`$path` doesn\'t exist');
+    }
+    final dirs = <String>{}, fileNames = <String>{};
+    for (final k in tree.keys) {
+      if (!k.startsWith(prefix)) continue;
+      final rest = k.substring(prefix.length);
+      final i = rest.indexOf('/');
+      if (i >= 0) {
+        dirs.add(rest.substring(0, i));
+      } else {
+        fileNames.add(rest);
+      }
+    }
+    int byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+    Map<String, dynamic> entry(String name, bool dir) {
+      final p = '$prefix$name';
+      final v = tree[p];
+      return {
+        'name': name,
+        'path': p,
+        'kind': dir ? 'dir' : 'file',
+        'size': dir ? null : (v is String ? utf8.encode(v).length : (v as List).length),
+        'ignored': _ignored(p),
+        'secret': !dir && _isSecret(p),
+        'link': false,
+      };
+    }
+
+    return EngineMessage.fromJson({
+      'type': 'dir',
+      'req': req,
+      'path': path,
+      'items': [
+        for (final d in dirs.toList()..sort(byName)) entry(d, true),
+        for (final f in fileNames.toList()..sort(byName)) entry(f, false),
+      ],
+      'truncated': false,
+    });
+  }
+
+  static const _languages = {
+    'rs': 'rust',
+    'dart': 'dart',
+    'json': 'json',
+    'toml': 'toml',
+    'yaml': 'yaml',
+    'yml': 'yaml',
+    'md': 'markdown',
+    'js': 'javascript',
+    'py': 'python',
+  };
+
+  /// `read_file` on [tree], with the engine's kinds and text limit.
+  EngineMessage readFile(String path, int? maxBytes, String? req) {
+    final v = tree[path];
+    if (v == null) return ErrorMessage(req: req, message: '`$path` doesn\'t exist');
+    final name = path.split('/').last;
+    final bytes = v is String ? utf8.encode(v) : (v as List).cast<int>();
+    final out = <String, dynamic>{'type': 'file', 'req': req, 'path': path, 'name': name, 'size': bytes.length};
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    if (_isSecret(path)) return EngineMessage.fromJson({...out, 'kind': 'secret'});
+    if (tooLarge.contains(path)) return EngineMessage.fromJson({...out, 'kind': 'too_large'});
+    if (const {'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'}.contains(ext)) {
+      return EngineMessage.fromJson({
+        ...out,
+        'kind': 'image',
+        'media_type': ext == 'svg' ? 'image/svg+xml' : 'image/${ext == 'jpg' ? 'jpeg' : ext}',
+        'data': base64Encode(bytes),
+        if (ext == 'svg') 'text': utf8.decode(bytes, allowMalformed: true),
+        if (ext == 'svg') 'language': 'svg',
+      });
+    }
+    if (ext == 'pdf') {
+      return EngineMessage.fromJson({
+        ...out,
+        'kind': 'pdf',
+        'media_type': 'application/pdf',
+        'data': base64Encode(bytes),
+      });
+    }
+    if (bytes.contains(0)) return EngineMessage.fromJson({...out, 'kind': 'binary'});
+    final limit = (maxBytes ?? 512 * 1024).clamp(1024, 4 * 1024 * 1024);
+    final cut = bytes.length > limit ? bytes.sublist(0, limit) : bytes;
+    final text = utf8.decode(cut, allowMalformed: true);
+    return EngineMessage.fromJson({
+      ...out,
+      'kind': 'text',
+      'language': _languages[ext] ?? 'text',
+      'lines': '\n'.allMatches(text).length + (text.isEmpty || text.endsWith('\n') ? 0 : 1),
+      'truncated': bytes.length > cut.length,
+      'text': text,
+    });
+  }
+
   /// Commands sent without waiting whose replies the engine still sends.
   static const _answered = {
+    'list_rules',
     'list_stages',
     'get_layout',
     'save_layout',

@@ -137,12 +137,113 @@ class S {
   String get resizeHint => _('Drag to resize · double-click to reset', 'اسحب لتغيير العرض · انقر مرتين للإعادة');
   String get recent => _('Recent', 'الأخيرة');
 
+  // Editor: tabs, files and previews
+  String get files => _('Files', 'الملفات');
+  String get refreshFiles => _('Refresh files', 'تحديث الملفات');
+  String get collapseAll => _('Collapse folders', 'طيّ المجلدات');
+  String get folderEmpty => _('This folder is empty.', 'هذا المجلد فارغ.');
+  String get folderTruncated => _('More files than NASAQ lists here.', 'ملفات أكثر مما يعرضه نسق هنا.');
+  String get secretHint => _('A secret file: never previewed or sent.', 'ملف سري: لا يُعرض ولا يُرسل أبدًا.');
+  String get ignoredHint => _('Left out by .gitignore', 'مستثنى في .gitignore');
+  String get noTabs => _(
+    'Open a file from the sidebar, or a view such as the Board or Settings.',
+    'افتح ملفًا من الشريط الجانبي، أو عرضًا مثل اللوحة أو الإعدادات.',
+  );
+  String get closeTab => _('Close', 'إغلاق');
+  String get closeOthers => _('Close others', 'إغلاق الأخرى');
+  String get keepOpen => _('Keep open', 'إبقاؤه مفتوحًا');
+  String get openFile => _('Open', 'فتح');
+  String get openInSystemApp => _('Open in system app', 'فتح في تطبيق النظام');
+  String get showInFolder => _('Show in folder', 'إظهار في المجلد');
+  String get copyPath => _('Copy path', 'نسخ المسار');
+  String get copyRelativePath => _('Copy relative path', 'نسخ المسار النسبي');
+  String get showChat => _('Show chat (Ctrl+J)', 'إظهار المحادثة (Ctrl+J)');
+  String get hideChat => _('Hide chat (Ctrl+J)', 'إخفاء المحادثة (Ctrl+J)');
+  String get fileUnreadable => _('NASAQ couldn\'t read this file', 'تعذّر على نسق قراءة هذا الملف');
+  String get readAgain => _('Read again', 'قراءة مجددًا');
+  String get secretFile => _('A secret file', 'ملف سري');
+  String get secretFileLead => _(
+    'Your permission rules treat this file as a secret (keys, tokens), so NASAQ never shows or sends it.',
+    'تعدّ قواعد الأذونات هذا الملف سريًا (مفاتيح، رموز)، لذلك لا يعرضه نسق ولا يرسله أبدًا.',
+  );
+  String fileTooLarge(String size) => _('Too large to preview ($size)', 'أكبر من أن يُعرض ($size)');
+  String get fileTooLargeLead =>
+      _('Open it in the app your system uses for it.', 'افتحه في التطبيق الذي يستخدمه نظامك له.');
+  String get binaryFile => _('Not a text file', 'ليس ملفًا نصيًا');
+  String binaryFileLead(String size) => _(
+    'This file ($size) holds binary data NASAQ can\'t show here.',
+    'يحوي هذا الملف ($size) بيانات ثنائية لا يستطيع نسق عرضها هنا.',
+  );
+  String get invalidJson => _('Not valid JSON, so it shows as text.', 'ليس JSON صالحًا، لذا يظهر نصًا.');
+  String get formatted => _('Formatted', 'منسّق');
+  String get preview => _('Preview', 'معاينة');
+  String get table => _('Table', 'جدول');
+  String get raw => _('Raw', 'كما هو');
+  String get source => _('Source', 'المصدر');
+  String get tree => _('Tree', 'شجرة');
+  String get image => _('Image', 'صورة');
+  String truncatedNote(String shown, String total) =>
+      _('Showing the first $shown of $total.', 'يظهر أول $shown من $total.');
+  String get loadMore => _('Load more', 'تحميل المزيد');
+  String get imageUnreadable => _('This image can\'t be shown.', 'تعذّر عرض هذه الصورة.');
+  String get zoomIn => _('Zoom in', 'تكبير');
+  String get zoomOut => _('Zoom out', 'تصغير');
+  String get fitToView => _('Fit to view', 'ملاءمة العرض');
+  String pdfUnreadable(String why) => _('This PDF can\'t be shown: $why', 'تعذّر عرض ملف PDF هذا: $why');
+  String get previousPage => _('Previous page', 'الصفحة السابقة');
+  String get nextPage => _('Next page', 'الصفحة التالية');
+  String pageOf(int page, int pages) => _('Page $page of $pages', 'الصفحة $page من $pages');
+
   // Rules
   String get rules => _('Rules', 'القواعد');
   String get rulesLead => _(
-    'What NASAQ follows in this project: your instructions, the permission rules and the project file.',
-    'ما يلتزم به نسق في هذا المشروع: تعليماتك وقواعد الأذونات وملف المشروع.',
+    'What NASAQ follows: your defaults for every project, and this project\'s own files on top.',
+    'ما يلتزم به نسق: إعداداتك الافتراضية لكل المشاريع، وملفات هذا المشروع فوقها.',
   );
+  String get rulesDefaultsLead => _(
+    'Read in every project, before its own files. Beside your config.json.',
+    'تُقرأ في كل مشروع قبل ملفاته الخاصة. بجانب ملف config.json.',
+  );
+  String get rulesProjectLayerLead => _(
+    'Added to your defaults; where they differ, the project\'s wins.',
+    'تُضاف إلى إعداداتك الافتراضية؛ وحين تختلف يغلب المشروع.',
+  );
+  String get inheritsDefaults => _('Inherits defaults', 'يرث الافتراضي');
+  String get customised => _('Customised', 'مخصَّص');
+  String get ignoresDefaults => _('Ignores defaults', 'يتجاهل الافتراضي');
+  String get ignoresDefaultsLead => _(
+    'This project ignores your default permission rules (`inherit = false`). Turn on "Use my default permission rules" in Settings to add them back.',
+    'يتجاهل هذا المشروع قواعد الأذونات الافتراضية (`inherit = false`). شغّل «استخدام قواعد الأذونات الافتراضية» في الإعدادات لإعادتها.',
+  );
+  String get inheritsInstructionsLead => _(
+    'This project has no NASAQ.md of its own, so NASAQ follows your default instructions here. Customise it to add what is true for this project.',
+    'ليس لهذا المشروع ملف NASAQ.md خاص، لذا يتبع نسق تعليماتك الافتراضية هنا. خصّصه لتضيف ما يخص هذا المشروع.',
+  );
+  String get inheritsPolicyLead => _(
+    'This project has no permission rules of its own, so your default rules apply. Customise them to allow or deny more here.',
+    'ليس لهذا المشروع قواعد أذونات خاصة، لذا تنطبق قواعدك الافتراضية. خصّصها لتسمح أو تمنع المزيد هنا.',
+  );
+  String get defaultInstructionsMissing => _(
+    'You have no default instructions yet. What you write here is read in every project.',
+    'ليس لديك تعليمات افتراضية بعد. ما تكتبه هنا يُقرأ في كل مشروع.',
+  );
+  String get defaultPolicyMissing => _(
+    'You have no default permission rules yet; only the built-in ones apply. Rules here apply in every project.',
+    'ليس لديك قواعد أذونات افتراضية بعد؛ تنطبق القواعد المدمجة فقط. القواعد هنا تنطبق في كل مشروع.',
+  );
+  String noDefaultYet(String name) =>
+      _('Create your default $name first to copy it.', 'أنشئ ملف $name الافتراضي أولًا لتنسخه.');
+  String get customiseFromDefaults => _('Customise from defaults', 'تخصيص من الافتراضي');
+  String get startFromScratch => _('Start from scratch', 'البدء من الصفر');
+  String get createFromStarter => _('Create from starter', 'إنشاء من القالب');
+  String get useDefaultsInstead => _('Use defaults instead', 'استخدام الافتراضي بدلًا منه');
+  String useDefaultsTitle(String name) =>
+      _('Use your defaults instead of this $name?', 'استخدام الافتراضي بدلًا من $name هذا؟');
+  String useDefaultsBody(String path) => _(
+    'This deletes $path. The project then follows your defaults again.',
+    'يحذف هذا $path، ثم يتبع المشروع إعداداتك الافتراضية من جديد.',
+  );
+  String get deleteAndInherit => _('Delete file and use defaults', 'حذف الملف واستخدام الافتراضي');
   String get rulesInstructions => _('Instructions', 'التعليمات');
   String get rulesInstructionsLead => _(
     'NASAQ reads these at the start of every request. NASAQ.md is the main one; AGENTS.md and CLAUDE.md are read too.',
@@ -255,11 +356,11 @@ class S {
   );
   String get saveChangesFor => _('Save changes for', 'حفظ التغييرات لـ');
   String get scopeProject => _('This project', 'هذا المشروع');
-  String get scopeGlobal => _('All projects', 'كل المشاريع');
+  String get scopeGlobal => scopeDefaults;
   String sourceLabel(String source) => switch (source) {
     'project' => scopeProject,
-    'global' => scopeGlobal,
-    'default' => _('Default', 'الافتراضي'),
+    'global' => _('Your defaults', 'الافتراضي لديك'),
+    'default' => _('Role default', 'افتراضي الدور'),
     'fallback' => _('Connected default', 'المزوّد الافتراضي المتصل'),
     'request' => _('This run only', 'لهذا التشغيل فقط'),
     _ => source,
@@ -322,6 +423,66 @@ class S {
   String get skillsLead =>
       _('Skills NASAQ can use in this project.', 'المهارات التي يستطيع نسق استخدامها في هذا المشروع.');
   String get noSkills => _('No skills found.', 'لا مهارات.');
+
+  // Settings in two layers
+  String get scopeDefaults => _('Defaults (all projects)', 'الافتراضي (كل المشاريع)');
+  String get layersTitle => _('Defaults and this project', 'الافتراضي وهذا المشروع');
+  String get layersLead => _(
+    'Your defaults apply to every project. A project inherits each one, or sets its own.',
+    'تنطبق إعداداتك الافتراضية على كل المشاريع. يرث المشروع كلًّا منها أو يضبط قيمته الخاصة.',
+  );
+  String get defaultsScopeLead => _(
+    'Changes here apply to every project that doesn\'t set its own.',
+    'تنطبق التغييرات هنا على كل مشروع لا يضبط قيمته الخاصة.',
+  );
+  String get projectScopeLead => _(
+    'Changes here apply to this project only. New sessions use them; the open one keeps going.',
+    'تنطبق التغييرات هنا على هذا المشروع فقط. تستخدمها الجلسات الجديدة، وتستمر الجلسة المفتوحة كما هي.',
+  );
+  String get notAProject => _(
+    'This folder isn\'t a project, so it can\'t have its own provider and model. Add it as a project from the projects screen, or change your defaults.',
+    'هذا المجلد ليس مشروعًا، فلا يمكن أن يكون له مزوّد ونموذج خاصان. أضفه مشروعًا من شاشة المشاريع، أو غيّر إعداداتك الافتراضية.',
+  );
+  String get settingStartMode => _('Start mode', 'وضع البدء');
+  String get settingStartModeLead =>
+      _('The permission mode a new session starts in.', 'وضع الأذونات الذي تبدأ به الجلسة الجديدة.');
+  String get settingProvider => _('Provider', 'المزوّد');
+  String get settingProviderLead => _('Which connected provider NASAQ uses.', 'أي مزوّد متصل يستخدمه نسق.');
+  String get settingModel => _('Model', 'النموذج');
+  String get settingModelLead => _('Choose a provider first.', 'اختر مزوّدًا أولًا.');
+  String settingModelOf(String provider) => _('A model from $provider.', 'نموذج من $provider.');
+  String get settingInheritRules => _('Use my default permission rules', 'استخدام قواعد الأذونات الافتراضية');
+  String get settingInheritRulesOn =>
+      _('This project\'s rules add to your defaults.', 'تُضاف قواعد هذا المشروع إلى قواعدك الافتراضية.');
+  String get settingInheritRulesOff => _(
+    'This project uses only its own rules (and the built-in ones).',
+    'يستخدم هذا المشروع قواعده الخاصة فقط (والقواعد المدمجة).',
+  );
+  String get inheritsLabel => _('Inherits:', 'يرث:');
+  String notSetBuiltIn(String v) => _('Not set (built in: $v)', 'غير معيَّن (المدمج: $v)');
+  String get notSetValue => _('Not set', 'غير معيَّن');
+  String get useBuiltIn => _('Use built-in', 'استخدام المدمج');
+  String get customise => _('Customise', 'تخصيص');
+  String get change => _('Change', 'تغيير');
+  String get chooseModel => _('Choose a model', 'اختر نموذجًا');
+  String get savedIn => _('Saved in', 'محفوظ في');
+  String get thisSession => _('This session', 'هذه الجلسة');
+  String get thisSessionLead => _(
+    'What the open session uses now. It doesn\'t change your defaults or the project\'s settings.',
+    'ما تستخدمه الجلسة المفتوحة الآن. لا يغيّر إعداداتك الافتراضية ولا إعدادات المشروع.',
+  );
+  String get providersLead => _(
+    'Connected for every project; keys stay in the OS keychain.',
+    'متصلة لكل المشاريع؛ تبقى المفاتيح في سلسلة مفاتيح النظام.',
+  );
+  String get makeDefault => _('Make default', 'جعله الافتراضي');
+  String get removeProvider => _('Remove provider', 'إزالة المزوّد');
+  String removeProviderTitle(String name) => _('Remove $name?', 'إزالة $name؟');
+  String get removeProviderBody => _(
+    'NASAQ forgets this provider and deletes its key from the OS keychain. Projects and roles set to it fall back to your default.',
+    'ينسى نسق هذا المزوّد ويحذف مفتاحه من سلسلة مفاتيح النظام. تعود المشاريع والأدوار المعيَّنة عليه إلى الافتراضي.',
+  );
+  String get removeProviderConfirm => _('Remove provider and key', 'إزالة المزوّد والمفتاح');
 
   // Settings
   String get providers => _('Providers', 'المزوّدون');

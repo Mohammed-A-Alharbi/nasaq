@@ -24,7 +24,9 @@ How to work:
 - If the request is ambiguous in a way that matters, ask a short question instead of guessing.
 - Reply in the user's language (Arabic or English). Keep the final answer short: what you changed, how you verified it, and anything left to do.";
 
-pub fn system_prompt(root: &Path, mode: Mode, shell: &str) -> String {
+/// The system prompt: base instructions, the mode, the environment, then the user's default
+/// instructions for every project (`user`, if the file exists) and the project's own files.
+pub fn system_prompt(root: &Path, mode: Mode, shell: &str, user: Option<&Path>) -> String {
     let mut s = String::from(BASE);
     s.push_str("\n\n");
     s.push_str(match mode {
@@ -41,6 +43,13 @@ pub fn system_prompt(root: &Path, mode: Mode, shell: &str) -> String {
         std::env::consts::ARCH,
     ));
 
+    if let Some(text) = user.and_then(|p| std::fs::read_to_string(p).ok()).filter(|t| !t.trim().is_empty()) {
+        let text: String = text.chars().take(MAX_PROJECT_CHARS).collect();
+        s.push_str(&format!(
+            "\n\n<user_instructions note=\"The user's defaults for every project; the project's own instructions below win where they differ.\">\n{}\n</user_instructions>",
+            text.trim()
+        ));
+    }
     for name in PROJECT_FILES {
         let Ok(text) = std::fs::read_to_string(root.join(name)) else { continue };
         let text: String = text.chars().take(MAX_PROJECT_CHARS).collect();
@@ -58,8 +67,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nasaq-prompt-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("AGENTS.md"), "Use tabs.").unwrap();
-        let s = system_prompt(&dir, Mode::Plan, "PowerShell");
+        let user = dir.join("user-NASAQ.md");
+        std::fs::write(&user, "Answer in Arabic.").unwrap();
+        let s = system_prompt(&dir, Mode::Plan, "PowerShell", Some(&user));
         assert!(s.contains("Mode: PLAN"));
+        let (u, a) = (s.find("Answer in Arabic.").unwrap(), s.find("Use tabs.").unwrap());
+        assert!(u < a, "defaults come before the project's own instructions");
         assert!(s.contains("<project_instructions file=\"AGENTS.md\">\nUse tabs."));
         assert!(!s.contains("CLAUDE.md\""));
         std::fs::remove_dir_all(&dir).ok();

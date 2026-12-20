@@ -9,8 +9,11 @@
 // State lives in FAKE_NASAQ_HOME (default: <temp>/nasaq-fake). FAKE_NASAQ_DISCONNECTED=1 starts
 // without a provider so the onboarding shows. A message containing "fail" fails, "retry" retries,
 // "slow" streams slowly; any other message streams text, asks one approval and runs a fake tool.
-// Rules are read and written in the project folder (with starters and a simple policy check), the
-// board layout in .nasaq/canvas/layout.json, and `run_stage dummy` reports four steps; set
+// Rules come in two layers: your defaults in FAKE_NASAQ_HOME/defaults and the project's files in
+// the folder (with starters, copies from the default, removal, and a simple policy check). Settings
+// (mode, provider, model, inherit_rules) have defaults in FAKE_NASAQ_HOME/settings.json and project
+// values in memory. `list_dir` and `read_file` show the real folder (skipping .git, dimming names
+// listed in .gitignore, never reading secrets); `open_path` only logs. The board layout in .nasaq/canvas/layout.json, and `run_stage dummy` reports four steps; set
 // FAKE_NASAQ_STAGE_OUTCOME (done, needs_input, send_back, failed) to pick how it ends. Roles and
 // routes resolve like the engine's (project bindings in memory, global ones in FAKE_NASAQ_HOME);
 // `run_role test` has one rejected attempt, then passes (input containing "fail" fails).
@@ -245,14 +248,20 @@ class FakeServer {
         });
         state();
       case 'list_providers':
+        final def = _defaults['provider'] ?? provider;
         emit({
           'type': 'providers',
           'req': ?req,
-          'items': provider == null
+          'items': provider == null && _defaults['provider'] == null
               ? []
               : [
-                  {'name': provider, 'kind': 'anthropic', 'default_model': 'claude-sonnet-5-5', 'is_default': true},
-                  {'name': 'openai', 'kind': 'openai', 'default_model': 'gpt-5', 'is_default': false},
+                  for (final p in _providers)
+                    {
+                      'name': p,
+                      'kind': p,
+                      'default_model': _defaults['model:$p'] ?? (p == 'openai' ? 'gpt-5' : 'claude-sonnet-5-5'),
+                      'is_default': p == def,
+                    },
                 ],
         });
       case 'list_models':
@@ -303,26 +312,22 @@ class FakeServer {
           'type': 'rules',
           'req': ?req,
           'items': [
-            for (final (kind, name) in _ruleFiles)
-              {
-                'kind': kind,
-                'name': name,
-                'path': _rulePath(name),
-                'exists': File(_rulePath(name)).existsSync(),
-                'truncated': File(_rulePath(name)).existsSync() && File(_rulePath(name)).lengthSync() > 20000,
-              },
+            for (final (kind, name) in _defaultRuleFiles) _ruleItem('default', kind, name),
+            for (final (kind, name) in _ruleFiles) _ruleItem('project', kind, name),
           ],
         });
       case 'read_rule':
         final name = '${c['name']}';
-        if (!_ruleFiles.any((r) => r.$2 == name)) {
+        final scope = c['scope'] == 'default' ? 'default' : 'project';
+        if (!_isRule(scope, name)) {
           err('$name is not a rule file');
           break;
         }
-        final f = File(_rulePath(name));
+        final f = File(_rulePath(scope, name));
         emit({
           'type': 'rule',
           'req': ?req,
+          'scope': scope,
           'name': name,
           'path': f.path,
           'text': f.existsSync() ? f.readAsStringSync() : '',
@@ -330,7 +335,8 @@ class FakeServer {
         });
       case 'write_rule':
         final name = '${c['name']}';
-        if (!_ruleFiles.any((r) => r.$2 == name)) {
+        final scope = c['scope'] == 'default' ? 'default' : 'project';
+        if (!_isRule(scope, name)) {
           err('$name is not a rule file');
           break;
         }
@@ -339,20 +345,93 @@ class FakeServer {
           break;
         }
         final create = c['create'] == true;
-        final text = create ? (_starters[name] ?? '') : '${c['text'] ?? ''}';
-        if (create && File(_rulePath(name)).existsSync()) {
+        final path = _rulePath(scope, name);
+        if (create && File(path).existsSync()) {
           err('$name already exists');
           break;
         }
-        if (name == '.nasaq/policy.toml') {
+        String text;
+        if (create && c['from'] == 'default') {
+          final base = File(_rulePath('default', name.endsWith('policy.toml') ? 'policy.toml' : name));
+          if (!base.existsSync()) {
+            err('you have no default ${name.split('/').last} yet');
+            break;
+          }
+          text = base.readAsStringSync();
+        } else {
+          text = create ? (_starters[scope == 'default' ? 'default:$name' : name] ?? '') : '${c['text'] ?? ''}';
+        }
+        if (name.endsWith('policy.toml')) {
           final problem = _checkPolicy(text);
           if (problem != null) {
             err(problem);
             break;
           }
         }
-        _writeAtomic(_rulePath(name), text);
-        record('rule.written', {'name': name});
+        _writeAtomic(path, text);
+        record('rule.written', {'name': name, 'scope': scope});
+        ok();
+      case 'delete_rule':
+        final name = '${c['name']}';
+        if (c['scope'] == 'default') {
+          err("only a project's rule files can be removed");
+          break;
+        }
+        if (name == '.nasaq/project.toml') {
+          err("`.nasaq/project.toml` is managed by NASAQ and can't be removed here");
+          break;
+        }
+        if (!_isRule('project', name)) {
+          err('$name is not a rule file');
+          break;
+        }
+        final f = File(_rulePath('project', name));
+        if (f.existsSync()) f.deleteSync();
+        record('rule.removed', {'name': name});
+        ok();
+      case 'get_settings':
+        emit(_settings(req));
+      case 'set_setting':
+        final problem = _setSetting('${c['key']}', c['scope'] == 'project' ? 'project' : 'default', c['value']);
+        if (problem == null) {
+          emit({'type': 'ok', 'req': ?req, 'from': null});
+        } else {
+          err(problem);
+        }
+      case 'remove_provider':
+        final name = '${c['name']}';
+        if (!_providers.contains(name)) {
+          err('no provider named `$name`');
+          break;
+        }
+        _providers.remove(name);
+        if (provider == name) provider = model = null;
+        record('provider.removed', {'name': name});
+        ok();
+      case 'list_dir':
+        final rel = '${c['path'] ?? ''}';
+        final dir = _inside(rel);
+        if (dir == null || !Directory(dir).existsSync()) {
+          err(dir == null ? '`$rel` is outside the project' : '`$rel` is not a folder');
+          break;
+        }
+        emit(_listDir(rel, dir, req));
+      case 'read_file':
+        final rel = '${c['path'] ?? ''}';
+        final path = _inside(rel);
+        if (path == null || !File(path).existsSync()) {
+          err(path == null ? '`$rel` is outside the project' : '`$rel` is not a file');
+          break;
+        }
+        emit(_readFile(rel, File(path), (c['max_bytes'] as num?)?.toInt(), req));
+      case 'open_path':
+        final rel = '${c['path'] ?? ''}';
+        final path = _inside(rel);
+        if (path == null || FileSystemEntity.typeSync(path) == FileSystemEntityType.notFound) {
+          err('`$rel` doesn\'t exist');
+          break;
+        }
+        stderr.writeln('fake nasaq: would ${c['reveal'] == true ? 'show in folder' : 'open'} $path');
         ok();
       case 'check_policy':
         final problem = _checkPolicy('${c['text'] ?? ''}');
@@ -489,7 +568,243 @@ class FakeServer {
     return true;
   }
 
-  String _rulePath(String name) => '$cwd/$name';
+  /// Where a rule file lives: the project folder, or your defaults in FAKE_NASAQ_HOME/defaults.
+  String _rulePath(String scope, String name) => scope == 'default' ? '${_home.path}/defaults/$name' : '$cwd/$name';
+
+  bool _isRule(String scope, String name) =>
+      (scope == 'default' ? _defaultRuleFiles : _ruleFiles).any((r) => r.$2 == name);
+
+  Map<String, dynamic> _ruleItem(String scope, String kind, String name) {
+    final f = File(_rulePath(scope, name));
+    final exists = kind == 'project' ? true : f.existsSync();
+    return {
+      'scope': scope,
+      'kind': kind,
+      'name': name,
+      'path': f.path,
+      'exists': exists,
+      'truncated': exists && f.existsSync() && f.lengthSync() > 20000,
+      'starter': name == 'NASAQ.md' || kind == 'policy',
+      if (scope == 'project' && kind == 'policy') 'inherit': _inheritRules,
+    };
+  }
+
+  /// Connected providers (`remove_provider` takes them out for this run).
+  final _providers = <String>['anthropic', 'openai'];
+
+  /// This project's own settings; your defaults are in FAKE_NASAQ_HOME/settings.json.
+  final _project = <String, String?>{};
+  bool _inheritRules = true;
+
+  File get _settingsFile => File('${_home.path}/settings.json');
+
+  Map<String, String?> get _defaults {
+    try {
+      return (jsonDecode(_settingsFile.readAsStringSync()) as Map).cast<String, String?>();
+    } on Object {
+      return {};
+    }
+  }
+
+  void _saveDefaults(Map<String, String?> d) {
+    _home.createSync(recursive: true);
+    _writeAtomic(_settingsFile.path, jsonEncode(d));
+  }
+
+  Map<String, dynamic> _settings(Object? req) {
+    final d = _defaults;
+    final p = d['provider'] ?? provider;
+    String? modelOf(String? pr) => pr == null ? null : d['model:$pr'] ?? (pr == 'openai' ? 'gpt-5' : model);
+    final ep = _project['provider'] ?? p;
+    return {
+      'type': 'settings',
+      'req': ?req,
+      'project': true,
+      'items': [
+        {
+          'key': 'mode',
+          'default': d['mode'],
+          'project': _project['mode'],
+          'effective': _project['mode'] ?? d['mode'] ?? 'ask',
+          'error': null,
+          'choices': ['plan', 'ask', 'auto', 'bypass'],
+        },
+        {'key': 'inherit_rules', 'default': true, 'project': _inheritRules, 'effective': _inheritRules},
+        {'key': 'provider', 'default': p, 'project': _project['provider'], 'effective': ep, 'choices': _providers},
+        {
+          'key': 'model',
+          'default': modelOf(p),
+          'project': _project['model'],
+          'effective': _project['model'] ?? modelOf(ep),
+        },
+      ],
+      'files': {
+        'default_instructions': _rulePath('default', 'NASAQ.md'),
+        'default_policy': _rulePath('default', 'policy.toml'),
+        'project': _rulePath('project', '.nasaq/project.toml'),
+        'project_policy': _rulePath('project', '.nasaq/policy.toml'),
+      },
+    };
+  }
+
+  /// Changes one setting like the engine does; the problem, or null.
+  String? _setSetting(String key, String scope, Object? raw) {
+    final v = raw == null || '$raw'.trim().isEmpty ? null : '$raw'.trim();
+    final d = _defaults;
+    switch ((key, scope)) {
+      case ('mode', _):
+        if (v != null && !['plan', 'ask', 'auto', 'bypass'].contains(v)) {
+          return 'unknown mode `$v` (plan, ask, auto or bypass)';
+        }
+        if (scope == 'default') {
+          _saveDefaults({...d, 'mode': v});
+        } else {
+          _project['mode'] = v;
+        }
+      case ('inherit_rules', 'project'):
+        if (v != null && v != 'true' && v != 'false') return '`inherit_rules` is true or false, not `$v`';
+        _inheritRules = v != 'false';
+      case ('inherit_rules', _):
+        return '`inherit_rules` is a project setting';
+      case ('provider', _):
+        if (v != null && !_providers.contains(v)) return 'no provider named `$v`';
+        if (scope == 'default') {
+          if (v == null) return "the default provider can't be empty";
+          _saveDefaults({...d, 'provider': v});
+        } else {
+          _project['provider'] = v;
+        }
+      case ('model', _):
+        if (scope == 'default') {
+          if (v == null) return "the default model can't be empty";
+          final p = d['provider'] ?? provider;
+          if (p == null) return 'connect a provider first';
+          _saveDefaults({...d, 'model:$p': v});
+        } else {
+          _project['model'] = v;
+        }
+      default:
+        return 'unknown setting `$key` (mode, inherit_rules, provider or model)';
+    }
+    record('setting.changed', {'key': key, 'scope': scope, 'to': v});
+    return null;
+  }
+
+  /// [rel] inside the project folder, or null when it leaves it.
+  String? _inside(String rel) {
+    final parts = rel.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty && p != '.').toList();
+    if (parts.contains('..') || rel.startsWith('/') || rel.contains(':')) return null;
+    return parts.isEmpty ? cwd : '$cwd/${parts.join('/')}';
+  }
+
+  /// Names in the folder's .gitignore (plain names and `name/` only, enough for the fake).
+  Set<String> get _ignoredNames {
+    final f = File('$cwd/.gitignore');
+    if (!f.existsSync()) return const {};
+    return {
+      for (final l in f.readAsLinesSync())
+        if (l.trim().isNotEmpty && !l.trim().startsWith('#')) l.trim().replaceAll(RegExp(r'^/|/$'), ''),
+    };
+  }
+
+  static bool _secret(String name) =>
+      name == '.env' || name.startsWith('.env.') || name.endsWith('.pem') || name.endsWith('.key');
+
+  Map<String, dynamic> _listDir(String rel, String dir, Object? req) {
+    final ignored = _ignoredNames;
+    final entries = Directory(dir)
+        .listSync(followLinks: false)
+        .where((e) => !e.path.endsWith('${Platform.pathSeparator}.git'))
+        .toList();
+    String nameOf(FileSystemEntity e) => e.path.split(RegExp(r'[\\/]')).last;
+    bool isDir(FileSystemEntity e) => e is Directory || (e is Link && FileSystemEntity.isDirectorySync(e.path));
+    entries.sort((a, b) {
+      if (isDir(a) != isDir(b)) return isDir(a) ? -1 : 1;
+      return nameOf(a).toLowerCase().compareTo(nameOf(b).toLowerCase());
+    });
+    final prefix = rel.isEmpty ? '' : '${rel.replaceAll('\\', '/')}/';
+    return {
+      'type': 'dir',
+      'req': ?req,
+      'path': rel,
+      'items': [
+        for (final e in entries.take(2000))
+          {
+            'name': nameOf(e),
+            'path': '$prefix${nameOf(e)}',
+            'kind': isDir(e) ? 'dir' : 'file',
+            'size': isDir(e) ? null : (e is File ? e.lengthSync() : null),
+            'ignored': ignored.contains(nameOf(e)) || ignored.contains('$prefix${nameOf(e)}'),
+            'secret': !isDir(e) && _secret(nameOf(e)),
+            'link': e is Link,
+          },
+      ],
+      'truncated': entries.length > 2000,
+    };
+  }
+
+  static const _languages = {
+    'rs': 'rust',
+    'dart': 'dart',
+    'json': 'json',
+    'toml': 'toml',
+    'yaml': 'yaml',
+    'yml': 'yaml',
+    'md': 'markdown',
+    'js': 'javascript',
+    'ts': 'typescript',
+    'py': 'python',
+    'html': 'html',
+    'css': 'css',
+    'sh': 'bash',
+    'ps1': 'powershell',
+    'csv': 'csv',
+    'xml': 'xml',
+    'svg': 'svg',
+  };
+
+  Map<String, dynamic> _readFile(String rel, File f, int? maxBytes, Object? req) {
+    final name = rel.split(RegExp(r'[\\/]')).last;
+    final size = f.lengthSync();
+    final out = <String, dynamic>{'type': 'file', 'req': ?req, 'path': rel, 'name': name, 'size': size};
+    final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    if (_secret(name)) return {...out, 'kind': 'secret'};
+    const media = {
+      'png': 'image/png',
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'gif': 'image/gif',
+      'webp': 'image/webp',
+      'svg': 'image/svg+xml',
+      'pdf': 'application/pdf',
+    };
+    if (media.containsKey(ext)) {
+      if (size > 20 * 1024 * 1024) return {...out, 'kind': 'too_large'};
+      final bytes = f.readAsBytesSync();
+      return {
+        ...out,
+        'kind': ext == 'pdf' ? 'pdf' : 'image',
+        'media_type': media[ext],
+        'data': base64Encode(bytes),
+        if (ext == 'svg') 'text': utf8.decode(bytes, allowMalformed: true),
+        if (ext == 'svg') 'language': 'svg',
+      };
+    }
+    final limit = (maxBytes ?? 512 * 1024).clamp(1024, 4 * 1024 * 1024);
+    final raf = f.openSync();
+    final head = raf.readSync(limit);
+    raf.closeSync();
+    if (head.take(8000).contains(0)) return {...out, 'kind': 'binary'};
+    final text = utf8.decode(head, allowMalformed: true);
+    return {
+      ...out,
+      'kind': 'text',
+      'language': _languages[ext] ?? 'text',
+      'lines': '\n'.allMatches(text).length + (text.isEmpty || text.endsWith('\n') ? 0 : 1),
+      'truncated': size > head.length,
+      'text': text,
+    };
+  }
 
   void _writeAtomic(String path, String text) {
     final f = File(path);
@@ -853,7 +1168,22 @@ const _ruleFiles = [
   ('project', '.nasaq/project.toml'),
 ];
 
+const _defaultRuleFiles = [('instructions', 'NASAQ.md'), ('policy', 'policy.toml')];
+
 const _starters = {
+  'default:NASAQ.md': '''# My rules for every project
+
+NASAQ reads this before each project's own NASAQ.md. Put what is true everywhere.
+
+- Language:
+- Style:
+''',
+  'default:policy.toml': '''# Permission rules for every project. A project's own rules add to these.
+
+# [[deny]]
+# tool = "shell.run"
+# match = ["rm -rf*"]
+''',
   'NASAQ.md': '''# Rules for NASAQ in this project
 
 NASAQ reads this file at the start of every request in this folder. Keep it short and specific.

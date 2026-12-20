@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../brand/nasaq_theme.dart';
 import '../context.dart';
+import '../preview/code_view.dart';
+import '../preview/highlight.dart';
 
 /// A block of the small Markdown subset answers use.
 sealed class MdBlock {}
@@ -201,7 +203,7 @@ class MarkdownText extends StatelessWidget {
   }
 }
 
-/// A code block: sunken, Mono, always left to right.
+/// A code block: sunken, Mono, highlighted when its language is known, always left to right.
 class CodeBlock extends StatelessWidget {
   const CodeBlock(this.code, {super.key, this.lang = '', this.maxHeight});
   final String code, lang;
@@ -210,10 +212,12 @@ class CodeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.tokens;
-    final body = SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SelectableText(code, style: context.mono(color: t.text)),
-    );
+    final body = grammarFor(lang) != null
+        ? CodeSnippet(code, language: lang)
+        : SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SelectableText(code, style: context.mono(color: t.text)),
+          );
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Container(

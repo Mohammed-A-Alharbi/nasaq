@@ -1619,6 +1619,7 @@ dependencies = [
  "clap",
  "crossterm",
  "futures-util",
+ "ignore",
  "nasaq-agent-runtime",
  "nasaq-domain",
  "nasaq-events",
@@ -1641,6 +1642,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "toml_edit",
  "unicode-bidi",
  "unicode-width",
 ]
@@ -1715,6 +1717,7 @@ dependencies = [
  "globset",
  "nasaq-domain",
  "serde",
+ "tempfile",
  "thiserror",
  "toml",
 ]
@@ -2989,6 +2992,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

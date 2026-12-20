@@ -142,28 +142,51 @@ class _BoardViewState extends State<BoardView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
+          LayoutBuilder(
+            builder: (context, box) {
+              final title = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s.board, style: context.text.displaySmall),
+                  const SizedBox(height: NasaqSpace.s1),
+                  Text(
+                    s.boardLead,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodyMedium?.copyWith(color: t.textMuted),
+                  ),
+                ],
+              );
+              final actions = [
+                TextButton(onPressed: rects.isEmpty ? null : () => _fit(rects), child: Text(s.fitBoard)),
+                FilledButton.icon(
+                  onPressed: canRun ? _runTest : null,
+                  icon: NasaqIcon('play', size: 16, color: canRun ? context.colors.onPrimary : t.textSubtle),
+                  label: Text(s.runTestStage),
+                ),
+              ];
+              // In a narrow editor the actions go under the title.
+              if (box.maxWidth < 720) {
+                return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(s.board, style: context.text.displaySmall),
-                    const SizedBox(height: NasaqSpace.s1),
-                    Text(s.boardLead, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
+                    title,
+                    const SizedBox(height: NasaqSpace.s3),
+                    Wrap(spacing: NasaqSpace.s2, runSpacing: NasaqSpace.s2, children: actions),
                   ],
-                ),
-              ),
-              const SizedBox(width: NasaqSpace.s4),
-              TextButton(onPressed: rects.isEmpty ? null : () => _fit(rects), child: Text(s.fitBoard)),
-              const SizedBox(width: NasaqSpace.s2),
-              FilledButton.icon(
-                onPressed: canRun ? _runTest : null,
-                icon: NasaqIcon('play', size: 16, color: canRun ? context.colors.onPrimary : t.textSubtle),
-                label: Text(s.runTestStage),
-              ),
-            ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: title),
+                  const SizedBox(width: NasaqSpace.s4),
+                  actions.first,
+                  const SizedBox(width: NasaqSpace.s2),
+                  actions.last,
+                ],
+              );
+            },
           ),
           const SizedBox(height: NasaqSpace.s4),
           Expanded(
@@ -618,12 +641,11 @@ class _MinimapPainter extends CustomPainter {
   bool shouldRepaint(_MinimapPainter old) => true;
 }
 
-/// The selected stage in the inspector: what it consumes and produces, its gate and its last run.
+/// The selected stage in the right sidebar's Inspector tab: what it consumes and produces, its
+/// gate and its last run.
 class StageInspector extends StatelessWidget {
-  const StageInspector({super.key, required this.session, required this.onClose, this.width = 380});
+  const StageInspector({super.key, required this.session});
   final WorkspaceSession session;
-  final VoidCallback onClose;
-  final double width;
 
   @override
   Widget build(BuildContext context) {
@@ -631,7 +653,7 @@ class StageInspector extends StatelessWidget {
     final t = context.tokens;
     final id = session.selectedStage;
     final st = id == null ? null : session.stages?.where((x) => x.id == id).firstOrNull;
-    if (st == null) return InspectorPanel(onClose: onClose, width: width, child: InspectorHint(s.selectStageHint));
+    if (st == null) return InspectorHint(s.selectStageHint);
     final run = session.stageRuns[st.id];
     final status = run?.status ?? StageStatus.idle;
     Widget label(String text) => Padding(
@@ -656,82 +678,76 @@ class StageInspector extends StatelessWidget {
                 ),
             ],
           );
-    return InspectorPanel(
-      onClose: onClose,
-      width: width,
-      child: ListView(
-        padding: const EdgeInsets.all(NasaqSpace.s4),
-        children: [
-          Text(s.stageDetails, style: context.text.labelSmall?.copyWith(color: t.textSubtle)),
-          const SizedBox(height: NasaqSpace.s1),
-          Text(st.title.isEmpty ? st.id : st.title, style: context.text.titleMedium),
-          MonoText(st.id, color: t.textMuted, size: 12),
-          const SizedBox(height: NasaqSpace.s3),
+    return ListView(
+      padding: const EdgeInsets.all(NasaqSpace.s4),
+      children: [
+        Text(s.stageDetails, style: context.text.labelSmall?.copyWith(color: t.textSubtle)),
+        const SizedBox(height: NasaqSpace.s1),
+        Text(st.title.isEmpty ? st.id : st.title, style: context.text.titleMedium),
+        MonoText(st.id, color: t.textMuted, size: 12),
+        const SizedBox(height: NasaqSpace.s3),
+        Row(
+          children: [
+            StageStatusIcon(status: st.available ? status : null),
+            const SizedBox(width: NasaqSpace.s2),
+            Text(
+              st.available ? stageStatusLabel(s, status) : s.notBuiltYet,
+              style: context.text.labelMedium?.copyWith(color: _statusColor(t, st.available ? status : null)),
+            ),
+          ],
+        ),
+        label(s.consumes),
+        monoList(st.consumes),
+        label(s.produces),
+        monoList(st.produces),
+        label(s.gate),
+        if (st.gate == null)
+          Text(s.noGate, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
+        else
           Row(
             children: [
-              StageStatusIcon(status: st.available ? status : null),
+              GateChip(st.gate!),
               const SizedBox(width: NasaqSpace.s2),
-              Text(
-                st.available ? stageStatusLabel(s, status) : s.notBuiltYet,
-                style: context.text.labelMedium?.copyWith(color: _statusColor(t, st.available ? status : null)),
-              ),
+              Expanded(child: Text(s.gateAfter(st.gate!), style: context.text.bodySmall)),
             ],
           ),
-          label(s.consumes),
-          monoList(st.consumes),
-          label(s.produces),
-          monoList(st.produces),
-          label(s.gate),
-          if (st.gate == null)
-            Text(s.noGate, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
-          else
-            Row(
-              children: [
-                GateChip(st.gate!),
-                const SizedBox(width: NasaqSpace.s2),
-                Expanded(child: Text(s.gateAfter(st.gate!), style: context.text.bodySmall)),
-              ],
-            ),
-          label(s.lastRun),
-          if (run == null)
-            Text(s.noRunYet, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
-          else ...[
-            Row(
-              children: [
-                Expanded(child: MonoText(s.runId(run.run), color: t.textMuted, size: 12)),
-                if (run.finishedAt != null)
-                  Text(
-                    s.duration(run.finishedAt!.difference(run.startedAt)),
-                    style: context.text.bodySmall?.copyWith(color: t.textMuted),
-                  ),
-              ],
-            ),
-            if (run.status == StageStatus.running && run.total > 0) ...[
-              const SizedBox(height: NasaqSpace.s2),
-              Text(
-                run.message.isEmpty
-                    ? s.stepOf(run.step, run.total)
-                    : '${s.stepOf(run.step, run.total)} · ${run.message}',
-                style: context.text.bodySmall,
-              ),
-            ],
-            if (run.error != null && run.error!.isNotEmpty) ...[
-              const SizedBox(height: NasaqSpace.s2),
-              TerminalOutput(run.error!),
-            ],
-            if (run.questions.isNotEmpty) ...[
-              label(s.questions),
-              for (final q in run.questions)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: NasaqSpace.s1),
-                  child: Text('• $q', style: context.text.bodySmall?.copyWith(color: t.text)),
+        label(s.lastRun),
+        if (run == null)
+          Text(s.noRunYet, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
+        else ...[
+          Row(
+            children: [
+              Expanded(child: MonoText(s.runId(run.run), color: t.textMuted, size: 12)),
+              if (run.finishedAt != null)
+                Text(
+                  s.duration(run.finishedAt!.difference(run.startedAt)),
+                  style: context.text.bodySmall?.copyWith(color: t.textMuted),
                 ),
             ],
-            label(s.artifacts),
-            monoList(run.artifacts),
+          ),
+          if (run.status == StageStatus.running && run.total > 0) ...[
+            const SizedBox(height: NasaqSpace.s2),
+            Text(
+              run.message.isEmpty ? s.stepOf(run.step, run.total) : '${s.stepOf(run.step, run.total)} · ${run.message}',
+              style: context.text.bodySmall,
+            ),
           ],
+          if (run.error != null && run.error!.isNotEmpty) ...[
+            const SizedBox(height: NasaqSpace.s2),
+            TerminalOutput(run.error!),
+          ],
+          if (run.questions.isNotEmpty) ...[
+            label(s.questions),
+            for (final q in run.questions)
+              Padding(
+                padding: const EdgeInsets.only(bottom: NasaqSpace.s1),
+                child: Text('• $q', style: context.text.bodySmall?.copyWith(color: t.text)),
+              ),
+          ],
+          label(s.artifacts),
+          monoList(run.artifacts),
         ],
-      ),
+      ],
     );
   }
 }

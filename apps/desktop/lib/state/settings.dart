@@ -33,11 +33,11 @@ class AppSettings extends ChangeNotifier {
   String _enginePath = '';
   double _railWidth = defaultRailWidth;
   bool _railCollapsed = false;
-  double _inspectorWidth = defaultInspectorWidth;
-  bool _inspectorOpen = true;
+  double _chatWidth = defaultChatWidth;
+  bool _chatOpen = true;
 
   static const defaultRailWidth = 232.0, minRailWidth = 180.0, maxRailWidth = 420.0, collapsedRailWidth = 60.0;
-  static const defaultInspectorWidth = 380.0, minInspectorWidth = 280.0, maxInspectorWidth = 720.0;
+  static const defaultChatWidth = 420.0, minChatWidth = 300.0, maxChatWidth = 760.0;
 
   static Language _systemLanguage() =>
       PlatformDispatcher.instance.locale.languageCode == 'ar' ? Language.ar : Language.en;
@@ -58,11 +58,11 @@ class AppSettings extends ChangeNotifier {
   set railWidth(double v) => _update(() => _railWidth = v.clamp(minRailWidth, maxRailWidth));
   set railCollapsed(bool v) => _update(() => _railCollapsed = v);
 
-  /// The right sidebar (inspector): its width and whether it's open.
-  double get inspectorWidth => _inspectorWidth;
-  bool get inspectorOpen => _inspectorOpen;
-  set inspectorWidth(double v) => _update(() => _inspectorWidth = v.clamp(minInspectorWidth, maxInspectorWidth));
-  set inspectorOpen(bool v) => _update(() => _inspectorOpen = v);
+  /// The right sidebar (chat and inspector): its width and whether it's open.
+  double get chatWidth => _chatWidth;
+  bool get chatOpen => _chatOpen;
+  set chatWidth(double v) => _update(() => _chatWidth = v.clamp(minChatWidth, maxChatWidth));
+  set chatOpen(bool v) => _update(() => _chatOpen = v);
 
   void _update(void Function() f) {
     f();
@@ -92,8 +92,8 @@ class AppSettings extends ChangeNotifier {
     double size(String k, double d, double lo, double hi) => j[k] is num ? (j[k] as num).toDouble().clamp(lo, hi) : d;
     _railWidth = size('rail_width', defaultRailWidth, minRailWidth, maxRailWidth);
     _railCollapsed = j['rail_collapsed'] == true;
-    _inspectorWidth = size('inspector_width', defaultInspectorWidth, minInspectorWidth, maxInspectorWidth);
-    _inspectorOpen = j['inspector_open'] != false;
+    _chatWidth = size('chat_width', defaultChatWidth, minChatWidth, maxChatWidth);
+    _chatOpen = j['chat_open'] != false;
   }
 
   /// The JSON saved to disk.
@@ -104,8 +104,8 @@ class AppSettings extends ChangeNotifier {
     'engine_path': _enginePath,
     'rail_width': _railWidth,
     'rail_collapsed': _railCollapsed,
-    'inspector_width': _inspectorWidth,
-    'inspector_open': _inspectorOpen,
+    'chat_width': _chatWidth,
+    'chat_open': _chatOpen,
   };
 
   /// Writes the file atomically (temp file, then rename).

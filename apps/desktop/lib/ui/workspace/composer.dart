@@ -177,46 +177,76 @@ class _ComposerState extends State<Composer> {
               ),
             ),
             const SizedBox(height: NasaqSpace.s2),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: s.attachFiles,
-                  onPressed: _pick,
-                  icon: NasaqIcon('link', size: 18, color: t.textMuted),
-                ),
-                const SizedBox(width: NasaqSpace.s1),
-                Expanded(
-                  child: Text(
-                    s.attachmentsKeys,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.bodySmall?.copyWith(color: t.textSubtle),
-                  ),
-                ),
-                Tooltip(
-                  message: s.tokensTooltip,
-                  child: Directionality(
-                    textDirection: TextDirection.ltr,
-                    child: Text(
-                      '↑ ${compactCount(session.inputTokens)}  ↓ ${compactCount(session.outputTokens)}',
-                      style: context.mono(color: t.textMuted, size: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: NasaqSpace.s3),
-                if (session.busy) ...[
-                  OutlinedButton.icon(
-                    onPressed: session.stop,
-                    icon: NasaqIcon('stop', size: 16, color: t.danger),
-                    label: Text('${s.stop}  Ctrl+S'),
-                  ),
-                  const SizedBox(width: NasaqSpace.s2),
-                ],
-                FilledButton.icon(
+            LayoutBuilder(
+              builder: (context, box) {
+                // In a narrow sidebar the key hints and the token count move into tooltips.
+                final narrow = box.maxWidth < 460;
+                final tokens = '↑ ${compactCount(session.inputTokens)}  ↓ ${compactCount(session.outputTokens)}';
+                final send = FilledButton.icon(
                   onPressed: canSend ? _send : null,
                   icon: NasaqIcon('send', size: 16, color: canSend ? context.colors.onPrimary : t.textSubtle),
-                  label: Text(session.busy ? s.queueRequest : s.startRequest),
-                ),
-              ],
+                  label: Text(
+                    session.busy ? s.queueRequest : s.startRequest,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                );
+                final stop = session.busy
+                    ? (narrow
+                          ? IconButton(
+                              tooltip: '${s.stop}  Ctrl+S',
+                              onPressed: session.stop,
+                              icon: NasaqIcon('stop', size: 18, color: t.danger),
+                            )
+                          : OutlinedButton.icon(
+                              onPressed: session.stop,
+                              icon: NasaqIcon('stop', size: 16, color: t.danger),
+                              label: Text('${s.stop}  Ctrl+S'),
+                            ))
+                    : null;
+                final attach = IconButton(
+                  tooltip: narrow ? '${s.attachFiles}\n${s.attachmentsKeys}' : s.attachFiles,
+                  onPressed: _pick,
+                  icon: NasaqIcon('link', size: 18, color: t.textMuted),
+                );
+                if (narrow) {
+                  return Row(
+                    children: [
+                      attach,
+                      ?stop,
+                      Expanded(
+                        child: Tooltip(
+                          message: '${s.tokensTooltip}: $tokens',
+                          child: Align(alignment: AlignmentDirectional.centerEnd, child: send),
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    attach,
+                    const SizedBox(width: NasaqSpace.s1),
+                    Expanded(
+                      child: Text(
+                        s.attachmentsKeys,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.bodySmall?.copyWith(color: t.textSubtle),
+                      ),
+                    ),
+                    Tooltip(
+                      message: s.tokensTooltip,
+                      child: Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(tokens, style: context.mono(color: t.textMuted, size: 12)),
+                      ),
+                    ),
+                    const SizedBox(width: NasaqSpace.s3),
+                    if (stop != null) ...[stop, const SizedBox(width: NasaqSpace.s2)],
+                    send,
+                  ],
+                );
+              },
             ),
           ],
         ),

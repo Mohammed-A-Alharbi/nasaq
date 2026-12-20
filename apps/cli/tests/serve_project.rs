@@ -163,7 +163,13 @@ fn rules_and_layout_are_read_and_written_through_the_engine() {
     assert_eq!(outside["type"], "error");
 
     let rules = e.ask("l", json!({ "cmd": "list_rules" }));
-    assert_eq!(rules["items"][0]["exists"], true);
+    let project_md = rules["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["scope"] == "project" && r["name"] == "NASAQ.md")
+        .expect("listed");
+    assert_eq!(project_md["exists"], true);
 
     let layout = json!({ "nodes": { "dummy": { "x": 120, "y": 40 } }, "viewport": { "x": 0, "y": 0, "zoom": 1.5 } });
     assert_eq!(e.ask("save", json!({ "cmd": "save_layout", "layout": layout }))["type"], "ok");
@@ -171,6 +177,100 @@ fn rules_and_layout_are_read_and_written_through_the_engine() {
     assert_eq!(back["layout"]["nodes"]["dummy"]["x"], 120);
     assert_eq!(back["layout"]["viewport"]["zoom"], 1.5);
     assert!(project.path().join(".nasaq/canvas/layout.json").is_file());
+}
+
+#[test]
+fn defaults_apply_to_every_project_until_a_project_sets_its_own() {
+    let project = tempfile::tempdir().expect("project");
+    std::fs::create_dir_all(project.path().join(".nasaq")).unwrap();
+    std::fs::write(project.path().join(".nasaq/project.toml"), "# NASAQ project\nid = \"p1\"\n").unwrap();
+    let mut e = Engine::start(project.path());
+    let home = e._home.path().to_path_buf();
+    let setting = |v: &Value, key: &str| -> Value {
+        v["items"].as_array().unwrap().iter().find(|i| i["key"] == key).expect("setting listed").clone()
+    };
+
+    // Default rules: created from the starter beside config.json, listed with scope default.
+    let made = e.ask("d1", json!({ "cmd": "write_rule", "scope": "default", "name": "NASAQ.md", "create": true }));
+    assert_eq!(made["type"], "ok");
+    assert!(std::fs::read_to_string(home.join("NASAQ.md")).unwrap().starts_with("# My rules for every project"));
+    let rules = e.ask("d2", json!({ "cmd": "list_rules" }));
+    assert_eq!(
+        (rules["items"][0]["scope"].as_str(), rules["items"][0]["exists"].as_bool()),
+        (Some("default"), Some(true))
+    );
+
+    // The project starts from a copy of the defaults, then goes back to inheriting.
+    let copy = e.ask("d3", json!({ "cmd": "write_rule", "name": "NASAQ.md", "create": true, "from": "default" }));
+    assert_eq!(copy["type"], "ok");
+    assert!(std::fs::read_to_string(project.path().join("NASAQ.md")).unwrap().starts_with("# My rules"));
+    assert_eq!(e.ask("d4", json!({ "cmd": "delete_rule", "name": "NASAQ.md" }))["type"], "ok");
+    assert!(!project.path().join("NASAQ.md").exists());
+
+    // Mode: the default applies until the project sets its own; removing it inherits again.
+    let set = e.ask("m1", json!({ "cmd": "set_setting", "key": "mode", "scope": "default", "value": "auto" }));
+    assert_eq!(set["type"], "ok");
+    let s = e.ask("m2", json!({ "cmd": "get_settings" }));
+    let mode = setting(&s, "mode");
+    assert_eq!(
+        (mode["default"].as_str(), mode["project"].as_str(), mode["effective"].as_str()),
+        (Some("auto"), None, Some("auto"))
+    );
+    e.ask("m3", json!({ "cmd": "set_setting", "key": "mode", "scope": "project", "value": "plan" }));
+    let mode = setting(&e.ask("m4", json!({ "cmd": "get_settings" })), "mode");
+    assert_eq!((mode["project"].as_str(), mode["effective"].as_str()), (Some("plan"), Some("plan")));
+    let back = e.ask("m5", json!({ "cmd": "set_setting", "key": "mode", "scope": "project", "value": null }));
+    assert_eq!(back["from"], "plan");
+    assert_eq!(setting(&e.ask("m6", json!({ "cmd": "get_settings" })), "mode")["effective"], "auto");
+    let bad = e.ask("m7", json!({ "cmd": "set_setting", "key": "mode", "scope": "default", "value": "sometimes" }));
+    assert_eq!(bad["type"], "error");
+
+    // A project can opt out of the default rules.
+    e.ask("i1", json!({ "cmd": "set_setting", "key": "inherit_rules", "scope": "project", "value": "false" }));
+    let s = e.ask("i2", json!({ "cmd": "get_settings" }));
+    assert_eq!(setting(&s, "inherit_rules")["project"], false);
+    assert_eq!(setting(&s, "mode")["effective"], "ask", "the default mode no longer applies");
+
+    // The project's own model; a provider that isn't connected is refused.
+    let m = e.ask("p1", json!({ "cmd": "set_setting", "key": "model", "scope": "project", "value": "fast-model" }));
+    assert_eq!(m["type"], "ok");
+    assert_eq!(setting(&e.ask("p2", json!({ "cmd": "get_settings" })), "model")["project"], "fast-model");
+    let toml = std::fs::read_to_string(project.path().join(".nasaq/project.toml")).unwrap();
+    assert!(toml.starts_with("# NASAQ project\nid = \"p1\"") && toml.contains("model = \"fast-model\""), "{toml}");
+    let p = e.ask("p3", json!({ "cmd": "set_setting", "key": "provider", "scope": "project", "value": "nope" }));
+    assert_eq!(p["type"], "error");
+    let gone = e.ask("p4", json!({ "cmd": "remove_provider", "name": "nope" }));
+    assert_eq!(gone["type"], "error");
+}
+
+#[test]
+fn project_files_are_listed_and_previewed_inside_the_project_only() {
+    let project = tempfile::tempdir().expect("project");
+    let root = project.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/app.py"), "print('hi')\n").unwrap();
+    std::fs::write(root.join("notes.md"), "# Notes\n").unwrap();
+    std::fs::write(root.join(".env"), "KEY=x\n").unwrap();
+    let mut e = Engine::start(root);
+
+    let top = e.ask("f1", json!({ "cmd": "list_dir", "path": "" }));
+    assert_eq!(top["type"], "dir");
+    let names: Vec<&str> = top["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap()).collect();
+    assert_eq!(names[0], "src", "folders first: {names:?}");
+    let src = e.ask("f2", json!({ "cmd": "list_dir", "path": "src" }));
+    assert_eq!(src["items"][0]["path"], "src/app.py");
+
+    let py = e.ask("f3", json!({ "cmd": "read_file", "path": "src/app.py" }));
+    assert_eq!(
+        (py["kind"].as_str(), py["language"].as_str(), py["text"].as_str()),
+        (Some("text"), Some("python"), Some("print('hi')\n"))
+    );
+    let env = e.ask("f4", json!({ "cmd": "read_file", "path": ".env" }));
+    assert_eq!(env["kind"], "secret");
+    assert!(env.get("text").is_none());
+    let out = e.ask("f5", json!({ "cmd": "read_file", "path": "../x" }));
+    assert_eq!(out["type"], "error");
+    assert_eq!(e.ask("f6", json!({ "cmd": "open_path", "path": "missing.txt" }))["type"], "error");
 }
 
 #[test]

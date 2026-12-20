@@ -84,6 +84,7 @@ pub enum PolicyError {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PolicyFile {
     #[serde(default)]
     defaults: Defaults,
@@ -96,11 +97,15 @@ struct PolicyFile {
 }
 
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Defaults {
     mode: Option<Mode>,
+    /// In a project's file: `false` ignores the user's default rules (built-in rules still apply).
+    inherit: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RuleSpec {
     tool: String,
     #[serde(default, rename = "match")]
@@ -196,6 +201,20 @@ pub struct Policy {
     deny: Vec<Rule>,
 }
 
+fn parse_text(text: &str) -> Result<PolicyFile, PolicyError> {
+    toml::from_str(text).map_err(|source| PolicyError::Parse { path: "<inline>".into(), source })
+}
+
+fn read_file(path: &Path) -> Result<PolicyFile, PolicyError> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => {
+            toml::from_str(&text).map_err(|source| PolicyError::Parse { path: path.display().to_string(), source })
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(PolicyFile::default()),
+        Err(source) => Err(PolicyError::Io { path: path.display().to_string(), source }),
+    }
+}
+
 impl Policy {
     /// Built-in defaults only.
     pub fn defaults(mode: Mode) -> Self {
@@ -203,33 +222,48 @@ impl Policy {
         Self::from_file(file, mode).expect("default policy compiles")
     }
 
-    /// Defaults plus `<root>/.nasaq/policy.toml` if present. `mode` overrides
+    /// Built-in rules plus `<root>/.nasaq/policy.toml` if present. `mode` overrides
     /// the file's default mode when given.
     pub fn load(root: &Path, mode: Option<Mode>) -> Result<Self, PolicyError> {
-        let path = root.join(".nasaq").join("policy.toml");
-        let project = match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str::<PolicyFile>(&text)
-                .map_err(|source| PolicyError::Parse { path: path.display().to_string(), source })?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => PolicyFile::default(),
-            Err(source) => return Err(PolicyError::Io { path: path.display().to_string(), source }),
+        Self::load_layered(None, root, mode)
+    }
+
+    /// Built-in rules, then the user's default rules for every project (`user`, if the file
+    /// exists), then `<root>/.nasaq/policy.toml`. The project's mode wins over the user's; a
+    /// project with `[defaults] inherit = false` ignores the user's rules. `mode` wins over both.
+    pub fn load_layered(user: Option<&Path>, root: &Path, mode: Option<Mode>) -> Result<Self, PolicyError> {
+        let project = read_file(&root.join(".nasaq").join("policy.toml"))?;
+        let user = match user {
+            Some(p) if project.defaults.inherit != Some(false) => read_file(p)?,
+            _ => PolicyFile::default(),
         };
-        Self::from_text_and(project, mode)
+        Self::layered(user, project, mode)
     }
 
-    /// Defaults plus the rules in `text` (TOML).
+    /// Built-in rules plus the rules in `text` (TOML).
     pub fn from_toml(text: &str, mode: Option<Mode>) -> Result<Self, PolicyError> {
-        let project: PolicyFile =
-            toml::from_str(text).map_err(|source| PolicyError::Parse { path: "<inline>".into(), source })?;
-        Self::from_text_and(project, mode)
+        Self::layered(PolicyFile::default(), parse_text(text)?, mode)
     }
 
-    fn from_text_and(project: PolicyFile, mode: Option<Mode>) -> Result<Self, PolicyError> {
+    /// The mode a policy file sets in `[defaults]`, if any; checks the whole file.
+    pub fn file_mode(text: &str) -> Result<Option<Mode>, PolicyError> {
+        Ok(parse_text(text)?.defaults.mode)
+    }
+
+    fn layered(user: PolicyFile, project: PolicyFile, mode: Option<Mode>) -> Result<Self, PolicyError> {
         let mut file: PolicyFile = toml::from_str(DEFAULT_POLICY).expect("default policy is valid");
-        let mode = mode.or(project.defaults.mode).unwrap_or_default();
-        file.allow.extend(project.allow);
-        file.ask.extend(project.ask);
-        file.deny.extend(project.deny);
+        let mode = mode.or(project.defaults.mode).or(user.defaults.mode).unwrap_or_default();
+        for layer in [user, project] {
+            file.allow.extend(layer.allow);
+            file.ask.extend(layer.ask);
+            file.deny.extend(layer.deny);
+        }
         Self::from_file(file, mode)
+    }
+
+    /// The mode requests start in.
+    pub fn mode(&self) -> Mode {
+        self.mode
     }
 
     fn from_file(file: PolicyFile, mode: Mode) -> Result<Self, PolicyError> {
@@ -460,5 +494,50 @@ mod tests {
         assert_eq!(p.evaluate("shell_run", Capability::Execute, &cmd("cargo test -p x")), Decision::Allow);
         assert_eq!(p.evaluate("shell_run", Capability::Execute, &cmd("cargo check && cargo test")), Decision::Allow);
         assert!(matches!(p.evaluate("shell_run", Capability::Execute, &cmd("cargo publish")), Decision::Ask(_)));
+    }
+
+    #[test]
+    fn user_defaults_apply_to_every_project_unless_it_opts_out() {
+        let d = tempfile::tempdir().unwrap();
+        let user = d.path().join("policy.toml");
+        std::fs::write(
+            &user,
+            "[defaults]\nmode = \"auto\"\n[[deny]]\ntool = \"shell.run\"\nmatch = [\"npm publish*\"]\n",
+        )
+        .unwrap();
+        let root = d.path().join("proj");
+        std::fs::create_dir_all(root.join(".nasaq")).unwrap();
+        let publish = cmd("npm publish");
+
+        let p = Policy::load_layered(Some(&user), &root, None).unwrap();
+        assert_eq!(p.mode(), Mode::Auto, "no project file: inherits the user's mode");
+        assert!(matches!(p.evaluate("shell_run", Capability::Execute, &publish), Decision::Deny(_)));
+
+        std::fs::write(root.join(".nasaq/policy.toml"), "[defaults]\nmode = \"plan\"\n").unwrap();
+        let p = Policy::load_layered(Some(&user), &root, None).unwrap();
+        assert_eq!(p.mode(), Mode::Plan, "the project's mode wins");
+        assert!(matches!(p.evaluate("shell_run", Capability::Execute, &publish), Decision::Deny(_)), "rules add up");
+
+        std::fs::write(root.join(".nasaq/policy.toml"), "[defaults]\ninherit = false\n").unwrap();
+        let p = Policy::load_layered(Some(&user), &root, None).unwrap();
+        assert_eq!(p.mode(), Mode::Ask);
+        assert!(!matches!(p.evaluate("shell_run", Capability::Execute, &publish), Decision::Deny(_)));
+        assert!(
+            matches!(p.evaluate("fs_read", Capability::Read, &Subject::Path(".env".into())), Decision::Deny(_)),
+            "built-in rules always apply"
+        );
+        assert_eq!(Policy::load_layered(Some(&user), &root, Some(Mode::Bypass)).unwrap().mode(), Mode::Bypass);
+    }
+
+    #[test]
+    fn misspelled_sections_and_keys_are_refused_not_ignored() {
+        for text in [
+            "[[alow]]\ntool = \"shell.run\"\n",
+            "[defaults]\nmod = \"auto\"\n",
+            "[[deny]]\ntool = \"fs.write\"\nmatches = [\"*.lock\"]\n",
+        ] {
+            let Err(err) = Policy::from_toml(text, None) else { panic!("accepted: {text}") };
+            assert!(err.to_string().contains("unknown"), "{text}: {err}");
+        }
     }
 }

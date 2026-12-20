@@ -249,6 +249,30 @@ price, never twice) and the model's price, taken from the first of:
 
 A model with none of these has an unknown price: its cost shows as `$?`, never a guess.
 
+## Defaults and project settings
+
+Settings have two layers. Your **defaults** apply to every project; each **project** inherits them
+or sets its own. The desktop app edits the same files (Settings and Rules).
+
+| What | Default (every project) | This project | Combined |
+|---|---|---|---|
+| Instructions | `NASAQ.md` beside `config.json` | `NASAQ.md` in the folder | Both are read; the project's wins where they differ |
+| Permission rules | `policy.toml` beside `config.json` | `.nasaq/policy.toml` | Rules add up; `inherit = false` in `[defaults]` drops your default rules |
+| Start mode | `policy.toml` `[defaults] mode` | `.nasaq/policy.toml` `[defaults] mode` | The project's wins |
+| Provider, model | `nasaq provider default` | `.nasaq/project.toml` `[defaults]` | The project's wins |
+| Role models | `nasaq role set …` | `nasaq role set … --project` | The narrowest wins |
+
+```bash
+nasaq settings show                     # each setting: default, this project, in force
+nasaq settings set mode auto            # default for every project
+nasaq settings set mode plan --project  # this project only
+nasaq settings set model gpt-5 --project
+nasaq settings reset mode               # this project inherits the default again
+```
+
+`nasaq doctor` shows where `config.json` is; the default `NASAQ.md` and `policy.toml` sit beside it.
+Flags (`--permission-mode`, `--provider`, `--model`) win over both layers for one run.
+
 ## Permissions
 
 | Mode | Reads | File changes and commands |

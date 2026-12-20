@@ -7,18 +7,18 @@ import '../widgets/mark.dart';
 import '../widgets/nasaq_icon.dart';
 import 'mode.dart';
 
-/// Logo · project ▾ · mode badge · model ▾ · state dot · inspector toggle.
+/// Logo · project ▾ · mode badge · model ▾ · state dot · chat toggle.
 class TopBar extends StatelessWidget {
   const TopBar({
     super.key,
     required this.session,
-    required this.inspectorOpen,
-    required this.onToggleInspector,
+    required this.chatOpen,
+    required this.onToggleChat,
     required this.onOpenSettings,
   });
   final WorkspaceSession session;
-  final bool inspectorOpen;
-  final VoidCallback onToggleInspector, onOpenSettings;
+  final bool chatOpen;
+  final VoidCallback onToggleChat, onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -43,24 +43,45 @@ class TopBar extends StatelessWidget {
             ),
           ),
           const SizedBox(width: NasaqSpace.s2),
-          _Menu<String>(
-            label: Text(session.projectName, style: context.text.titleSmall),
-            items: [(s.allProjects, 'back')],
-            onSelected: (_) => Navigator.of(context).maybePop(),
+          // The project, mode and model give way (ellipsis) in a narrow window.
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: _Menu<String>(
+                    label: Flexible(
+                      child: Text(
+                        session.projectName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.titleSmall,
+                      ),
+                    ),
+                    items: [(s.allProjects, 'back')],
+                    onSelected: (_) => Navigator.of(context).maybePop(),
+                  ),
+                ),
+                if (running) ...[
+                  const SizedBox(width: NasaqSpace.s2),
+                  _ModeBadge(session: session),
+                  const SizedBox(width: NasaqSpace.s1),
+                  Flexible(
+                    child: _ModelMenu(session: session, onOpenSettings: onOpenSettings),
+                  ),
+                ],
+              ],
+            ),
           ),
-          if (running) ...[
-            const SizedBox(width: NasaqSpace.s2),
-            _ModeBadge(session: session),
-            const SizedBox(width: NasaqSpace.s1),
-            _ModelMenu(session: session, onOpenSettings: onOpenSettings),
-          ],
-          const Spacer(),
           StateIndicator(state: session.workState),
           const SizedBox(width: NasaqSpace.s2),
           IconButton(
-            tooltip: inspectorOpen ? s.closeInspector : s.openInspector,
-            onPressed: onToggleInspector,
-            icon: NasaqIcon('sidebar', color: inspectorOpen ? t.text : t.textMuted),
+            key: const ValueKey('toggle-chat'),
+            tooltip: chatOpen ? s.hideChat : s.showChat,
+            onPressed: onToggleChat,
+            icon: Transform.flip(
+              flipX: Directionality.of(context) == TextDirection.ltr,
+              child: NasaqIcon('sidebar', color: chatOpen ? t.text : t.textMuted),
+            ),
           ),
         ],
       ),
@@ -203,9 +224,11 @@ class _ModelMenu extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 240),
-              child: MonoText(session.model ?? context.s.noModel, color: t.textMuted, size: 12, maxLines: 1),
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 240),
+                child: MonoText(session.model ?? context.s.noModel, color: t.textMuted, size: 12, maxLines: 1),
+              ),
             ),
             const SizedBox(width: 2),
             NasaqIcon('chevron-down', size: 14, color: t.textMuted),

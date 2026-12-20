@@ -176,18 +176,18 @@ void main() {
 
   testWidgets('sidebars collapse and resize, and the sizes are kept in settings', (tester) async {
     final (_, _, settings) = await pump(tester, FakeClipboard());
-    expect(find.text('Recent'), findsOneWidget);
+    expect(find.text('FILES'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Collapse sidebar'));
     await tester.pumpAndSettle();
     expect(settings.railCollapsed, isTrue);
-    expect(find.text('Recent'), findsNothing, reason: 'icons only');
+    expect(find.text('FILES'), findsNothing, reason: 'icons only');
     expect(find.byTooltip('Rules'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Expand sidebar'));
     await tester.pumpAndSettle();
     final handles = find.byType(ResizeHandle);
-    expect(handles, findsNWidgets(2), reason: 'one beside each sidebar');
+    expect(handles, findsNWidgets(2), reason: 'one beside each sidebar: files and chat');
     // Past the drag threshold, the rail follows the pointer exactly.
     Future<double> dragBy(Finder handle, double dx, double Function() width) async {
       final g = await tester.startGesture(tester.getCenter(handle));
@@ -201,11 +201,7 @@ void main() {
     }
 
     expect(await dragBy(handles.first, 60, () => settings.railWidth), 60);
-    expect(
-      await dragBy(handles.last, -100, () => settings.inspectorWidth),
-      100,
-      reason: 'dragging left widens the inspector',
-    );
+    expect(await dragBy(handles.last, -100, () => settings.chatWidth), 100, reason: 'dragging left widens the chat');
     expect(settings.toJson()['rail_width'], settings.railWidth);
 
     await tester.drag(handles.first, const Offset(-2000, 0));
@@ -242,28 +238,35 @@ void main() {
     expect(settings.railWidth - before, 50);
   });
 
-  testWidgets('Rules lists the project files with their state', (tester) async {
+  testWidgets('Rules lists your defaults and the project files with their state', (tester) async {
     final (session, link, _) = await pump(tester, FakeClipboard());
-    await tester.tap(find.text('Rules'));
-    await tester.pump();
-    expect(link.sent.last.cmd, 'list_rules');
-    link.emitJson({
-      'type': 'rules',
-      'items': [
-        {'kind': 'instructions', 'name': 'NASAQ.md', 'path': '/tmp/shop/NASAQ.md', 'exists': true, 'truncated': false},
-        {'kind': 'instructions', 'name': 'AGENTS.md', 'path': '/tmp/shop/AGENTS.md', 'exists': false},
-        {'kind': 'instructions', 'name': 'CLAUDE.md', 'path': '/tmp/shop/CLAUDE.md', 'exists': true, 'truncated': true},
-        {'kind': 'policy', 'name': '.nasaq/policy.toml', 'path': '/tmp/shop/.nasaq/policy.toml', 'exists': false},
-        {'kind': 'project', 'name': '.nasaq/project.toml', 'path': '/tmp/shop/.nasaq/project.toml', 'exists': true},
-      ],
-    });
-    await tester.pump();
-    expect(session.rules, hasLength(5));
-    expect(find.text('NASAQ.md'), findsOneWidget);
-    expect(find.text('AGENTS.md'), findsNothing, reason: 'other instruction files show only when they exist');
-    expect(find.text('Too long'), findsOneWidget);
-    expect(find.byTooltip('NASAQ reads the first 20,000 characters of this file.'), findsOneWidget);
-    expect(find.text('Create'), findsOneWidget, reason: 'policy.toml can be created');
-    expect(find.text('In use'), findsNWidgets(2));
+    link.files['NASAQ.md'] = '# shop\n';
+    link.files['CLAUDE.md'] = 'x';
+    link.defaultFiles['NASAQ.md'] = '# mine\n';
+    await tester.tap(find.byKey(const ValueKey('rail-rules')));
+    await tester.pumpAndSettle();
+    expect(link.sent.map((c) => c.cmd), contains('list_rules'));
+    expect(session.rules, hasLength(7));
+    expect(find.text('Defaults (all projects)'), findsOneWidget);
+    expect(find.text('This project'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rule-default-NASAQ.md')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rule-default-policy.toml')), findsOneWidget);
+    expect(find.byKey(const ValueKey('rule-project-AGENTS.md')), findsNothing, reason: 'shown only when it exists');
+    expect(find.byKey(const ValueKey('rule-project-CLAUDE.md')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rule-project-.nasaq/policy.toml')),
+        matching: find.text('Inherits defaults'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('rule-project-NASAQ.md')), matching: find.text('Customised')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('rule-default-policy.toml')), matching: find.text('Not created')),
+      findsOneWidget,
+    );
   });
 }

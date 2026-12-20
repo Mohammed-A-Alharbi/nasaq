@@ -4,6 +4,7 @@ mod attach;
 mod chat;
 mod config;
 mod daemon;
+mod files_api;
 mod pricing;
 mod project_api;
 mod provider;
@@ -11,6 +12,7 @@ mod record;
 mod roles;
 mod serve;
 mod session;
+mod settings_api;
 mod store;
 mod style;
 mod transcript;
@@ -164,6 +166,10 @@ enum Command {
     /// Say which model each route (fast, balanced, smart) stands for.
     #[command(subcommand)]
     Route(RouteCmd),
+    /// Your defaults for every project, and what this project sets for itself (start mode,
+    /// provider, model, whether it uses your default permission rules).
+    #[command(subcommand)]
+    Settings(SettingsCmd),
     /// List and run the pipeline's stages here (intake, plan, assign, init; a test stage for now).
     #[command(subcommand)]
     Stage(StageCmd),
@@ -276,6 +282,26 @@ enum RouteCmd {
         #[arg(long)]
         project: bool,
     },
+}
+
+#[derive(Subcommand)]
+enum SettingsCmd {
+    /// Each setting's default, this project's value (or "inherits") and the value in force.
+    Show {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Change a default for every project, or with --project for this project only:
+    /// `nasaq settings set mode auto`, `nasaq settings set model gpt-5 --project`.
+    Set {
+        /// mode, provider, model or inherit_rules (project only).
+        key: String,
+        value: String,
+        #[arg(long)]
+        project: bool,
+    },
+    /// Remove this project's own value so it inherits the default again.
+    Reset { key: String },
 }
 
 #[derive(Subcommand)]
@@ -435,6 +461,7 @@ async fn run() -> Result<()> {
         Some(Command::Stage(cmd)) => stage(cmd).await,
         Some(Command::Role(cmd)) => role(&http, cmd).await,
         Some(Command::Route(cmd)) => route(cmd),
+        Some(Command::Settings(cmd)) => settings(cmd),
         Some(Command::Sessions) => sessions(),
         Some(Command::Skills) => skills(),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
@@ -905,6 +932,63 @@ async fn role(http: &reqwest::Client, cmd: RoleCmd) -> Result<()> {
                 }
                 Err(e) => bail!("{e}"),
             }
+        }
+    }
+    Ok(())
+}
+
+fn settings(cmd: SettingsCmd) -> Result<()> {
+    use anstream::println;
+    use settings_api::Scope;
+    use style::{p, paint};
+    let root = std::env::current_dir()?;
+    match cmd {
+        SettingsCmd::Show { json } => {
+            let v = settings_api::get(&root)?;
+            if json {
+                println!("{v}");
+                return Ok(());
+            }
+            let text = |v: &serde_json::Value| match v {
+                serde_json::Value::Null => None,
+                serde_json::Value::String(s) => Some(s.clone()),
+                other => Some(other.to_string()),
+            };
+            for item in v["items"].as_array().into_iter().flatten() {
+                let key = item["key"].as_str().unwrap_or("");
+                let effective = text(&item["effective"]).unwrap_or_else(|| "not set".into());
+                let from = match (v["project"].as_bool(), text(&item["project"])) {
+                    (Some(true), Some(own)) if key != "inherit_rules" || own == "false" => {
+                        format!("this project: {own}")
+                    }
+                    (Some(true), _) => "inherits the default".into(),
+                    _ => "default (not a project)".into(),
+                };
+                println!("{:<14} {} {}", key, paint(p().primary, effective), paint(p().muted, from));
+                if let Some(e) = item["error"].as_str() {
+                    println!("{:<14} {}", "", paint(p().danger, e));
+                }
+            }
+            println!(
+                "{}",
+                paint(
+                    p().subtle,
+                    format!(
+                        "your defaults for every project: {} and {}",
+                        v["files"]["default_instructions"].as_str().unwrap_or(""),
+                        v["files"]["default_policy"].as_str().unwrap_or("")
+                    )
+                )
+            );
+        }
+        SettingsCmd::Set { key, value, project } => {
+            let scope = if project { Scope::Project } else { Scope::Default };
+            let before = settings_api::set(&root, &key, scope, Some(&value))?;
+            changed(&key, before, Some(&value), project);
+        }
+        SettingsCmd::Reset { key } => {
+            let before = settings_api::set(&root, &key, Scope::Project, None)?;
+            changed(&key, before, None, true);
         }
     }
     Ok(())

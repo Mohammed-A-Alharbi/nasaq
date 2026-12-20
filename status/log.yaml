@@ -1,6 +1,18 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Defaults for every project, nasaq settings, and the desktop editor layout
+    branch: feat/desktop-parity-files
+    areas: [L0, L8, docs]
+    summary: >-
+      Settings now have two layers: your defaults for every project (NASAQ.md and policy.toml beside
+      config.json, the default provider and model) and what a project sets for itself, which otherwise
+      inherits. `nasaq settings show | set | reset`, and the engine's get_settings, set_setting,
+      delete_rule, remove_provider. Permission rules now refuse misspelled keys. The desktop app has an
+      editor layout: a files tree, preview tabs with highlighted code, rendered Markdown, a JSON tree,
+      CSV tables, images and PDF pages, the chat in the right sidebar, and Settings and Rules in both
+      layers.
+  - date: 2026-12-20
     title: M1 roles, model prices and cost
     branch: feat/m1-roles
     areas: [L1, L8, docs]

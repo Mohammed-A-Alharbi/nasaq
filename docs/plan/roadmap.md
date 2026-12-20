@@ -7,7 +7,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Milestone | Layer | Progress |
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
-| [M0 Kernel](#m0-kernel) | L0 | 19/19 |
+| [M0 Kernel](#m0-kernel) | L0 | 21/21 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 8/9 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 2/10 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 1/10 |
@@ -58,6 +58,8 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Flutter desktop shell (Windows + Linux), Arabic/English, brand theme | Over nasaq serve --stdio instead of FFI (ADR 0010); projects, chat with approvals, activity, skills, settings, onboarding. Windows exe verified against the real engine; Linux built in CI |
 | ✅ done | Desktop: attachments (drop, Ctrl+V files and images, long pastes as chips), resizable and collapsible sidebars, Rules view | Engine copies outside files into .nasaq/local/attachments/; list_rules and check_policy |
 | ✅ done | Desktop: canvas view, folder picker for projects, notifications | Board tab; Choose… folder buttons; in-app toasts for approvals and finished requests and stage runs; Activity is live (subscribe_events); Rules read and write through the engine |
+| ✅ done | Defaults for every project with per-project overrides (instructions, permission rules, start mode, provider and model); nasaq settings | Default NASAQ.md and policy.toml beside config.json; projects inherit or customise; get_settings / set_setting / delete_rule in the engine |
+| ✅ done | Desktop: editor layout (file tree, preview tabs, chat on the right), formatted previews (code, Markdown, JSON, images, PDF), settings and rules with defaults | Files tree, preview tabs (VS Code style), chat in the right sidebar; highlighted code, rendered Markdown, JSON tree, CSV tables, images, PDF pages (pdfrx); Settings and Rules in two layers; providers set default and remove |
 | ✅ done | Canvas C1: pan/zoom surface, static nodes and edges, minimap | Stages as nodes with live status, draggable, layout saved to .nasaq/canvas/layout.json through the engine |
 
 ## M1 Providers and role runner

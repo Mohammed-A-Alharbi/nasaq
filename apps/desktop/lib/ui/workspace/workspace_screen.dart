@@ -9,19 +9,24 @@ import '../../app.dart';
 import '../../brand/nasaq_theme.dart';
 import '../../engine/engine_process.dart';
 import '../../engine/projects_cli.dart';
+import '../../engine/protocol.dart';
 import '../../state/draft.dart';
+import '../../state/editor_tabs.dart';
+import '../../state/file_tree.dart';
 import '../../state/settings.dart';
 import '../../state/workspace_session.dart';
 import '../context.dart';
+import '../preview/file_preview.dart';
+import '../preview/media_view.dart' show PdfViewerBuilder;
 import '../widgets/mark.dart';
-import '../widgets/markdown.dart';
 import '../widgets/nasaq_icon.dart';
 import 'activity_view.dart';
 import 'board_view.dart';
-import 'chat_view.dart';
+import 'chat_panel.dart';
 import 'composer.dart';
+import 'editor_area.dart';
 import 'engine_down.dart';
-import 'inspector.dart';
+import 'file_explorer.dart';
 import 'onboarding.dart';
 import 'roles_view.dart';
 import 'rules_view.dart';
@@ -29,12 +34,40 @@ import 'settings_view.dart';
 import 'skills_view.dart';
 import 'top_bar.dart';
 
-/// The workspace's left-rail destinations.
-enum WorkspaceTab { chat, board, roles, activity, skills, rules, settings }
+/// Below this width the left sidebar shows icons only.
+const narrowWorkspace = 980.0;
 
-/// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session.
+/// The narrowest the editor area gets beside the chat; with less room the chat fills the space.
+const minEditorWidth = 320.0;
+
+/// A view's icon and title in the sidebar and its tab.
+ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
+  final s = context.s;
+  return switch (v) {
+    WorkspaceView.board => ('route', s.board),
+    WorkspaceView.roles => ('users', s.roles),
+    WorkspaceView.activity => ('runs', s.activity),
+    WorkspaceView.skills => ('sparkle', s.skills),
+    WorkspaceView.rules => ('shield', s.rules),
+    WorkspaceView.settings => ('settings', s.settings),
+  };
+}
+
+/// [rel] (a project path with `/`) under the project folder [root], in the folder's own separators.
+String absolutePath(String root, String rel) {
+  final sep = root.contains('\\') ? '\\' : '/';
+  final base = root.endsWith(sep) ? root.substring(0, root.length - 1) : root;
+  return rel.isEmpty ? base : '$base$sep${rel.replaceAll('/', sep)}';
+}
+
+/// Where an alert's action goes.
+enum _AlertTarget { chat, board }
+
+/// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session. Laid out like
+/// an editor: the sidebar (views and the project's files) at the start, tabs of files and views
+/// in the middle, and the chat (with the inspector) at the end.
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key, required this.project, this.session, this.clipboard});
+  const WorkspaceScreen({super.key, required this.project, this.session, this.clipboard, this.pdfViewer});
   final Project project;
 
   /// Reads the clipboard for pastes; tests replace it.
@@ -42,6 +75,9 @@ class WorkspaceScreen extends StatefulWidget {
 
   /// A ready-made session (tests); otherwise one with a real engine process.
   final WorkspaceSession? session;
+
+  /// Draws PDF pages; tests replace PDFium.
+  final PdfViewerBuilder? pdfViewer;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
@@ -57,18 +93,31 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       );
   final composerFocus = FocusNode(debugLabel: 'composer');
   final draft = Draft();
-  WorkspaceTab tab = WorkspaceTab.chat;
+  late final tabs = EditorTabs(read: session.readFile, onSwitch: _onSwitch, onClose: _onClose);
+  late final tree = FileTree(session.listDir);
+  SidePanel panel = SidePanel.chat;
   bool _dragging = false;
+
+  /// The `ready` the views were last loaded for; a new one (engine restart) loads them again.
+  ReadyMessage? _readySeen;
+
+  /// Whether the chat shows now (open, and with room for it).
+  bool _chatShown = false;
+
+  /// The tool step last selected; selecting another shows it in the inspector.
+  Object? _toolSeen;
+
+  /// Whether the inspector shows the selected stage (last picked on the Board) or the tool step.
+  bool _inspectStage = false;
 
   /// Sidebar sizes live in the app settings; tests without them use these defaults.
   late final AppSettings _layout = _settings ?? AppSettings();
-  bool get inspectorOpen => _layout.inspectorOpen;
   StreamSubscription<String>? _notices;
   StreamSubscription<WorkspaceAlert>? _alerts;
 
-  /// The alert toast on screen, and the tab its action opens.
+  /// The alert toast on screen, and where its action goes.
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _alertToast;
-  WorkspaceTab? _alertTarget;
+  _AlertTarget? _alertTarget;
   bool _alertIsApproval = false;
   late final AppLifecycleListener _lifecycle;
   AppSettings? _settings;
@@ -80,7 +129,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
     });
     _alerts = session.alerts.listen(_onAlert);
-    session.addListener(_closeAnsweredApproval);
+    session.addListener(_onSession);
     _lifecycle = AppLifecycleListener(
       onExitRequested: () async {
         session.dispose();
@@ -99,59 +148,108 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   @override
   void dispose() {
-    session.removeListener(_closeAnsweredApproval);
+    session.removeListener(_onSession);
     _notices?.cancel();
     _alerts?.cancel();
     _lifecycle.dispose();
     composerFocus.dispose();
     draft.dispose();
+    tabs.dispose();
+    tree.dispose();
     session.dispose();
     super.dispose();
   }
 
-  void _select(WorkspaceTab t) {
-    final was = tab;
-    setState(() => tab = t);
-    if (t == _alertTarget) _closeAlertToast();
-    if (was == WorkspaceTab.activity && t != WorkspaceTab.activity) session.unwatchEvents();
-    if (was == WorkspaceTab.board && t != WorkspaceTab.board) session.saveLayoutNow();
-    switch (t) {
-      case WorkspaceTab.board:
-        session.refreshStages();
-        session.loadLayout();
-      case WorkspaceTab.roles:
-        session.refreshRoles();
-        session.loadReachableModels();
-      case WorkspaceTab.activity:
-        if (was != WorkspaceTab.activity) session.watchEvents();
-      case WorkspaceTab.skills:
-        session.refreshSkills();
-      case WorkspaceTab.rules:
-        session.refreshRules();
-      case WorkspaceTab.settings:
-        session.refreshProviders();
-      case WorkspaceTab.chat:
-        session.refreshConversations();
+  void _onSession() {
+    _closeAnsweredApproval();
+    final tool = session.selectedTool;
+    if (!identical(tool, _toolSeen)) {
+      _toolSeen = tool;
+      if (tool != null && mounted) {
+        setState(() {
+          panel = SidePanel.inspector;
+          _inspectStage = false;
+        });
+      }
+    }
+    final r = session.ready;
+    if (r != null && !identical(r, _readySeen) && session.status == EngineStatus.running) {
+      _readySeen = r;
+      // A new engine: list the files and load what the tabs show (the first time, open the Board).
+      tree.refresh();
+      if (tabs.tabs.isEmpty) {
+        tabs.openView(WorkspaceView.board);
+      } else {
+        final v = tabs.activeView;
+        if (v != null) _load(v);
+        for (final t in tabs.tabs) {
+          if (t is FileTab) tabs.load(t);
+        }
+      }
     }
   }
 
-  /// A toast for an approval or a finished request or stage run, when its tab isn't showing.
+  /// Asks the engine for what [v] shows.
+  void _load(WorkspaceView v) {
+    switch (v) {
+      case WorkspaceView.board:
+        session.refreshStages();
+        session.loadLayout();
+      case WorkspaceView.roles:
+        session.refreshRoles();
+        session.loadReachableModels();
+      case WorkspaceView.activity:
+        session.watchEvents();
+      case WorkspaceView.skills:
+        session.refreshSkills();
+      case WorkspaceView.rules:
+        session.refreshRules();
+      case WorkspaceView.settings:
+        session.refreshProviders();
+        session.refreshSettings();
+    }
+  }
+
+  void _onSwitch(EditorTab? from, EditorTab? to) {
+    if (from is ViewTab && from.view == WorkspaceView.board) session.saveLayoutNow();
+    if (to is ViewTab) {
+      if (to.view == WorkspaceView.board && _alertTarget == _AlertTarget.board) _closeAlertToast();
+      // Live events keep coming while the Activity tab is open, so it isn't asked again.
+      if (to.view != WorkspaceView.activity || !session.eventsLive) _load(to.view);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onClose(EditorTab tab) {
+    if (tab is ViewTab && tab.view == WorkspaceView.activity) session.unwatchEvents();
+    if (tab is ViewTab && tab.view == WorkspaceView.board) session.saveLayoutNow();
+  }
+
+  void _showChat({SidePanel to = SidePanel.chat}) {
+    setState(() => panel = to);
+    if (!_layout.chatOpen) _layout.chatOpen = true;
+    if (to == SidePanel.chat && _alertTarget == _AlertTarget.chat) _closeAlertToast();
+  }
+
+  void _toggleChat() => _layout.chatOpen = !_layout.chatOpen;
+
+  /// A toast for an approval or a finished request or stage run, when it isn't on screen.
   void _onAlert(WorkspaceAlert a) {
     if (!mounted) return;
     final s = context.s;
     final t = context.tokens;
     final (target, text, lasting, tone) = switch (a) {
       ApprovalAlert(:final tool, :final subject) => (
-        WorkspaceTab.chat,
+        _AlertTarget.chat,
         s.alertApproval(tool, subject),
         true,
         t.warning,
       ),
-      RequestAlert(outcome: 'completed') => (WorkspaceTab.chat, s.alertRequestDone, false, t.success),
-      RequestAlert(outcome: 'stopped') => (WorkspaceTab.chat, s.alertRequestStopped, false, t.textMuted),
-      RequestAlert(:final error) => (WorkspaceTab.chat, s.alertRequestFailed(error), true, t.danger),
+      RequestAlert(outcome: 'completed') => (_AlertTarget.chat, s.alertRequestDone, false, t.success),
+      RequestAlert(outcome: 'stopped') => (_AlertTarget.chat, s.alertRequestStopped, false, t.textMuted),
+      RequestAlert(:final error) => (_AlertTarget.chat, s.alertRequestFailed(error), true, t.danger),
       StageAlert(:final title, :final status) => (
-        WorkspaceTab.board,
+        _AlertTarget.board,
         s.alertStage(title, stageStatusLabel(s, status)),
         status != StageStatus.done,
         status == StageStatus.done
@@ -161,7 +259,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             : t.warning,
       ),
     };
-    if (tab == target || session.needsOnboarding) return;
+    final showing = switch (target) {
+      _AlertTarget.chat => _chatShown && panel == SidePanel.chat,
+      _AlertTarget.board => tabs.activeView == WorkspaceView.board,
+    };
+    if (showing || session.needsOnboarding) return;
     final messenger = ScaffoldMessenger.of(context);
     // The newest alert replaces older toasts, so it is the one on screen.
     messenger.clearSnackBars();
@@ -182,8 +284,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         duration: const Duration(seconds: 5),
         showCloseIcon: lasting,
         action: SnackBarAction(
-          label: target == WorkspaceTab.board ? s.openBoard : s.openChat,
-          onPressed: () => _select(target),
+          label: target == _AlertTarget.board ? s.openBoard : s.openChat,
+          onPressed: () => target == _AlertTarget.board ? tabs.openView(WorkspaceView.board) : _showChat(),
         ),
       ),
     );
@@ -211,9 +313,58 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   void _focusComposer() {
-    if (tab != WorkspaceTab.chat) _select(WorkspaceTab.chat);
+    _showChat();
     composerFocus.requestFocus();
   }
+
+  String get _root => session.ready?.cwd ?? widget.project.path;
+
+  /// The menu for a file or folder (a tab or an explorer row): open it, show it, copy its path.
+  Future<void> _pathMenu(Offset at, String path, {EditorTab? tab, bool folder = false}) async {
+    final s = context.s;
+    final overlay = Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final pos = RelativeRect.fromRect(at & const Size(1, 1), Offset.zero & overlay.size);
+    final choice = await showMenu<String>(
+      context: context,
+      position: pos,
+      items: [
+        if (tab != null) ...[
+          PopupMenuItem(value: 'close', child: _MenuRow(s.closeTab, 'Ctrl+W')),
+          PopupMenuItem(value: 'others', enabled: tabs.tabs.length > 1, child: _MenuRow(s.closeOthers)),
+          if (tab is FileTab && tab.preview) PopupMenuItem(value: 'pin', child: _MenuRow(s.keepOpen)),
+        ] else if (!folder)
+          PopupMenuItem(value: 'open', child: _MenuRow(s.openFile)),
+        if (path.isNotEmpty) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(value: 'system', child: _MenuRow(s.openInSystemApp)),
+          PopupMenuItem(value: 'reveal', child: _MenuRow(s.showInFolder)),
+          const PopupMenuDivider(),
+          PopupMenuItem(value: 'copy', child: _MenuRow(s.copyPath)),
+          PopupMenuItem(value: 'copy-rel', child: _MenuRow(s.copyRelativePath)),
+        ],
+      ],
+    );
+    switch (choice) {
+      case 'close':
+        tabs.close(tab!);
+      case 'others':
+        tabs.closeOthers(tab!);
+      case 'pin':
+        tabs.pin(tab!);
+      case 'open':
+        tabs.openFile(path, pin: true);
+      case 'system':
+        session.openPath(path);
+      case 'reveal':
+        session.openPath(path, reveal: true);
+      case 'copy':
+        Clipboard.setData(ClipboardData(text: absolutePath(_root, path)));
+      case 'copy-rel':
+        Clipboard.setData(ClipboardData(text: path));
+    }
+  }
+
+  void _tabMenu(EditorTab tab, Offset at) => _pathMenu(at, tab is FileTab ? tab.path : '', tab: tab);
 
   @override
   Widget build(BuildContext context) {
@@ -226,19 +377,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         },
         const SingleActivator(LogicalKeyboardKey.keyK, control: true): _focusComposer,
         const SingleActivator(LogicalKeyboardKey.tab, shift: true): session.cycleMode,
+        const SingleActivator(LogicalKeyboardKey.keyW, control: true): tabs.closeActive,
+        const SingleActivator(LogicalKeyboardKey.tab, control: true): tabs.cycle,
+        const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true): () => tabs.cycle(-1),
+        const SingleActivator(LogicalKeyboardKey.keyJ, control: true): _toggleChat,
+        const SingleActivator(LogicalKeyboardKey.keyB, control: true): () =>
+            _layout.railCollapsed = !_layout.railCollapsed,
       },
       child: Focus(
         autofocus: true,
         child: Scaffold(
           body: ListenableBuilder(
-            listenable: Listenable.merge([session, _layout]),
+            listenable: Listenable.merge([session, _layout, tabs]),
             builder: (context, _) => Column(
               children: [
                 TopBar(
                   session: session,
-                  inspectorOpen: inspectorOpen,
-                  onToggleInspector: () => _layout.inspectorOpen = !inspectorOpen,
-                  onOpenSettings: () => _select(WorkspaceTab.settings),
+                  chatOpen: _layout.chatOpen,
+                  onToggleChat: _toggleChat,
+                  onOpenSettings: () => tabs.openView(WorkspaceView.settings),
                 ),
                 Expanded(child: _body(context)),
               ],
@@ -248,6 +405,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
     );
   }
+
+  Widget _view(WorkspaceView v) => switch (v) {
+    WorkspaceView.board => BoardView(
+      session: session,
+      onStageSelected: () {
+        _inspectStage = true;
+        _showChat(to: SidePanel.inspector);
+      },
+    ),
+    WorkspaceView.roles => RolesView(session: session),
+    WorkspaceView.activity => ActivityView(session: session),
+    WorkspaceView.skills => SkillsView(session: session),
+    WorkspaceView.rules => RulesView(session: session),
+    WorkspaceView.settings => SettingsView(session: session),
+  };
 
   Widget _body(BuildContext context) {
     final t = context.tokens;
@@ -264,69 +436,90 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         ),
       );
     }
-    final main = switch (tab) {
-      WorkspaceTab.chat =>
-        !session.needsOnboarding
-            ? Column(
-                children: [
-                  Expanded(
-                    child: ChatView(session: session, onSuggest: _focusComposer),
-                  ),
-                  Composer(session: session, draft: draft, focusNode: composerFocus, clipboard: widget.clipboard),
-                ],
-              )
-            : Onboarding(session: session),
-      WorkspaceTab.board => BoardView(session: session, onStageSelected: () => _layout.inspectorOpen = true),
-      WorkspaceTab.roles => RolesView(session: session),
-      WorkspaceTab.activity => ActivityView(session: session),
-      WorkspaceTab.skills => SkillsView(session: session),
-      WorkspaceTab.rules => RulesView(session: session),
-      WorkspaceTab.settings => SettingsView(session: session),
-    };
+    return LayoutBuilder(builder: (context, box) => _layoutFor(context, box.maxWidth));
+  }
+
+  Widget _layoutFor(BuildContext context, double width) {
+    final t = context.tokens;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final showInspector =
-        inspectorOpen && (tab == WorkspaceTab.chat || tab == WorkspaceTab.board) && !session.needsOnboarding;
+    final onboarding = session.needsOnboarding;
+    final railCollapsed = _layout.railCollapsed || width < narrowWorkspace;
+    final railW = railCollapsed ? AppSettings.collapsedRailWidth : _layout.railWidth;
+    const handle = 6.0;
+    final room = width - railW - (railCollapsed ? 0 : handle);
+    final wantChat = _layout.chatOpen && !onboarding;
+    var chatW = _layout.chatWidth.clamp(0.0, room - minEditorWidth - handle);
+    final chatOnly = wantChat && chatW < AppSettings.minChatWidth;
+    if (chatOnly) chatW = room;
+    _chatShown = wantChat;
+
+    final editor = onboarding
+        ? ColoredBox(
+            color: t.bg,
+            child: Onboarding(session: session),
+          )
+        : EditorArea(
+            tabs: tabs,
+            viewLabel: (v) => viewLabel(context, v),
+            buildView: _view,
+            buildFile: (tab) => FilePreview(
+              tab: tab,
+              tabs: tabs,
+              pdfViewer: widget.pdfViewer,
+              onOpenPath: (p, {reveal = false}) => session.openPath(p, reveal: reveal),
+              onOpenFile: (p) => tabs.openFile(p),
+            ),
+            onMenu: _tabMenu,
+          );
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Rail(
+        _Sidebar(
           session: session,
-          selected: tab,
-          onSelect: _select,
-          collapsed: _layout.railCollapsed,
-          width: _layout.railWidth,
+          tree: tree,
+          active: tabs.activeView,
+          activeFile: tabs.activePath,
+          chatShown: _chatShown && panel == SidePanel.chat,
+          collapsed: railCollapsed,
+          canExpand: width >= narrowWorkspace,
+          width: railW,
+          onView: tabs.openView,
+          onChat: _focusComposer,
           onToggle: () => _layout.railCollapsed = !_layout.railCollapsed,
-          onResume: (id) {
-            if (tab != WorkspaceTab.chat) _select(WorkspaceTab.chat);
-            session.resume(id);
-          },
+          onOpenFile: (p, {pin = false}) => tabs.openFile(p, pin: pin),
+          onFileMenu: (e, at) => _pathMenu(at, e.path, folder: e.isDir),
         ),
-        if (!_layout.railCollapsed)
+        if (!railCollapsed)
           ResizeHandle(
-            // Dragging toward the main area widens the rail; in Arabic the rail is on the right.
+            // Dragging toward the main area widens the sidebar; in Arabic it is on the right.
             onDrag: (dx) => _layout.railWidth = _layout.railWidth + (rtl ? -dx : dx),
             onReset: () => _layout.railWidth = AppSettings.defaultRailWidth,
           ),
-        Expanded(
-          child: ColoredBox(color: t.bg, child: main),
-        ),
-        if (showInspector) ...[
-          ResizeHandle(
-            onDrag: (dx) => _layout.inspectorWidth = _layout.inspectorWidth + (rtl ? dx : -dx),
-            onReset: () => _layout.inspectorWidth = AppSettings.defaultInspectorWidth,
-          ),
-          if (tab == WorkspaceTab.board)
-            StageInspector(
+        if (!chatOnly) Expanded(child: editor),
+        if (wantChat) ...[
+          if (!chatOnly)
+            ResizeHandle(
+              onDrag: (dx) => _layout.chatWidth = _layout.chatWidth + (rtl ? dx : -dx),
+              onReset: () => _layout.chatWidth = AppSettings.defaultChatWidth,
+            ),
+          _sized(
+            chatOnly ? null : chatW,
+            ChatPanel(
               session: session,
-              width: _layout.inspectorWidth,
-              onClose: () => _layout.inspectorOpen = false,
-            )
-          else
-            Inspector(session: session, width: _layout.inspectorWidth, onClose: () => _layout.inspectorOpen = false),
+              draft: draft,
+              composerFocus: composerFocus,
+              clipboard: widget.clipboard,
+              panel: panel,
+              onPanel: (p) => setState(() => panel = p),
+              onClose: () => _layout.chatOpen = false,
+              stageInspector: _inspectStage && tabs.activeView == WorkspaceView.board,
+            ),
+          ),
         ],
       ],
     );
-    if (session.needsOnboarding) return row;
+    final body = row;
+    if (onboarding) return body;
     return DropTarget(
       onDragEntered: (_) => setState(() => _dragging = true),
       onDragExited: (_) => setState(() => _dragging = false),
@@ -337,9 +530,227 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       },
       child: Stack(
         children: [
-          row,
+          body,
           if (_dragging) const Positioned.fill(child: _DropOverlay()),
         ],
+      ),
+    );
+  }
+
+  /// [child] [width] wide, or filling the rest of the row when [width] is null.
+  static Widget _sized(double? width, Widget child) =>
+      width == null ? Expanded(child: child) : SizedBox(width: width, child: child);
+}
+
+/// A popup menu row: the action and its key, if any.
+class _MenuRow extends StatelessWidget {
+  const _MenuRow(this.label, [this.keys]);
+  final String label;
+  final String? keys;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 220,
+    child: Row(
+      children: [
+        Expanded(child: Text(label)),
+        if (keys != null) MonoText(keys!, color: context.tokens.textSubtle, size: 12),
+      ],
+    ),
+  );
+}
+
+/// The left sidebar: Chat and the workspace views, then the project's files. Collapses to icons.
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({
+    required this.session,
+    required this.tree,
+    required this.active,
+    required this.activeFile,
+    required this.chatShown,
+    required this.collapsed,
+    required this.canExpand,
+    required this.width,
+    required this.onView,
+    required this.onChat,
+    required this.onToggle,
+    required this.onOpenFile,
+    required this.onFileMenu,
+  });
+  final WorkspaceSession session;
+  final FileTree tree;
+  final WorkspaceView? active;
+  final String? activeFile;
+  final bool chatShown, collapsed, canExpand;
+  final double width;
+  final ValueChanged<WorkspaceView> onView;
+  final VoidCallback onChat, onToggle;
+  final void Function(String path, {bool pin}) onOpenFile;
+  final void Function(DirEntry entry, Offset at) onFileMenu;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    return Container(
+      width: width,
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: BorderDirectional(end: BorderSide(color: t.border)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: NasaqSpace.s2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
+            child: Align(
+              alignment: collapsed ? Alignment.center : AlignmentDirectional.centerEnd,
+              child: IconButton(
+                key: const ValueKey('toggle-sidebar'),
+                tooltip: collapsed ? s.expandSidebar : s.collapseSidebar,
+                onPressed: canExpand || !collapsed ? onToggle : null,
+                icon: Transform.flip(
+                  flipX: Directionality.of(context) == TextDirection.rtl,
+                  child: NasaqIcon('sidebar', size: 18, color: canExpand ? t.textMuted : t.textSubtle),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
+            child: _RailItem(
+              key: const ValueKey('rail-chat'),
+              icon: 'agent',
+              label: s.chat,
+              selected: false,
+              open: chatShown,
+              compact: collapsed,
+              onTap: onChat,
+            ),
+          ),
+          for (final v in WorkspaceView.values)
+            Padding(
+              padding: const EdgeInsets.only(left: NasaqSpace.s2, right: NasaqSpace.s2, top: 2),
+              child: Builder(
+                builder: (context) {
+                  final (icon, label) = viewLabel(context, v);
+                  return _RailItem(
+                    key: ValueKey('rail-${v.name}'),
+                    icon: icon,
+                    label: label,
+                    selected: active == v,
+                    compact: collapsed,
+                    onTap: () => onView(v),
+                  );
+                },
+              ),
+            ),
+          const SizedBox(height: NasaqSpace.s3),
+          if (collapsed)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
+              child: _RailItem(
+                key: const ValueKey('rail-files'),
+                icon: 'folder',
+                label: s.files,
+                selected: false,
+                compact: true,
+                onTap: canExpand ? onToggle : () {},
+              ),
+            )
+          else ...[
+            Divider(height: 1, color: t.border),
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: NasaqSpace.s4, end: NasaqSpace.s1, top: NasaqSpace.s1),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.files.toUpperCase(),
+                      style: context.text.labelSmall?.copyWith(color: t.textSubtle, letterSpacing: 0.6),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('files-refresh'),
+                    tooltip: s.refreshFiles,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: tree.refresh,
+                    icon: NasaqIcon('runs', size: 15, color: t.textMuted),
+                  ),
+                  IconButton(
+                    key: const ValueKey('files-collapse'),
+                    tooltip: s.collapseAll,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: tree.collapseAll,
+                    icon: NasaqIcon('minus', size: 15, color: t.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: FileExplorer(tree: tree, selected: activeFile, onOpen: onOpenFile, onContextMenu: onFileMenu),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RailItem extends StatelessWidget {
+  const _RailItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.compact = false,
+    this.open = false,
+  });
+  final String icon, label;
+  final bool selected, compact;
+
+  /// Shown elsewhere (the chat in its sidebar): the icon is tinted, without the selected fill,
+  /// so only the tab in front looks selected.
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.tokens;
+    final color = selected || open ? t.onPrimarySoft : t.textMuted;
+    return Material(
+      color: selected ? t.primarySoft : Colors.transparent,
+      borderRadius: BorderRadius.circular(NasaqRadius.sm),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(NasaqRadius.sm),
+        onTap: onTap,
+        child: compact
+            ? Tooltip(
+                message: label,
+                child: SizedBox(
+                  height: 36,
+                  child: Center(child: NasaqIcon(icon, size: 18, color: color)),
+                ),
+              )
+            : Container(
+                height: 36,
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: NasaqSpace.s3),
+                child: Row(
+                  children: [
+                    NasaqIcon(icon, size: 18, color: color),
+                    const SizedBox(width: NasaqSpace.s3),
+                    Flexible(
+                      child: Text(
+                        label,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.labelMedium?.copyWith(color: selected ? t.text : t.textMuted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
       ),
     );
   }
@@ -426,197 +837,6 @@ class _ResizeHandleState extends State<ResizeHandle> {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Rail extends StatelessWidget {
-  const _Rail({
-    required this.session,
-    required this.selected,
-    required this.onSelect,
-    required this.collapsed,
-    required this.width,
-    required this.onToggle,
-    required this.onResume,
-  });
-  final WorkspaceSession session;
-  final WorkspaceTab selected;
-  final ValueChanged<WorkspaceTab> onSelect;
-  final bool collapsed;
-  final double width;
-  final VoidCallback onToggle;
-  final ValueChanged<String> onResume;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.s;
-    final t = context.tokens;
-    final items = [
-      (WorkspaceTab.chat, 'agent', s.chat),
-      (WorkspaceTab.board, 'route', s.board),
-      (WorkspaceTab.roles, 'users', s.roles),
-      (WorkspaceTab.activity, 'runs', s.activity),
-      (WorkspaceTab.skills, 'sparkle', s.skills),
-      (WorkspaceTab.rules, 'shield', s.rules),
-      (WorkspaceTab.settings, 'settings', s.settings),
-    ];
-    final recent = session.conversations.take(12).toList();
-    return Container(
-      width: collapsed ? AppSettings.collapsedRailWidth : width,
-      decoration: BoxDecoration(
-        color: t.surface,
-        border: BorderDirectional(end: BorderSide(color: t.border)),
-      ),
-      padding: const EdgeInsets.all(NasaqSpace.s2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Align(
-            alignment: collapsed ? Alignment.center : AlignmentDirectional.centerEnd,
-            child: IconButton(
-              tooltip: collapsed ? s.expandSidebar : s.collapseSidebar,
-              onPressed: onToggle,
-              icon: Transform.flip(
-                flipX: Directionality.of(context) == TextDirection.rtl,
-                child: NasaqIcon('sidebar', size: 18, color: t.textMuted),
-              ),
-            ),
-          ),
-          const SizedBox(height: NasaqSpace.s1),
-          for (final (tab, icon, label) in items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: NasaqSpace.s1),
-              child: _RailItem(
-                icon: icon,
-                label: label,
-                selected: tab == selected,
-                compact: collapsed,
-                onTap: () => onSelect(tab),
-              ),
-            ),
-          if (!collapsed) ...[
-            const SizedBox(height: NasaqSpace.s4),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: NasaqSpace.s3, end: NasaqSpace.s1),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(s.recent, style: context.text.labelSmall?.copyWith(color: t.textSubtle)),
-                  ),
-                  IconButton(
-                    tooltip: s.newConversation,
-                    onPressed: () {
-                      session.newConversation();
-                      onSelect(WorkspaceTab.chat);
-                    },
-                    icon: NasaqIcon('plus', size: 16, color: t.textMuted),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: recent.isEmpty
-                  ? Padding(
-                      padding: const EdgeInsetsDirectional.only(start: NasaqSpace.s3),
-                      child: Text(s.noConversations, style: context.text.bodySmall?.copyWith(color: t.textSubtle)),
-                    )
-                  : ListView(
-                      children: [
-                        for (final c in recent)
-                          _RecentItem(
-                            title: c.title.isEmpty ? c.id : c.title,
-                            selected: c.id == session.conversation,
-                            onTap: () => onResume(c.id),
-                          ),
-                      ],
-                    ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _RecentItem extends StatelessWidget {
-  const _RecentItem({required this.title, required this.selected, required this.onTap});
-  final String title;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    return Material(
-      color: selected ? t.raised : Colors.transparent,
-      borderRadius: BorderRadius.circular(NasaqRadius.sm),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(NasaqRadius.sm),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s3, vertical: NasaqSpace.s2),
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textDirection: directionOf(title, Directionality.of(context)),
-            style: context.text.bodySmall?.copyWith(color: selected ? t.text : t.textMuted),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RailItem extends StatelessWidget {
-  const _RailItem({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.compact = false,
-  });
-  final String icon, label;
-  final bool selected, compact;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final color = selected ? t.onPrimarySoft : t.textMuted;
-    return Material(
-      color: selected ? t.primarySoft : Colors.transparent,
-      borderRadius: BorderRadius.circular(NasaqRadius.sm),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(NasaqRadius.sm),
-        onTap: onTap,
-        child: compact
-            ? Tooltip(
-                message: label,
-                child: SizedBox(
-                  height: 40,
-                  child: Center(child: NasaqIcon(icon, color: color)),
-                ),
-              )
-            : Container(
-                height: 40,
-                padding: const EdgeInsetsDirectional.symmetric(horizontal: NasaqSpace.s3),
-                child: Row(
-                  children: [
-                    NasaqIcon(icon, color: color),
-                    const SizedBox(width: NasaqSpace.s3),
-                    Flexible(
-                      child: Text(
-                        label,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.labelMedium?.copyWith(color: selected ? t.text : t.textMuted),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
       ),
     );
   }

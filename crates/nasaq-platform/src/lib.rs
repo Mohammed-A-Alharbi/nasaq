@@ -6,6 +6,7 @@
 //! (`layers.toml`, rule `platform-cfg`). Other crates call the functions here instead.
 
 pub mod ipc;
+pub mod open;
 pub mod paths;
 pub mod process;
 pub mod shell;

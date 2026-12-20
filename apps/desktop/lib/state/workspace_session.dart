@@ -156,6 +156,10 @@ class WorkspaceSession extends ChangeNotifier {
   String? modelsProvider;
   List<SkillInfo>? skills;
   List<RuleFile>? rules;
+
+  /// The settings in both layers from `get_settings`, and why they couldn't be read.
+  SettingsMessage? settings;
+  String? settingsError;
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -465,7 +469,10 @@ class WorkspaceSession extends ChangeNotifier {
       case LayoutMessage():
         // A move not saved yet wins over what the engine has on disk.
         if (!(_layoutSave?.isActive ?? false)) layout = m.layout;
-      case RuleMessage():
+      case SettingsMessage():
+        settings = m;
+        settingsError = null;
+      case RuleMessage() || DirMessage() || FileMessage():
         break;
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
@@ -557,25 +564,90 @@ class WorkspaceSession extends ChangeNotifier {
 
   void refreshRules() => _link?.send(EngineCommand.listRules());
 
-  /// Reads one rule file; completes with its text, or with the error.
-  Future<(RuleMessage?, String?)> readRule(String name) async {
+  /// Sends [c] and completes with its reply of type [T], or with the error.
+  Future<(T?, String?)> _ask<T extends EngineMessage>(EngineCommand c, String what) async {
     final link = _link;
     if (link == null) return (null, 'The engine is not running.');
-    final reply = await link.request(EngineCommand.readRule(name));
+    final reply = await link.request(c);
     return switch (reply) {
-      RuleMessage() => (reply, null),
+      T() => (reply, null),
       ErrorMessage(:final message) => (null, message),
-      _ => (null, 'The engine sent ${reply.runtimeType} instead of the file.'),
+      _ => (null, 'The engine sent ${reply.runtimeType} instead of $what.'),
     };
   }
 
+  /// Reads one rule file ([scope] `project` or `default`); completes with its text, or with the error.
+  Future<(RuleMessage?, String?)> readRule(String name, {String scope = scopeProjectLayer}) =>
+      _ask<RuleMessage>(EngineCommand.readRule(name, scope: scope), 'the file');
+
   /// Writes one rule file through the engine (which checks permission rules first), or its starter
-  /// with [create]; completes with the problem, or null when it was saved.
-  Future<String?> writeRule(String name, {String text = '', bool create = false}) async {
-    final err = await _command(EngineCommand.writeRule(name, text: text, create: create), toast: false);
-    if (err == null) refreshRules();
+  /// with [create] (a copy of your default with [fromDefault]); completes with the problem, or null
+  /// when it was saved.
+  Future<String?> writeRule(
+    String name, {
+    String scope = scopeProjectLayer,
+    String text = '',
+    bool create = false,
+    bool fromDefault = false,
+  }) async {
+    final err = await _command(
+      EngineCommand.writeRule(name, scope: scope, text: text, create: create, fromDefault: fromDefault),
+      toast: false,
+    );
+    if (err == null) {
+      refreshRules();
+      refreshSettings();
+    }
     return err;
   }
+
+  /// Deletes a project's rule file so the project inherits the default; completes with the problem or null.
+  Future<String?> deleteRule(String name, {String scope = scopeProjectLayer}) async {
+    final err = await _command(EngineCommand.deleteRule(name, scope: scope), toast: false);
+    if (err == null) {
+      refreshRules();
+      refreshSettings();
+    }
+    return err;
+  }
+
+  /// Asks for the settings in both layers.
+  Future<void> refreshSettings() async {
+    final (m, err) = await _ask<SettingsMessage>(EngineCommand.getSettings(), 'the settings');
+    if (m != null) settings = m;
+    settingsError = err;
+    _notify();
+  }
+
+  /// Changes a setting in [scope] (`default` or `project`; a null [value] goes back to the default),
+  /// then reads the settings again; completes with the engine's error, or null.
+  Future<String?> setSetting(String key, {required String scope, required String? value}) async {
+    final err = await _command(EngineCommand.setSetting(key, scope: scope, value: value), toast: false);
+    await refreshSettings();
+    if (key == 'provider' && scope == scopeDefault) refreshProviders();
+    return err;
+  }
+
+  /// Removes a provider and its key; completes with the engine's error, or null.
+  Future<String?> removeProvider(String name) async {
+    final err = await _command(EngineCommand.removeProvider(name), toast: false);
+    modelsByProvider.remove(name);
+    refreshProviders();
+    await refreshSettings();
+    return err;
+  }
+
+  /// Lists one project folder; completes with its entries, or with the error.
+  Future<(DirMessage?, String?)> listDir(String path) => _ask<DirMessage>(EngineCommand.listDir(path), 'the folder');
+
+  /// Reads one project file for preview; completes with it, or with the error.
+  Future<(FileMessage?, String?)> readFile(String path, {int? maxBytes}) =>
+      _ask<FileMessage>(EngineCommand.readFile(path, maxBytes: maxBytes), 'the file');
+
+  /// Opens a project file in the system's app, or shows it in the file manager with [reveal];
+  /// completes with the engine's error, or null.
+  Future<String?> openPath(String path, {bool reveal = false}) =>
+      _command(EngineCommand.openPath(path, reveal: reveal));
 
   /// Asks for the pipeline stages.
   void refreshStages() => _link?.send(EngineCommand.listStages());
