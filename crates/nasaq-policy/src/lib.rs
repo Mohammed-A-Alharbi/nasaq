@@ -28,6 +28,40 @@ pub enum Mode {
     Ask,
     /// Everything runs unless a deny or ask rule matches.
     Auto,
+    /// Everything runs without asking, even past ask rules. Deny rules (secrets,
+    /// force-push, disk tools, `--disallowed-tools`) still apply.
+    Bypass,
+}
+
+impl Mode {
+    /// Lower-case name, as used in flags and `policy.toml`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Plan => "plan",
+            Mode::Ask => "ask",
+            Mode::Auto => "auto",
+            Mode::Bypass => "bypass",
+        }
+    }
+
+    /// Parse a mode name; `skip` and `bypassPermissions` are accepted for `bypass`.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "plan" => Some(Mode::Plan),
+            "ask" | "default" => Some(Mode::Ask),
+            "auto" | "acceptedits" => Some(Mode::Auto),
+            "bypass" | "skip" | "bypasspermissions" => Some(Mode::Bypass),
+            _ => None,
+        }
+    }
+}
+
+/// Which list a rule given on the command line goes into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleKind {
+    Allow,
+    Ask,
+    Deny,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +77,8 @@ pub enum PolicyError {
     Io { path: String, source: std::io::Error },
     #[error("parsing {path}: {source}")]
     Parse { path: String, source: toml::de::Error },
+    #[error("bad tool rule `{rule}`: {why}")]
+    Rule { rule: String, why: String },
     #[error("bad pattern `{pattern}`: {source}")]
     Glob { pattern: String, source: globset::Error },
 }
@@ -201,6 +237,24 @@ impl Policy {
         Ok(Self { mode, allow: compile(&file.allow)?, ask: compile(&file.ask)?, deny: compile(&file.deny)? })
     }
 
+    /// Add a rule written on the command line: `tool` or `tool(pattern, pattern…)`.
+    ///
+    /// Tool names take globs (`fs_*`, `fs.write`). For `shell_*` tools the
+    /// patterns match commands (`shell_run(cargo test*, git diff*)`); for other
+    /// tools they match paths (`fs_write(src/**)`). Several rules can be given at
+    /// once, separated by spaces or commas outside parentheses.
+    pub fn add_cli_rules(&mut self, kind: RuleKind, text: &str) -> Result<(), PolicyError> {
+        for spec in parse_cli_rules(text)? {
+            let rule = Rule::compile(&spec)?;
+            match kind {
+                RuleKind::Allow => self.allow.push(rule),
+                RuleKind::Ask => self.ask.push(rule),
+                RuleKind::Deny => self.deny.push(rule),
+            }
+        }
+        Ok(())
+    }
+
     /// Decide what to do with one tool call.
     pub fn evaluate(&self, tool: &str, cap: Capability, subject: &Subject) -> Decision {
         let tool = normalize_tool(tool);
@@ -227,6 +281,9 @@ impl Policy {
         if self.mode == Mode::Plan && cap != Capability::Read {
             return Decision::Deny("plan mode is read-only".into());
         }
+        if self.mode == Mode::Bypass {
+            return Decision::Allow;
+        }
         if let Some(r) = rules(&self.ask, &tool).into_iter().find(|r| hits_any(r)) {
             return Decision::Ask(format!("policy asks for approval: {}", r.source));
         }
@@ -245,13 +302,41 @@ impl Policy {
             return Decision::Allow;
         }
         match self.mode {
-            Mode::Auto => Decision::Allow,
-            _ => Decision::Ask(match cap {
+            Mode::Auto | Mode::Bypass => Decision::Allow,
+            Mode::Plan | Mode::Ask => Decision::Ask(match cap {
                 Capability::Write => "changes files".into(),
                 _ => "runs a command".into(),
             }),
         }
     }
+}
+
+fn parse_cli_rules(text: &str) -> Result<Vec<RuleSpec>, PolicyError> {
+    let bad = |why: &str| PolicyError::Rule { rule: text.to_string(), why: why.to_string() };
+    let mut out = Vec::new();
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let end = rest.find(|c: char| c == '(' || c == ',' || c.is_whitespace()).unwrap_or(rest.len());
+        let tool = rest[..end].trim();
+        if tool.is_empty() {
+            return Err(bad("expected a tool name"));
+        }
+        rest = rest[end..].trim_start();
+        let mut patterns = Vec::new();
+        if let Some(after) = rest.strip_prefix('(') {
+            let close = after.find(')').ok_or_else(|| bad("missing `)`"))?;
+            patterns = after[..close].split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect();
+            if patterns.is_empty() {
+                return Err(bad("empty `()`"));
+            }
+            rest = after[close + 1..].trim_start();
+        }
+        rest = rest.trim_start_matches(|c: char| c == ',' || c.is_whitespace());
+        let is_shell = normalize_tool(tool).starts_with("shell");
+        let (commands, paths) = if is_shell { (patterns, vec![]) } else { (vec![], patterns) };
+        out.push(RuleSpec { tool: tool.to_string(), commands, paths });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -303,6 +388,50 @@ mod tests {
             Decision::Deny(_)
         ));
         assert_eq!(p.evaluate("shell_run", Capability::Execute, &cmd("cargo test")), Decision::Allow);
+    }
+
+    #[test]
+    fn bypass_skips_ask_rules_but_keeps_deny() {
+        let mut p =
+            Policy::from_toml("[[ask]]\ntool = \"shell.run\"\nmatch = [\"cargo publish*\"]\n", Some(Mode::Bypass))
+                .unwrap();
+        assert_eq!(p.evaluate("shell_run", Capability::Execute, &cmd("cargo publish")), Decision::Allow);
+        assert_eq!(p.evaluate("fs_write", Capability::Write, &Subject::Path("src/a.rs".into())), Decision::Allow);
+        assert!(matches!(p.evaluate("fs_read", Capability::Read, &Subject::Path(".env".into())), Decision::Deny(_)));
+        assert!(matches!(
+            p.evaluate("shell_run", Capability::Execute, &cmd("git push --force origin main")),
+            Decision::Deny(_)
+        ));
+        p.add_cli_rules(RuleKind::Deny, "shell_run(npm publish*)").unwrap();
+        assert!(matches!(p.evaluate("shell_run", Capability::Execute, &cmd("npm publish")), Decision::Deny(_)));
+    }
+
+    #[test]
+    fn cli_rules_parse_tools_commands_and_paths() {
+        let mut p = Policy::defaults(Mode::Ask);
+        p.add_cli_rules(RuleKind::Allow, "shell_run(cargo test*, cargo build*), fs.write(src/**)").unwrap();
+        assert_eq!(p.evaluate("shell_run", Capability::Execute, &cmd("cargo test -p x")), Decision::Allow);
+        assert_eq!(p.evaluate("fs_write", Capability::Write, &Subject::Path("src/main.rs".into())), Decision::Allow);
+        assert!(matches!(
+            p.evaluate("fs_write", Capability::Write, &Subject::Path("Cargo.toml".into())),
+            Decision::Ask(_)
+        ));
+        p.add_cli_rules(RuleKind::Deny, "fs_edit fs_write").unwrap();
+        assert!(matches!(
+            p.evaluate("fs_write", Capability::Write, &Subject::Path("src/main.rs".into())),
+            Decision::Deny(_)
+        ));
+        assert!(p.add_cli_rules(RuleKind::Allow, "shell_run(cargo test*").is_err());
+        assert!(p.add_cli_rules(RuleKind::Allow, "shell_run()").is_err());
+    }
+
+    #[test]
+    fn mode_names_round_trip() {
+        for m in [Mode::Plan, Mode::Ask, Mode::Auto, Mode::Bypass] {
+            assert_eq!(Mode::parse(m.name()), Some(m));
+        }
+        assert_eq!(Mode::parse("bypassPermissions"), Some(Mode::Bypass));
+        assert_eq!(Mode::parse("nope"), None);
     }
 
     #[test]

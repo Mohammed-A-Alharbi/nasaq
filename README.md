@@ -22,19 +22,33 @@ canvas (Al-Lawha), and the `nasaq` CLI. Windows and Linux now; macOS later.
 | [apps/hub/](apps/hub/) | NASAQ Hub: the owner workspace (progress, canvas, notes, docs) |
 | [docs/README.md](docs/README.md) | Index of all documentation |
 
-## Try the CLI
+## Use NASAQ in the terminal
+
+Install the `nasaq` command once, then run it in any project folder (same on Windows and Linux):
 
 ```powershell
-cargo run -- provider add          # paste any API key; the provider is detected
-cargo run -- -p "Hello"            # one-shot
-cargo run                          # interactive coding session in the current folder
-cargo run -- --mode plan -p "How is this project structured?"
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1    # Windows
 ```
+
+```bash
+scripts/install.sh                                             # Linux
+```
+
+```bash
+nasaq provider add                    # paste any API key; the provider is detected
+cd ~/code/my-app && nasaq             # interactive session in this folder
+nasaq --skip-permissions              # no approval prompts (deny rules still apply)
+nasaq -p "How is this project structured?" --permission-mode plan
+nasaq --help                          # every option
+```
+
+All options: [apps/cli/README.md](apps/cli/README.md). A desktop app over the same engine comes in M0
+([pipeline.md §3.4](docs/plan/pipeline.md)).
 
 The CLI stores keys in the OS keychain (Windows Credential Manager, Linux Secret Service) and works
 with OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, xAI, DeepSeek, Mistral, Ollama, LM Studio and
 any OpenAI-compatible endpoint. Modes: `plan` (read-only), `ask` (default; approve changes and
-commands), `auto` (within `.nasaq/policy.toml`).
+commands), `auto` (within `.nasaq/policy.toml`), `bypass` (`--skip-permissions`).
 
 ## NASAQ Hub (owner workspace)
 

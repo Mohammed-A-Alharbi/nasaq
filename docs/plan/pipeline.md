@@ -173,6 +173,35 @@ pub enum StageOutcome {
 | A new planning mode | A mode profile (data, §6.2) |
 | A new canvas node type | Register a node renderer (§14) |
 
+## 3.4 Two ways to use NASAQ: terminal and desktop
+
+NASAQ ships as two front ends over the same engine, both on Windows and Linux (macOS later):
+
+| | **Terminal: `nasaq`** | **Desktop: NASAQ app** |
+|---|---|---|
+| Start | Open a terminal in any folder and run `nasaq` (or `nasaq -C <dir>`) | Open the app and pick or create a project |
+| Feels like | A coding agent in the terminal, like Claude Code | A workspace with the canvas (Al-Lawha), plans, gates and settings |
+| Best for | Quick tasks, scripting, CI (`nasaq -p`), SSH and servers | Planning, reviewing MIMAR/MIMAR+, approvals, watching parallel work |
+| Built from | `apps/cli` (L8) | `apps/desktop`, Flutter (L8), M0 onward |
+
+Rules that keep the two equal:
+
+- **One engine.** Both call the same crates (policy, tools, agent runtime, later the stages and
+  `nasaqd`). A front end holds no business logic, so a feature added to the engine appears in both.
+- **One project state.** Both read and write the same `.nasaq/` folder, keys in the OS keychain and the
+  same config, so a task started in the terminal can be reviewed on the canvas and the other way round.
+- **Same permission model.** Modes `plan`, `ask`, `auto` and `bypass`, plus allow/ask/deny rules, mean
+  the same thing everywhere. In the terminal, `--skip-permissions` is `bypass`: nothing asks, but deny
+  rules (secrets, force-push, disk tools, `--disallowed-tools`) still apply. The desktop shows the
+  same mode as a visible badge.
+- **Same options on both OSes.** Every flag, environment variable and slash command works the same in
+  PowerShell and bash; differences (the shell `shell_run` uses, keychain backend, paths) live in
+  `nasaq-platform`.
+- **Brand in both.** The terminal uses the brand colour roles in truecolour (Night by default,
+  `--theme day` for light terminals, `NO_COLOR` respected); the desktop uses the Flutter theme from `brand/`.
+
+The full terminal reference is [`apps/cli/README.md`](../../apps/cli/README.md).
+
 ---
 
 # 4. The Redesigned Pipeline
@@ -1167,7 +1196,8 @@ Each milestone ends with something usable, and each one only needs the milestone
 | Rust workspace; `nasaq-domain`, `nasaq-storage`, `nasaq-events`, `nasaq-projects`, `nasaq-platform` (Windows and Linux backends) | |
 | `nasaqd` daemon with local IPC; event stream | |
 | `Stage` trait and pipeline engine (with a dummy stage) | |
-| `nasaq` CLI skeleton: `project new/list/open` | |
+| `nasaq` CLI: run in any folder; permission modes incl. `--skip-permissions`; tool rules; brand colours; install scripts | Done early (§3.4) |
+| `nasaq` CLI: `project new/list/open` | |
 | Flutter shell (Windows and Linux) connected over FFI; Arabic and English; brand tokens from `brand/` | |
 | Canvas C1 | Static board |
 

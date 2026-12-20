@@ -6,8 +6,8 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Milestone | Layer | Progress |
 |---|---|---|
-| [F Foundations](#f-foundations) | repo | 4/7 |
-| [M0 Kernel](#m0-kernel) | L0 | 1/11 |
+| [F Foundations](#f-foundations) | repo | 5/8 |
+| [M0 Kernel](#m0-kernel) | L0 | 2/12 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/8 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 0/8 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/5 |
@@ -19,10 +19,10 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 ## Needs the owner
 
-- **A1** Create the GitHub repository and push (Action, High priority)
 - **A4** Confirm the open decisions in pipeline.md §17 (Decision, Low priority)
 - **A5** Commands from the agent are not sandboxed yet (Risk, Medium priority)
 - **A8** The hub has no automated UI tests yet (Review, Low priority)
+- **A9** Branch protection needs GitHub Pro or a public repo (Decision, Medium priority)
 
 ## F Foundations
 
@@ -37,7 +37,8 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | 🟡 in progress | CI: fmt, clippy, tests on Windows + Linux; hub build; PR title check | Workflows written; first run happens when the GitHub repo exists |
 | 🟡 in progress | Releases: release-please + CLI archives for Windows and Linux | Configured; untested until first release |
 | ✅ done | Owner hub app (apps/hub) | Overview, canvas, roadmap, attention, notes, docs; static web export |
-| ⛔ blocked | GitHub repository, rulesets and labels | Needs the owner: see attention item A1 |
+| ✅ done | GitHub repository, labels and merge settings | github.com/Mohammed-A-Alharbi/nasaq (private) |
+| ⛔ blocked | Branch rulesets for main and v* tags | Needs GitHub Pro or a public repo: attention item A9 |
 
 ## M0 Kernel
 
@@ -54,6 +55,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ⚪ to do | nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell) |  |
 | ⚪ to do | nasaqd daemon with local IPC and event stream |  |
 | ⚪ to do | Stage trait and pipeline engine with a dummy stage |  |
+| ✅ done | Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts | Windows verified end to end; Linux in CI |
 | ⚪ to do | CLI: project new / list / open |  |
 | ⚪ to do | Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme |  |
 | ⚪ to do | Canvas C1: pan/zoom surface, static nodes and edges, minimap |  |

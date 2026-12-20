@@ -23,9 +23,9 @@ Each kind of information lives in exactly one place. Everything else links to it
 ## 2. Repository map
 
 ```text
-apps/cli/            nasaq command-line app (L8)
+apps/cli/            nasaq terminal app (L8): run `nasaq` in any folder
 apps/hub/            NASAQ Hub: owner workspace, React Native + web (frontend only)
-apps/desktop/        Flutter desktop app (M0, not yet created)
+apps/desktop/        Flutter desktop app over the same engine (M0, not yet created)
 crates/<name>/       Rust crates, one layer each (layers.toml)
 providers/           model provider manifests
 brand/               brand system 1.0: tokens, CSS, Flutter theme, icons, logos, fonts

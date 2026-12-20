@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Terminal app options, bypass mode, brand colours
+    branch: feat/cli-terminal-options
+    areas: [L8, L7, docs]
+    summary: >-
+      `nasaq` runs in any folder with Claude Code-style options on Windows and Linux: positional
+      prompt, -p with piped input, -C, --permission-mode incl. bypass, --skip-permissions,
+      --allowed/ask/disallowed-tools rules, system prompt options, json output, --verbose, brand
+      colours with --theme/--color; /help and /mode bypass in sessions; install scripts; plan §3.4
+      (terminal and desktop over one engine) and ADR 0005.
+
+  - date: 2026-12-20
     title: MIT license, MIMAR method v1.1, local hub launcher
     branch: chore/license-mimar-hub-launcher
     areas: [repo, docs, hub]

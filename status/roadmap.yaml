@@ -15,7 +15,8 @@ milestones:
       - { title: "CI: fmt, clippy, tests on Windows + Linux; hub build; PR title check", status: in_progress, note: "Workflows written; first run happens when the GitHub repo exists" }
       - { title: "Releases: release-please + CLI archives for Windows and Linux", status: in_progress, note: "Configured; untested until first release" }
       - { title: "Owner hub app (apps/hub)", status: done, note: "Overview, canvas, roadmap, attention, notes, docs; static web export" }
-      - { title: "GitHub repository, rulesets and labels", status: blocked, note: "Needs the owner: see attention item A1" }
+      - { title: "GitHub repository, labels and merge settings", status: done, note: "github.com/Mohammed-A-Alharbi/nasaq (private)" }
+      - { title: "Branch rulesets for main and v* tags", status: blocked, note: "Needs GitHub Pro or a public repo: attention item A9" }
 
   - id: M0
     title: Kernel
@@ -31,6 +32,7 @@ milestones:
       - { title: "nasaq-platform: Windows + Linux backends (paths, secrets, IPC, process, shell)", status: todo }
       - { title: "nasaqd daemon with local IPC and event stream", status: todo }
       - { title: "Stage trait and pipeline engine with a dummy stage", status: todo }
+      - { title: "Terminal app: `nasaq` in any folder, --skip-permissions/bypass, tool rules, Claude Code-style options, brand colours, install scripts", status: done, note: "Windows verified end to end; Linux in CI" }
       - { title: "CLI: project new / list / open", status: todo }
       - { title: "Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme", status: todo }
       - { title: "Canvas C1: pan/zoom surface, static nodes and edges, minimap", status: todo }

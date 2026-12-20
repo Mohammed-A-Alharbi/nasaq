@@ -27,6 +27,7 @@ pub fn system_prompt(root: &Path, mode: Mode, shell: &str) -> String {
         Mode::Plan => "Mode: PLAN. You can only read. Investigate, then present a concrete step-by-step plan for the user to approve. Don't claim to have changed anything.",
         Mode::Ask => "Mode: ASK. Reads run freely; file changes and commands may need the user's approval.",
         Mode::Auto => "Mode: AUTO. Actions run without approval unless policy says otherwise. Be careful and stay within the task.",
+        Mode::Bypass => "Mode: BYPASS. The user turned off approvals: edits and commands run without asking, except what policy denies. Nobody reviews each step, so prefer reversible actions, stay inside the task and the workspace, and say plainly what you changed.",
     });
     let git = if root.join(".git").exists() { "yes" } else { "no" };
     s.push_str(&format!(

@@ -4,16 +4,14 @@ items:
   - id: A1
     kind: action
     priority: high
-    status: open
+    status: resolved
     title: Create the GitHub repository and push
     detail: >-
-      CI, rulesets and releases start working once the repo exists on GitHub. Create it
-      (private is fine), add it as `origin`, and push `main` plus the open branches.
-      Then apply the rulesets in docs/process/git-workflow.md.
-    commands:
-      - gh repo create nasaq --private --source . --remote origin
-      - git push -u origin main
-      - git push -u origin chore/repo-structure
+      CI, rulesets and releases start working once the repo exists on GitHub.
+    resolution: >-
+      Created github.com/Mohammed-A-Alharbi/nasaq (private, MIT) on 2026-12-20 and pushed main plus the
+      three open branches as stacked PRs. Squash-only merging, auto-delete branches, labels, Actions
+      permissions and Dependabot alerts are set. Rulesets are item A9.
 
   - id: A2
     kind: decision
@@ -88,3 +86,14 @@ items:
       The hub passes type checks, lint and the web build, and its pages were checked in a browser at
       phone and desktop sizes, in Night/Day and English/Arabic. A test runner (jest-expo) for the
       canvas layout and import/merge logic is the next step for it.
+
+  - id: A9
+    kind: decision
+    priority: medium
+    status: open
+    title: Branch protection needs GitHub Pro or a public repo
+    detail: >-
+      GitHub refuses rulesets on private repos for free accounts, so `main` is not protected yet: the
+      required checks and "no direct push" in docs/process/git-workflow.md are not enforced. Choose:
+      upgrade to Pro, make the repo public (MIT allows it; also enables build attestations), or stay
+      private and rely on the PR habit for now. Then apply the rulesets in git-workflow.md yourself.

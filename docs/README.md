@@ -7,7 +7,8 @@
 | [adr/](adr/) | Architecture decision records ([how to write one](adr/README.md)) |
 | [../brand/](../brand/) | [DESIGN-GUIDE.md](../brand/DESIGN-GUIDE.md), tokens, components, assets |
 | [../status/](../status/) | Source files for progress, attention items and the work log |
-| [../scripts/](../scripts/) | `hub.ps1` / `hub.sh`: start NASAQ Hub locally ([ADR 0004](adr/0004-local-hub-and-scripts.md)) |
+| [../scripts/](../scripts/) | `hub.*`: start NASAQ Hub locally; `install.*`: install the `nasaq` command ([ADR 0004](adr/0004-local-hub-and-scripts.md)) |
+| [../apps/cli/](../apps/cli/README.md) | The `nasaq` terminal app: install, options, permissions, tool rules |
 | [../apps/hub/](../apps/hub/README.md) | NASAQ Hub: pages, data sources, how to run and deploy |
 
 Add a new document to the matching folder and link it here in the same PR.
