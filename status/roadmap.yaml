@@ -65,7 +65,7 @@ milestones:
     exit: Install a Hirfa with a skill and an MCP server, connect a service, start the server with the secret injected; no secret in any file.
     items:
       - { title: "hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions", status: in_progress, note: "nasaq-warsha loads skills from project, NASAQ_HIRAF and the library; skill_read; install copies hiraf/. Enable/disable/versions to do" }
-      - { title: "Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web", status: in_progress }
+      - { title: "Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web", status: done, note: "Scripts tested on Windows and WSL; hosted Supabase/Cloudflare/GitHub steps not run against real accounts" }
       - { title: "image_view tool: pictures to vision-capable models", status: done }
       - { title: "Importers: SKILL.md folders, MCP JSON configs", status: todo }
       - { title: "Search index and capability summary", status: todo }

@@ -1,0 +1,14 @@
+[hirfa]
+id = "documents"
+name = "Documents"
+version = "0.1.0"
+description = "Read PDFs and images locally, and write Word documents with right-to-left Arabic support."
+license = "MIT"
+
+[provides]
+skills = ["skills/read-pdf", "skills/read-image", "skills/write-docx"]
+
+[requires]
+runtimes = { python = ">=3.10" }
+python_packages = ["pypdf", "pymupdf", "pillow", "python-docx"]
+tools = []

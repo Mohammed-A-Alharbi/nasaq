@@ -9,7 +9,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [F Foundations](#f-foundations) | repo | 6/8 |
 | [M0 Kernel](#m0-kernel) | L0 | 10/17 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/9 |
-| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 1/10 |
+| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 2/10 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
@@ -83,7 +83,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Status | Deliverable | Note |
 |---|---|---|
 | 🟡 in progress | hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions | nasaq-warsha loads skills from project, NASAQ_HIRAF and the library; skill_read; install copies hiraf/. Enable/disable/versions to do |
-| 🟡 in progress | Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web |  |
+| ✅ done | Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web | Scripts tested on Windows and WSL; hosted Supabase/Cloudflare/GitHub steps not run against real accounts |
 | ✅ done | image_view tool: pictures to vision-capable models |  |
 | ⚪ to do | Importers: SKILL.md folders, MCP JSON configs |  |
 | ⚪ to do | Search index and capability summary |  |

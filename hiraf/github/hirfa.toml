@@ -1,0 +1,12 @@
+[hirfa]
+id = "github"
+name = "GitHub"
+version = "0.1.0"
+description = "Create and maintain a GitHub repository with gh: branches, Conventional Commits, pull requests, CI, releases and Actions secrets."
+license = "MIT"
+
+[provides]
+skills = ["skills/github"]
+
+[requires]
+tools = ["git", "gh"]

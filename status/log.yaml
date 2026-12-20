@@ -1,6 +1,16 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: Built-in skills
+    branch: feat/hiraf-content
+    areas: [L2, docs]
+    summary: >-
+      hiraf/ gains five Hiraf with seven skills: read-pdf, read-image and write-docx (Python scripts,
+      Arabic right-to-left in Word), github, supabase (CLI v3), cloudflare (Wrangler v4) and
+      fullstack-web (Vite + React on a Worker, Supabase with RLS and magic links, GitHub CI and deploy).
+      Commands checked against the installed CLIs; scripts tested on Windows and Linux.
+
+  - date: 2026-12-20
     title: Skills loader, image viewing, projects and the engine for the desktop
     branch: feat/hiraf-skills
     areas: [L0, L2, L7, L8, docs]

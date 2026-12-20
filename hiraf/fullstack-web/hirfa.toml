@@ -1,0 +1,13 @@
+[hirfa]
+id = "fullstack-web"
+name = "Full-stack web app"
+version = "0.1.0"
+description = "Take a web app from an empty folder to production: Vite + React frontend and API on Cloudflare Workers, Supabase database and auth, GitHub repository and CI/CD."
+license = "MIT"
+
+[provides]
+skills = ["skills/fullstack-web"]
+
+[requires]
+runtimes = { node = ">=20" }
+tools = ["git", "gh", "npx", "docker"]

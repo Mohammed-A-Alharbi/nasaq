@@ -1,0 +1,13 @@
+[hirfa]
+id = "cloudflare"
+name = "Cloudflare"
+version = "0.1.0"
+description = "Build, run and deploy Cloudflare Workers with static assets, secrets, storage bindings and custom domains using Wrangler v4."
+license = "MIT"
+
+[provides]
+skills = ["skills/cloudflare"]
+
+[requires]
+runtimes = { node = ">=20" }
+tools = ["npx"]

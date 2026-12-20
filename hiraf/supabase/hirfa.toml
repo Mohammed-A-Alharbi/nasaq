@@ -1,0 +1,13 @@
+[hirfa]
+id = "supabase"
+name = "Supabase"
+version = "0.1.0"
+description = "Postgres, auth, row level security, migrations, generated types and edge functions on Supabase with the Supabase CLI v3."
+license = "MIT"
+
+[provides]
+skills = ["skills/supabase"]
+
+[requires]
+runtimes = { node = ">=20" }
+tools = ["npx", "docker"]
