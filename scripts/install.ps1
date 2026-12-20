@@ -19,18 +19,14 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
 cargo install --path (Join-Path $root 'apps\cli') --locked --force
 if ($LASTEXITCODE -ne 0) { throw 'cargo install failed' }
 
-# Skills (Hiraf): copy the repository's hiraf\ folder into the library NASAQ reads them from.
+# Skills (Hiraf): bring the library's built-in Hiraf up to date from the repository's hiraf\
+# folder. New or newer ones are copied; versions you installed yourself are kept.
 $hiraf = Join-Path $root 'hiraf'
+$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+$nasaq = Join-Path $cargoHome 'bin\nasaq.exe'
 if (Test-Path $hiraf) {
-    $data = if ($env:NASAQ_DATA) { $env:NASAQ_DATA } else { Join-Path $env:LOCALAPPDATA 'nasaq' }
-    $library = Join-Path $data 'warsha\hiraf'
-    New-Item -ItemType Directory -Force $library | Out-Null
-    Get-ChildItem $hiraf -Directory | ForEach-Object {
-        $target = Join-Path $library $_.Name
-        if (Test-Path $target) { Remove-Item -Recurse -Force $target }
-        Copy-Item -Recurse $_.FullName $target
-    }
-    Write-Host "Skills copied to $library"
+    & $nasaq hirfa sync $hiraf
+    if ($LASTEXITCODE -ne 0) { throw 'copying the skills failed' }
 }
 
 $bin = Join-Path $env:USERPROFILE '.cargo\bin'

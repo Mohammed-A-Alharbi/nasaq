@@ -4,6 +4,7 @@ import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
 import '../../state/workspace_session.dart';
 import '../context.dart';
+import '../setup/setup_checklist.dart';
 import '../widgets/app_prefs.dart';
 import '../widgets/markdown.dart' show InlineCodeText;
 import '../widgets/nasaq_icon.dart';
@@ -19,8 +20,11 @@ const builtInMode = 'ask';
 /// language and engine. Every value is read with `get_settings` and changed with `set_setting`;
 /// the engine edits the files.
 class SettingsView extends StatefulWidget {
-  const SettingsView({super.key, required this.session});
+  const SettingsView({super.key, required this.session, this.onOpenView});
   final WorkspaceSession session;
+
+  /// Opens the view a getting-started fix names.
+  final SetupViewOpener? onOpenView;
 
   @override
   State<SettingsView> createState() => _SettingsViewState();
@@ -129,6 +133,11 @@ class _SettingsViewState extends State<SettingsView> {
                     ),
                   ],
                 ),
+              ),
+              PrefSection(
+                title: s.getStarted,
+                lead: s.getStartedLead,
+                child: SetupChecklist(model: session.setup, titled: false, onOpenView: widget.onOpenView ?? (_) {}),
               ),
             ],
           ),
@@ -534,7 +543,7 @@ class _SettingsViewState extends State<SettingsView> {
             child: InlineCodeText(_errors['providers']!, style: context.text.bodySmall?.copyWith(color: t.danger)),
           ),
         const SizedBox(height: NasaqSpace.s3),
-        AddProviderForm(session: session, primary: false, onAdded: session.refreshSettings),
+        AddProviderForm(add: session.addProvider, primary: false, onAdded: session.refreshSettings),
       ],
     );
   }

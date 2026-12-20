@@ -152,7 +152,7 @@ class _ToolchainViewState extends State<ToolchainView> {
   Widget build(BuildContext context) {
     final s = context.s;
     return ListenableBuilder(
-      listenable: session,
+      listenable: Listenable.merge([session, session.setup]),
       builder: (context, _) => Align(
         alignment: AlignmentDirectional.topStart,
         child: ConstrainedBox(
@@ -225,6 +225,10 @@ class _ToolchainViewState extends State<ToolchainView> {
                 error: _errors[h.id],
                 onToggle: (on) => _toggle(h, on),
                 onAction: (a) => _act(h, a),
+                preparing: session.setup.running('env:${h.id}'),
+                prepareError: session.setup.errors['env:${h.id}'],
+                prepared: session.setup.prepared[h.id],
+                onPrepare: () => session.setup.prepareHirfa(h.id),
               ),
             ),
       ],
@@ -241,12 +245,22 @@ class _HirfaCard extends StatelessWidget {
     required this.error,
     required this.onToggle,
     required this.onAction,
+    required this.preparing,
+    required this.prepareError,
+    required this.prepared,
+    required this.onPrepare,
   });
   final HirfaInfo hirfa;
   final bool busy;
   final String? error;
   final ValueChanged<bool> onToggle;
   final ValueChanged<_HirfaAction> onAction;
+
+  /// Whether `prepare_hirfa_env` for it is running, why the last one failed, and what it did.
+  final bool preparing;
+  final String? prepareError;
+  final List<HirfaEnvResult>? prepared;
+  final VoidCallback onPrepare;
 
   List<PopupMenuEntry<_HirfaAction>> _menu(S s) {
     final h = hirfa;
@@ -379,10 +393,60 @@ class _HirfaCard extends StatelessWidget {
               if (h.capabilities.isNotEmpty) _ChipRow(label: s.capabilities, items: h.capabilities),
               if (h.connections.isNotEmpty) _ChipRow(label: s.connections, items: h.connections),
             ],
+            if (h.env.needsPackages && !off) _packages(context),
             if (h.note != null) NoticeLine(h.note!, danger: false, key: ValueKey('note-${h.id}')),
             if (error != null) NoticeLine(error!, danger: true, key: ValueKey('hirfa-error-${h.id}')),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Its packages: ready or not prepared, *Prepare packages* (or progress while it runs), and
+  /// packages that didn't install as a warning.
+  Widget _packages(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final env = hirfa.env;
+    final id = hirfa.id;
+    final secs = prepared?.where((r) => r.ok).fold<int>(0, (n, r) => n + r.secs);
+    return Padding(
+      padding: const EdgeInsets.only(top: NasaqSpace.s2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: NasaqSpace.s2,
+            runSpacing: NasaqSpace.s1,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TagChip(
+                env.ready ? s.packagesReady : s.packagesNotPrepared,
+                key: ValueKey('env-$id'),
+                bg: env.ready ? t.successSoft : t.warningSoft,
+                fg: env.ready ? t.success : t.warning,
+              ),
+              for (final p in env.packages) _MonoChip(p),
+              if (preparing)
+                Row(
+                  key: ValueKey('env-preparing-$id'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: NasaqSpace.s2),
+                    Text(s.preparingPackages, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+                  ],
+                )
+              else if (!env.ready)
+                OutlinedButton(key: ValueKey('prepare-$id'), onPressed: onPrepare, child: Text(s.preparePackages))
+              else if (secs != null && secs > 0)
+                Text(s.packagesPreparedIn(secs), style: context.text.bodySmall?.copyWith(color: t.textSubtle)),
+            ],
+          ),
+          if (env.failed.isNotEmpty)
+            NoticeLine(s.packagesFailed(env.failed.join(', ')), danger: false, key: ValueKey('env-failed-$id')),
+          if (prepareError != null) NoticeLine(prepareError!, danger: true, key: ValueKey('env-error-$id')),
+        ],
       ),
     );
   }

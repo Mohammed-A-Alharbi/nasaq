@@ -21,6 +21,10 @@
 // `remove_connection`, and the `cloud`, `pin.*`, `model.*` settings) are kept in memory: three
 // capabilities, a self-hosted and a cloud search connection, picked local before self-hosted
 // before cloud and never cloud under `cloud = never`.
+// Hiraf (`list_hiraf` and the install, on/off, pin, remove, verify and MCP import commands) are kept
+// in memory, each with its package state; `prepare_hirfa_env` takes two seconds per Hirfa and
+// `test_connection` answers after a moment. `setup_status` works the checklist out from the
+// provider, the packages, the search connections and the projects.
 
 import 'dart:async';
 import 'dart:convert';
@@ -586,6 +590,121 @@ class FakeServer {
         }
         _writeAtomic('$cwd/.nasaq/canvas/layout.json', jsonEncode(c['layout']));
         ok();
+      case 'list_hiraf':
+        emit({'type': 'hiraf', 'req': ?req, 'items': _hirafItems});
+      case 'inspect_hirfa' || 'install_hirfa':
+        final install = c['cmd'] == 'install_hirfa';
+        final (preview, problem) = _inspect('${c['source'] ?? ''}', '${c['scope'] ?? ''}');
+        if (preview == null) {
+          err(problem!);
+        } else if (!install) {
+          emit({'type': 'hirfa_preview', 'req': ?req, 'hirfa': preview});
+        } else if (preview['exists'] == true && c['replace'] != true) {
+          err('${preview['id']} ${preview['version']} is already installed there; replace it to install again');
+        } else {
+          _install(preview, '${c['scope']}');
+          emit({'type': 'hirfa_installed', 'req': ?req, 'hirfa': preview});
+        }
+      case 'set_hirfa_enabled':
+        final id = '${c['id']}';
+        if (_hirfa(id) == null) {
+          err('no Hirfa `$id` here (see `nasaq hirfa list`)');
+          break;
+        }
+        final on = c['enabled'] != false;
+        if (c['scope'] == 'project') {
+          _hirafProject[id] = on;
+        } else {
+          on ? _hirafOff.remove(id) : _hirafOff.add(id);
+        }
+        record(on ? 'hirfa.enabled' : 'hirfa.disabled', {'id': id, 'project': c['scope'] == 'project'});
+        ok();
+      case 'remove_hirfa':
+        final h = _hirfa('${c['id']}');
+        if (h == null || h['can_remove'] != true) {
+          err('`${c['id']}` can\'t be removed here');
+          break;
+        }
+        final version = c['version'] as String?;
+        final versions = (h['versions'] as List).cast<String>();
+        final removed = <String>[];
+        if (version != null && versions.length > 1) {
+          versions.remove(version);
+          removed.add('$_fakeLibrary/${h['id']}/$version');
+          if (h['version'] == version) {
+            h
+              ..['version'] = versions.first
+              ..['dir'] = '$_fakeLibrary/${h['id']}/${versions.first}';
+          }
+        } else {
+          _hiraf.remove(h);
+          removed.add('${h['folder']}');
+        }
+        record('hirfa.removed', {'id': h['id'], 'version': version});
+        emit({'type': 'ok', 'req': ?req, 'removed': removed});
+      case 'pin_hirfa':
+        final h = _hirfa('${c['id']}');
+        if (h == null || h['can_pin'] != true) {
+          err('only library Hiraf can be pinned');
+          break;
+        }
+        final version = (c['version'] as String?) ?? (h['versions'] as List).first as String;
+        if (!(h['versions'] as List).contains(version)) {
+          err('${h['id']} $version isn\'t installed');
+          break;
+        }
+        h
+          ..['pinned'] = version
+          ..['version'] = version
+          ..['dir'] = '$_fakeLibrary/${h['id']}/$version';
+        emit({
+          'type': 'ok',
+          'req': ?req,
+          'pin': {'id': h['id'], 'version': version, 'sha256': '9f3c${version.hashCode.toRadixString(16)}'},
+        });
+      case 'unpin_hirfa':
+        final h = _hirfa('${c['id']}');
+        if (h != null) {
+          final newest = (h['versions'] as List).first;
+          h
+            ..['pinned'] = null
+            ..['version'] = newest
+            ..['dir'] = '$_fakeLibrary/${h['id']}/$newest';
+        }
+        ok();
+      case 'verify_hiraf':
+        emit({
+          'type': 'hiraf_verified',
+          'req': ?req,
+          'items': [
+            for (final h in _hiraf.where((h) => h['pinned'] != null))
+              {'id': h['id'], 'version': h['pinned'], 'state': 'ok', 'detail': 'matches the lock'},
+          ],
+        });
+      case 'import_mcp':
+        final (items, problem) = _importMcp('${c['text'] ?? ''}', '${c['scope'] ?? ''}');
+        items == null ? err(problem!) : emit({'type': 'mcp_imported', 'req': ?req, 'items': items});
+      case 'test_connection':
+        final id = '${c['id']}';
+        final conn = _connections.where((x) => x['id'] == id).firstOrNull;
+        if (conn == null) {
+          err('no connection `$id`');
+        } else if (!_savedConnections.containsKey(id) && conn['kind'] != 'mcp') {
+          err('`$id` isn\'t set up (`nasaq connect add $id`)');
+        } else {
+          // Answered after a moment, like a server starting.
+          Future.delayed(const Duration(milliseconds: 800), () => emit(_tested(conn, req)));
+        }
+      case 'setup_status':
+        emit({'type': 'setup_status', 'req': ?req, ..._setupStatus()});
+      case 'prepare_hirfa_env':
+        final id = c['id'] as String?;
+        if (id != null && _hirfa(id) == null) {
+          err('no Hirfa `$id` here (see `nasaq hirfa list`)');
+          break;
+        }
+        // Takes a while, like installing packages; other commands are answered meanwhile.
+        _prepare(id).then((items) => emit({'type': 'hirfa_env_prepared', 'req': ?req, 'items': items}));
       case 'shutdown':
         return false;
       default:
@@ -817,6 +936,9 @@ class FakeServer {
     },
   ];
 
+  /// The connections the Hiraf define: the two search services, then imported MCP servers.
+  late final _connections = <Map<String, dynamic>>[..._connectionDefs];
+
   static const _connectionDefs = <Map<String, dynamic>>[
     {
       'id': 'searxng',
@@ -889,7 +1011,7 @@ class FakeServer {
   }
 
   List<Map<String, dynamic>> get _connectionItems => [
-    for (final c in _connectionDefs)
+    for (final c in _connections)
       {
         ...c,
         'connected': _savedConnections.containsKey(c['id']),
@@ -908,7 +1030,7 @@ class FakeServer {
 
   /// Saves a connection like the engine: plain fields take their default, a secret is required.
   String? _addConnection(String id, Map<String, dynamic> given) {
-    final def = _connectionDefs.where((c) => c['id'] == id).firstOrNull;
+    final def = _connections.where((c) => c['id'] == id).firstOrNull;
     if (def == null) return 'no installed Hirfa defines the connection `$id`';
     final fields = (def['fields'] as List).cast<Map<String, dynamic>>();
     for (final k in given.keys) {
@@ -929,6 +1051,341 @@ class FakeServer {
     _secretsSet.addAll(secrets);
     record('connection.added', {'id': id});
     return null;
+  }
+
+  // ---- Hiraf, packages and the getting-started checklist ----
+
+  static const _fakeLibrary = '~/.local/share/nasaq/hiraf';
+
+  /// The installed Hiraf (before on/off is applied): a library Hirfa with two versions whose
+  /// packages aren't prepared, and one from `NASAQ_HIRAF` whose packages are, with one that failed.
+  final _hiraf = <Map<String, dynamic>>[
+    {
+      'id': 'media',
+      'name': 'Media',
+      'version': '1.2.0',
+      'description': 'Read documents, search the web and make images.',
+      'source': 'library',
+      'dir': '$_fakeLibrary/media/1.2.0',
+      'folder': '$_fakeLibrary/media',
+      'can_pin': true,
+      'can_remove': true,
+      'versions': ['1.2.0', '1.1.0'],
+      'pinned': null,
+      'note': null,
+      'skills': ['pdf-reading'],
+      'capabilities': ['document.read', 'web.search', 'image.create'],
+      'connections': ['searxng', 'brave-search'],
+      'env': {
+        'state': 'missing',
+        'packages': ['pypdf', 'pillow'],
+        'failed': <String>[],
+        'python': null,
+      },
+    },
+    {
+      'id': 'dev-kit',
+      'name': 'Dev kit',
+      'version': '0.0.1',
+      'description': 'Tools for working on NASAQ itself.',
+      'source': 'env',
+      'dir': '/work/hiraf/dev-kit',
+      'folder': '/work/hiraf/dev-kit',
+      'can_pin': false,
+      'can_remove': false,
+      'versions': ['0.0.1'],
+      'pinned': null,
+      'note': null,
+      'skills': ['release-notes'],
+      'capabilities': <String>[],
+      'connections': <String>[],
+      'env': {
+        'state': 'ready',
+        'packages': ['weasyprint', 'markdown'],
+        'failed': ['weasyprint'],
+        'python': '~/.local/share/nasaq/envs/py-1a2b/bin/python',
+      },
+    },
+  ];
+
+  /// Hiraf turned off for every project, and this project's own choices.
+  final _hirafOff = <String>{};
+  final _hirafProject = <String, bool>{};
+
+  Map<String, dynamic>? _hirfa(String id) => _hiraf.where((h) => h['id'] == id).firstOrNull;
+
+  bool _hirfaOn(String id) => _hirafProject[id] ?? !_hirafOff.contains(id);
+
+  List<Map<String, dynamic>> get _hirafItems => [
+    for (final h in _hiraf)
+      {
+        ...h,
+        'enabled': _hirfaOn('${h['id']}'),
+        'disabled_everywhere': _hirafOff.contains(h['id']),
+        'project_enabled': _hirafProject[h['id']],
+        if (!_hirfaOn('${h['id']}')) ...{'skills': <String>[], 'capabilities': <String>[], 'connections': <String>[]},
+      },
+  ];
+
+  /// What a source would install: its id from the folder, file or repository name, version 1.0.0.
+  /// A source containing `fail` can't be read.
+  (Map<String, dynamic>?, String?) _inspect(String source, String scope) {
+    final name = source.split(RegExp(r'[\\/:]')).lastWhere((p) => p.isNotEmpty, orElse: () => '');
+    final base = name.replaceAll(RegExp(r'\.(zip|git)$'), '');
+    final id = _slug(base);
+    if (id.isEmpty || source.contains('fail')) {
+      return (null, "`$source` isn't a folder, a .zip file or a Git URL (https://, ssh:// or git@)");
+    }
+    final project = scope == 'project';
+    final have = _hirfa(id);
+    return (
+      {
+        'id': id,
+        'name': base,
+        'version': '1.0.0',
+        'description': 'Installed from $source.',
+        'skills': ['$id-skill'],
+        'capabilities': <Map<String, dynamic>>[],
+        'connections': <String>[],
+        'needs': ['python>=3.11'],
+        'imported': true,
+        'uses_cloud': false,
+        'destination': project ? '$cwd/.nasaq/hiraf/$id' : '$_fakeLibrary/$id/1.0.0',
+        'exists': have != null,
+      },
+      null,
+    );
+  }
+
+  void _install(Map<String, dynamic> p, String scope) {
+    final project = scope == 'project';
+    _hiraf.removeWhere((h) => h['id'] == p['id']);
+    _hiraf.add({
+      'id': p['id'],
+      'name': p['name'],
+      'version': p['version'],
+      'description': p['description'],
+      'source': project ? 'project' : 'library',
+      'dir': p['destination'],
+      'folder': project ? p['destination'] : '$_fakeLibrary/${p['id']}',
+      'can_pin': !project,
+      'can_remove': true,
+      'versions': project ? <String>[] : [p['version']],
+      'pinned': null,
+      'note': null,
+      'skills': p['skills'],
+      'capabilities': <String>[],
+      'connections': <String>[],
+      'env': {
+        'state': 'missing',
+        'packages': ['requests'],
+        'failed': <String>[],
+        'python': null,
+      },
+    });
+    record('hirfa.installed', {'id': p['id'], 'version': p['version']});
+  }
+
+  /// Imports each server of an MCP config as `mcp-<id>` with a connection; a header or env value
+  /// written as `${input:…}` makes it not connected, with that field missing.
+  (List<Map<String, dynamic>>?, String?) _importMcp(String text, String scope) {
+    Object? j;
+    try {
+      j = jsonDecode(text);
+    } on FormatException catch (e) {
+      return (null, 'not JSON: ${e.message}');
+    }
+    if (j is! Map) return (null, 'expected a JSON object with `mcpServers` or `servers`');
+    final servers = j['mcpServers'] ?? j['servers'] ?? (j['mcp'] is Map ? (j['mcp'] as Map)['servers'] : null);
+    if (servers is! Map || servers.isEmpty) return (null, 'no `mcpServers` or `servers` in this config');
+    final out = <Map<String, dynamic>>[];
+    for (final e in servers.entries) {
+      final id = _slug('${e.key}');
+      final v = e.value is Map ? (e.value as Map).cast<String, dynamic>() : <String, dynamic>{};
+      final values = <String, dynamic>{...?(v['env'] as Map?), ...?(v['headers'] as Map?)};
+      final missing = [
+        for (final f in values.entries)
+          if ('${f.value}'.contains(r'${input:')) f.key.toLowerCase(),
+      ];
+      final secrets = [
+        for (final f in values.entries)
+          if (!'${f.value}'.contains(r'${input:') &&
+              RegExp('key|token|secret|auth', caseSensitive: false).hasMatch(f.key))
+            f.key.toLowerCase(),
+      ];
+      _connections.removeWhere((c) => c['id'] == id);
+      _connections.add({
+        'id': id,
+        'name': e.key,
+        'docs': 'Imported MCP server.',
+        'hirfa': 'mcp-$id',
+        'kind': 'mcp',
+        'fields': [
+          for (final f in [...missing, ...secrets]) {'name': f, 'label': f, 'secret': true, 'default': null},
+        ],
+      });
+      if (missing.isEmpty) _savedConnections[id] = {};
+      _hiraf.removeWhere((h) => h['id'] == 'mcp-$id');
+      _hiraf.add({
+        'id': 'mcp-$id',
+        'name': '${e.key} (MCP)',
+        'version': '1.0.0',
+        'description': 'Imported MCP server.',
+        'source': scope == 'project' ? 'project' : 'library',
+        'dir': '$_fakeLibrary/mcp-$id/1.0.0',
+        'folder': '$_fakeLibrary/mcp-$id',
+        'can_pin': scope != 'project',
+        'can_remove': true,
+        'versions': ['1.0.0'],
+        'pinned': null,
+        'note': null,
+        'skills': <String>[],
+        'capabilities': ['mcp.$id'],
+        'connections': [id],
+        'env': {'state': 'none', 'packages': <String>[]},
+      });
+      out.add({
+        'id': id,
+        'name': e.key,
+        'hirfa': 'mcp-$id',
+        'capability': 'mcp.$id',
+        'transport': v.containsKey('url') ? 'http' : 'stdio',
+        'connected': missing.isEmpty,
+        'missing': missing,
+        'secrets': secrets,
+        'notes': [if (v['type'] == 'sse') 'SSE servers are reached over streamable HTTP.'],
+      });
+    }
+    record('mcp.imported', {'count': out.length});
+    return (out, null);
+  }
+
+  Map<String, dynamic> _tested(Map<String, dynamic> conn, Object? req) => {
+    'type': 'connection_tested',
+    'req': ?req,
+    'result': conn['kind'] == 'mcp'
+        ? {
+            'id': conn['id'],
+            'ok': true,
+            'kind': 'mcp',
+            'server': {'name': '${conn['name']}', 'version': '0.3.1', 'protocol': '2025-06-18'},
+            'tools': [
+              {'name': 'search', 'description': 'Search ${conn['name']}.'},
+              {'name': 'read', 'description': 'Read one item.'},
+            ],
+            'summary_updated': true,
+          }
+        : {'id': conn['id'], 'ok': true, 'kind': 'service', 'detail': 'answered a test search'},
+  };
+
+  /// Prepares the packages of [id] (every enabled Hirfa with packages when null), two seconds each.
+  Future<List<Map<String, dynamic>>> _prepare(String? id) async {
+    final out = <Map<String, dynamic>>[];
+    // A snapshot: an install or import may change the list while this waits.
+    final todo = _hiraf.where((h) => _hirfaOn('${h['id']}') && (id == null || h['id'] == id)).toList();
+    for (final h in todo) {
+      final env = (h['env'] as Map).cast<String, dynamic>();
+      if (env['state'] == 'none') continue;
+      await Future<void>.delayed(const Duration(seconds: 2));
+      h['env'] = {...env, 'state': 'ready', 'python': '~/.local/share/nasaq/envs/py-1a2b/bin/python'};
+      final item = {
+        'id': h['id'],
+        'kind': 'python',
+        'ok': true,
+        'dir': '~/.local/share/nasaq/envs/py-1a2b',
+        'failed': env['failed'] ?? <String>[],
+        'tool': 'uv',
+        'secs': 2,
+      };
+      record('hirfa.env.prepared', item);
+      out.add(item);
+    }
+    return out;
+  }
+
+  /// The getting-started checklist, worked out like `nasaq setup --json`.
+  Map<String, dynamic> _setupStatus() {
+    Map<String, dynamic> item(String id, String title, bool ok, String detail, Map<String, dynamic>? fix, bool req) => {
+      'id': id,
+      'title': title,
+      'ok': ok,
+      'detail': detail,
+      'fix': ok ? null : fix,
+      'required': req,
+    };
+    final connected = provider != null;
+    final missing = [
+      for (final h in _hiraf)
+        if (_hirfaOn('${h['id']}') && (h['env'] as Map)['state'] == 'missing') '${h['id']}',
+    ];
+    final search = _savedConnections.keys.where((k) => const ['searxng', 'brave-search'].contains(k)).toList();
+    final projects = _loadProjects().length;
+    final items = [
+      item(
+        'provider',
+        'Connect a model',
+        connected,
+        connected ? 'Connected: ${_providers.join(', ')}' : 'No model provider yet. Paste any API key (Anthropic, OpenAI, OpenRouter, Gemini, Groq…) or use a local Ollama.',
+        {'label': 'Paste an API key', 'command': 'nasaq provider add', 'view': 'settings'},
+        true,
+      ),
+      item(
+        'roles',
+        'Choose a model for each role',
+        connected,
+        connected
+            ? 'Every role has a model it can reach. Change any of them whenever you like.'
+            : 'Needs a model provider first.',
+        {'label': 'Open roles', 'command': 'nasaq role list', 'view': 'roles'},
+        false,
+      ),
+      item(
+        'skills',
+        'Prepare skill packages',
+        missing.isEmpty,
+        missing.isEmpty
+            ? '${_hiraf.length} skill packages ready; their libraries are installed once for every project.'
+            : "Not prepared yet: ${missing.join(', ')}. They get prepared the first time they're needed, or now in a minute or two.",
+        {
+          'label': 'Prepare now',
+          'command': 'nasaq hirfa env',
+          'action': {'cmd': 'prepare_hirfa_env'},
+        },
+        false,
+      ),
+      item(
+        'search',
+        'Connect web search',
+        search.isNotEmpty,
+        search.isEmpty
+            ? 'Agents can still read Stack Overflow and fetch pages. For general web search connect one: LangSearch (free), Brave Search, Tavily or your own SearXNG.'
+            : 'Using: ${search.join(', ')}',
+        {'label': 'Add a search key', 'command': 'nasaq connect add langsearch', 'view': 'capabilities'},
+        false,
+      ),
+      item(
+        'tools',
+        'Tools on this computer',
+        false,
+        'Missing: node (web apps, Cloudflare and Supabase). NASAQ can install them for you (per user) when a task needs them.',
+        null,
+        false,
+      ),
+      item(
+        'project',
+        'Open or create a project',
+        projects > 0,
+        projects > 0 ? '$projects project(s) registered.' : 'No projects yet.',
+        {'label': 'Create a project', 'command': 'nasaq project new "My app"', 'view': 'projects'},
+        false,
+      ),
+    ];
+    return {
+      'items': items,
+      'done': items.where((i) => i['ok'] == true).length,
+      'total': items.length,
+      'ready': items.every((i) => i['ok'] == true || i['required'] != true),
+    };
   }
 
   /// [rel] inside the project folder, or null when it leaves it.

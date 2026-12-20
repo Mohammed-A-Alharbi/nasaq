@@ -5,15 +5,21 @@ import 'package:flutter/material.dart';
 
 import '../../app.dart';
 import '../../brand/nasaq_theme.dart';
+import '../../engine/engine_link.dart';
 import '../../engine/engine_process.dart';
 import '../../engine/projects_cli.dart';
+import '../../engine/protocol.dart';
+import '../../state/editor_tabs.dart' show WorkspaceView;
 import '../../state/projects_model.dart';
 import '../../state/settings.dart';
+import '../../state/setup_model.dart';
 import '../context.dart';
+import '../setup/setup_checklist.dart';
 import '../widgets/app_prefs.dart';
 import '../widgets/mark.dart';
 import '../widgets/markdown.dart';
 import '../widgets/nasaq_icon.dart';
+import '../workspace/provider_forms.dart';
 import '../workspace/workspace_screen.dart';
 
 /// Asks the OS for a folder; null when cancelled. [confirm] labels the dialog's button.
@@ -22,12 +28,37 @@ typedef DirectoryPicker = Future<String?> Function(String confirm);
 /// The system folder dialog.
 Future<String?> systemDirectoryPicker(String confirm) => getDirectoryPath(confirmButtonText: confirm);
 
-/// Home: the registered projects, with Create project and Open folder.
+/// Starts an engine for the home screen with the `nasaq` binary [executable].
+typedef HomeEngineConnector = Future<EngineLink> Function(String executable);
+
+/// The folder the home screen's engine runs in: the user's home (it isn't a project).
+String homeFolder() => Platform.environment[Platform.isWindows ? 'USERPROFILE' : 'HOME'] ?? Directory.systemTemp.path;
+
+/// `nasaq serve --stdio` in [homeFolder], for the getting-started checklist.
+Future<EngineLink> startHomeEngine(String executable) => EngineProcess.start(executable, homeFolder());
+
+/// Home: the getting-started checklist while something isn't done, and the registered projects,
+/// with Create project and Open folder.
 class ProjectsScreen extends StatefulWidget {
-  const ProjectsScreen({super.key, this.pickDirectory = systemDirectoryPicker});
+  const ProjectsScreen({
+    super.key,
+    this.pickDirectory = systemDirectoryPicker,
+    this.connectEngine = startHomeEngine,
+    this.projectsCli = ProjectsCli.new,
+    this.openWorkspace,
+  });
 
   /// The folder dialog behind *Choose…*; tests replace it.
   final DirectoryPicker pickDirectory;
+
+  /// Starts the engine the checklist talks to; tests give a fake.
+  final HomeEngineConnector connectEngine;
+
+  /// Runs `nasaq project …`; tests give a fake.
+  final ProjectsCli Function(String executable) projectsCli;
+
+  /// Opens a project (at a view, for a checklist fix); defaults to pushing its workspace.
+  final Future<void> Function(BuildContext context, Project project, WorkspaceView? view)? openWorkspace;
 
   @override
   State<ProjectsScreen> createState() => _ProjectsScreenState();
@@ -37,6 +68,13 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
   ProjectsModel? _model;
   String? _exe;
 
+  /// The engine behind the checklist, and the checklist; null while it isn't running.
+  EngineLink? _engine;
+  SetupModel? _setup;
+
+  /// The owner asked to see the checklist even though it would be hidden.
+  bool _showSetup = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -44,24 +82,136 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     final exe = resolveEngine(settings.enginePath);
     if (_model == null) {
       _exe = exe;
-      _model = ProjectsModel(ProjectsCli(exe))..reload();
+      _model = ProjectsModel(widget.projectsCli(exe))..reload();
+      _startEngine(exe);
     } else if (exe != _exe) {
       _exe = exe;
       _model!
-        ..cli = ProjectsCli(exe)
+        ..cli = widget.projectsCli(exe)
         ..reload();
+      _startEngine(exe);
     }
   }
 
   @override
   void dispose() {
     _model?.dispose();
+    _stopEngine();
     super.dispose();
   }
 
-  Future<void> _open(Project p) async {
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => WorkspaceScreen(project: p)));
-    if (mounted) _model!.reload();
+  /// Starts the checklist's engine; if it can't start, the checklist stays hidden.
+  Future<void> _startEngine(String exe) async {
+    await _stopEngine();
+    final EngineLink link;
+    try {
+      link = await widget.connectEngine(exe);
+    } on EngineStartFailure {
+      return;
+    }
+    if (!mounted || exe != _exe) {
+      await link.close();
+      return;
+    }
+    final setup = SetupModel((c, timeout) => link.request(c, timeout: timeout))
+      ..lang = context.s.isArabic ? 'ar' : 'en';
+    setState(() {
+      _engine = link;
+      _setup = setup;
+    });
+    link.exited.then((_) {
+      if (!mounted || _engine != link) return;
+      setState(() {
+        _engine = null;
+        _setup = null;
+      });
+      setup.dispose();
+    });
+    await setup.refresh();
+  }
+
+  Future<void> _stopEngine() async {
+    final link = _engine;
+    final setup = _setup;
+    _engine = null;
+    _setup = null;
+    setup?.dispose();
+    await link?.close();
+  }
+
+  Future<void> _open(Project p, {WorkspaceView? view}) async {
+    final open = widget.openWorkspace;
+    if (open != null) {
+      await open(context, p, view);
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => WorkspaceScreen(project: p, initialView: view),
+        ),
+      );
+    }
+    if (mounted) {
+      _model!.reload();
+      // A provider, a connection or packages may have changed in the project.
+      _setup?.refresh();
+    }
+  }
+
+  /// A checklist fix's view: a provider key here, a new project, or a project's view.
+  Future<void> _openSetupView(String view) async {
+    if (view == 'projects') return _create();
+    if (view == 'settings') return _connectProvider();
+    final target = setupWorkspaceView(view);
+    final p = _model!.projects.where((p) => p.exists).firstOrNull;
+    if (target == null) return;
+    if (p == null) {
+      _toast(context.s.openProjectFirst);
+      return;
+    }
+    await _open(p, view: target);
+  }
+
+  /// Sends `add_provider` to the home engine.
+  Future<String?> _addProvider(String key, {String? provider}) async {
+    final link = _engine;
+    if (link == null) return context.s.engineStopped;
+    final r = await link.request(
+      EngineCommand.addProvider(key.trim(), provider: provider),
+      timeout: const Duration(seconds: 60),
+    );
+    return r is ErrorMessage ? r.message : null;
+  }
+
+  Future<void> _connectProvider() async {
+    final s = context.s;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(s.onboardTitle),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(s.onboardLead, style: context.text.bodyMedium?.copyWith(color: context.tokens.textMuted)),
+              const SizedBox(height: NasaqSpace.s4),
+              AddProviderForm(add: _addProvider, onAdded: () => Navigator.pop(context)),
+            ],
+          ),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(s.cancel))],
+      ),
+    );
+    await _setup?.refresh();
+  }
+
+  /// Whether the checklist shows: something required is missing, something isn't done and it
+  /// wasn't hidden, or the owner asked for it.
+  bool _setupShown(AppSettings settings) {
+    final m = _setup;
+    if (m == null || m.status == null) return false;
+    return _showSetup || m.shouldShow(hidden: settings.setupHidden);
   }
 
   void _toast(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -74,6 +224,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     if (r == null || !mounted) return;
     try {
       final p = await _model!.create(r.$1, path: r.$2);
+      _setup?.refresh();
       if (mounted) _open(p);
     } on ProjectsError catch (e) {
       _toast(e.message);
@@ -88,6 +239,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     if (dir == null || !mounted) return;
     try {
       final p = await _model!.add(dir);
+      _setup?.refresh();
       if (mounted) _open(p);
     } on ProjectsError catch (e) {
       _toast(e.message);
@@ -110,6 +262,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     if (ok != true) return;
     try {
       await _model!.remove(p);
+      _setup?.refresh();
     } on ProjectsError catch (e) {
       _toast(e.message);
     }
@@ -145,6 +298,18 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       : ThemeChoice.night,
                   icon: NasaqIcon(Theme.of(context).brightness == Brightness.dark ? 'sun' : 'moon'),
                 ),
+                if (_setup != null)
+                  ListenableBuilder(
+                    listenable: _setup!,
+                    builder: (context, _) => _setup!.status != null && !_setupShown(settings)
+                        ? IconButton(
+                            key: const ValueKey('show-setup'),
+                            tooltip: s.getStarted,
+                            onPressed: () => setState(() => _showSetup = true),
+                            icon: const NasaqIcon('help'),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
                 IconButton(
                   tooltip: s.appSettings,
                   onPressed: () => showAppSettings(context),
@@ -155,7 +320,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
           ),
           Expanded(
             child: ListenableBuilder(
-              listenable: _model!,
+              listenable: Listenable.merge([_model!, ?_setup]),
               builder: (context, _) => Align(
                 alignment: AlignmentDirectional.topCenter,
                 child: ConstrainedBox(
@@ -167,6 +332,17 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                       const SizedBox(height: NasaqSpace.s1),
                       Text(s.projectsLead, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
                       const SizedBox(height: NasaqSpace.s6),
+                      if (_setupShown(settings)) ...[
+                        SetupChecklist(
+                          model: _setup!,
+                          onOpenView: _openSetupView,
+                          onHide: () {
+                            setState(() => _showSetup = false);
+                            settings.setupHidden = true;
+                          },
+                        ),
+                        const SizedBox(height: NasaqSpace.s6),
+                      ],
                       Row(
                         children: [
                           FilledButton.icon(

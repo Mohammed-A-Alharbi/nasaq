@@ -610,6 +610,46 @@ class Network(ScriptCase):
         self.assertIn(f"{self.server.url}/about", urls)
         self.assertIn("https://example.com/x", urls)
 
+    def test_fetch_focus_returns_only_the_passages_asked_for_and_saves_the_rest(self):
+        sys.path.insert(0, str(HIRAF / "web" / "tools"))
+        try:
+            import fetch
+        finally:
+            sys.path.pop(0)
+        text = "# Intro\nWelcome.\n\n# Check symbols\nThe check symbol uses modulus 37.\n\n# History\nWritten in 2002."
+        part, kept = fetch.focused(text, "check symbol modulus", 1000)
+        self.assertEqual(kept, 1)
+        self.assertEqual(part, "# Check symbols\nThe check symbol uses modulus 37.")
+        self.assertEqual(fetch.focused(text, "the and", 1000), ("", 0))
+        result = self.run_script("web", "fetch.py", {"url": f"{self.server.url}/page", "allow_local": True,
+                                                     "focus": "body text"}, "web.fetch")
+        self.assertTrue(result["ok"], result)
+        self.assertIn("Body text & more.", result["text"])
+        self.assertNotIn("- item", result["text"])
+        saved = os.path.join(self.project, result["data"]["saved"])
+        self.assertIn("- item", open(saved, encoding="utf-8").read())
+
+    def test_chart_is_drawn_locally_as_shapes(self):
+        sys.path.insert(0, str(HIRAF / "images" / "tools"))
+        try:
+            import image_draw
+        finally:
+            sys.path.pop(0)
+        self.assertEqual([image_draw.label_number(v) for v in (64318.95, 1250000, 1540, 2.5, 0)],
+                         ["64.3k", "1.25M", "1,540", "2.5", "0"])
+        spec = image_draw.chart_spec({"type": "bar", "title": "Revenue", "labels": ["A", "B"], "values": [3, 5]})
+        texts = [s["text"] for s in spec["shapes"] if s["type"] == "text"]
+        self.assertIn("Revenue", texts)
+        self.assertEqual(sum(1 for s in spec["shapes"] if s["type"] == "rect"), 2)
+        with self.assertRaises(Exception):
+            image_draw.chart_spec({"labels": ["A", "B"], "values": [1]})
+        if importlib.util.find_spec("PIL"):
+            result = self.run_script("images", "image_draw.py", {"chart": {"type": "line", "labels": ["Jul", "Aug"],
+                                     "series": [{"name": "N", "values": [1, 2]}, {"name": "E", "values": [2, 1]}]},
+                                     "path": "c.png"}, "image.create")
+            self.assertTrue(result["ok"], result)
+            self.assertTrue(os.path.exists(os.path.join(self.project, "c.png")))
+
     def test_fetch_refuses_local_and_other_schemes(self):
         local = self.run_script("web", "fetch.py", {"url": f"{self.server.url}/page"})
         self.assertEqual((local["ok"], local["retry"]), (False, "no"))

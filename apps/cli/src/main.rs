@@ -15,6 +15,7 @@ mod roles;
 mod serve;
 mod session;
 mod settings_api;
+mod setup;
 mod store;
 mod style;
 mod transcript;
@@ -201,6 +202,14 @@ enum Command {
     },
     /// Check the local setup.
     Doctor,
+    /// The getting-started checklist: model, roles, skill packages, search, tools, a first project.
+    Setup {
+        #[arg(long)]
+        json: bool,
+        /// Language of the details: en (default) or ar.
+        #[arg(long, default_value = "en")]
+        lang: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -403,6 +412,9 @@ enum HirfaCmd {
         #[arg(long)]
         json: bool,
     },
+    /// Copy built-in Hiraf from a bundled `hiraf/` folder into the library (new or newer ones only;
+    /// versions you installed yourself are kept). Default: the `hiraf` folder next to `nasaq`.
+    Sync { dir: Option<PathBuf> },
     /// Install the Python and Node packages Hiraf need, once per user for every project (all
     /// Hiraf, or the ones named). Uses uv when it's installed, else venv + pip; npm for Node.
     Env {
@@ -490,6 +502,7 @@ async fn run() -> Result<()> {
     if let Some(dir) = &cli.cwd {
         std::env::set_current_dir(dir).with_context(|| format!("can't work in {}", dir.display()))?;
     }
+    hiraf::sync_from_release();
     let http = reqwest::Client::builder()
         .user_agent(concat!("nasaq/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(std::time::Duration::from_secs(15))
@@ -577,6 +590,15 @@ async fn run() -> Result<()> {
         Some(Command::Hirfa(cmd)) => hirfa_cmd(cmd),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
+        Some(Command::Setup { json, lang }) => {
+            let root = std::env::current_dir()?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&setup::status(&root, &lang)?)?);
+                Ok(())
+            } else {
+                setup::print(&root, &lang)
+            }
+        }
         None if cli.print => chat::headless(&http, headless_prompt(cli.prompt)?, opts).await,
         None => chat::interactive(&http, cli.prompt, opts).await,
     }
@@ -1502,6 +1524,27 @@ fn hirfa_cmd(cmd: HirfaCmd) -> Result<()> {
         HirfaCmd::Unpin { id } => {
             hiraf::unpin(&root, &id)?;
             println!("{id} follows the newest installed version again");
+        }
+        HirfaCmd::Sync { dir } => {
+            let dir = match dir {
+                Some(d) => d,
+                None => {
+                    hiraf::bundled_dir().ok_or_else(|| anyhow::anyhow!("no `hiraf` folder next to nasaq; name one"))?
+                }
+            };
+            for (id, version, action) in hiraf::sync(&dir)? {
+                let what = match action {
+                    nasaq_warsha::install::Synced::Added => paint(p().success, "added"),
+                    nasaq_warsha::install::Synced::Updated { from } => {
+                        paint(p().success, format!("updated from {from}"))
+                    }
+                    nasaq_warsha::install::Synced::Current => paint(p().muted, "up to date"),
+                    nasaq_warsha::install::Synced::Newer { installed } => {
+                        paint(p().muted, format!("kept {installed} (newer than the bundle)"))
+                    }
+                };
+                println!("{id} {version}: {what}");
+            }
         }
         HirfaCmd::Env { ids, json } => {
             if !json {

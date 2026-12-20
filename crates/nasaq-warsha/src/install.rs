@@ -463,6 +463,66 @@ fn remove_flat(dir: &Path) -> Result<(), InstallError> {
     Ok(())
 }
 
+/// What [`sync_bundled`] did with one bundled Hirfa.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Synced {
+    Added,
+    Updated {
+        from: String,
+    },
+    Current,
+    /// The library holds a newer version (installed by hand): left alone.
+    Newer {
+        installed: String,
+    },
+}
+
+/// Bring the library's built-in Hiraf up to date from a bundled `hiraf/` folder (next to the
+/// `nasaq` executable in a release, or the repository's for `scripts/install`).
+///
+/// Each bundled Hirfa lives flat at `<library>/<id>/` (other versions the user installed sit in
+/// subfolders and are never touched). It is copied when missing, replaced when the bundle is newer
+/// or the same version with different files, and left alone when the library's is newer.
+pub fn sync_bundled(bundled: &Path, library: &Path) -> Result<Vec<(String, String, Synced)>, InstallError> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(bundled) else { return Ok(out) };
+    let mut dirs: Vec<PathBuf> =
+        rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir() && !hidden(p)).collect();
+    dirs.sort();
+    for dir in dirs {
+        let Some(id) = dir.file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
+        let Some(version) = manifest_version(&dir, &id) else { continue };
+        let target = library.join(&id);
+        let action = match manifest_version(&target, &id) {
+            None => Synced::Added,
+            Some(have) => match compare_versions(&version, &have) {
+                Ordering::Greater => Synced::Updated { from: have },
+                Ordering::Less => Synced::Newer { installed: have },
+                Ordering::Equal => {
+                    if hash_dir(&dir).ok() == flat_hash(&target) {
+                        Synced::Current
+                    } else {
+                        Synced::Updated { from: have }
+                    }
+                }
+            },
+        };
+        if matches!(action, Synced::Added | Synced::Updated { .. }) {
+            if target.is_dir() {
+                remove_flat(&target)?;
+            }
+            copy_tree(&dir, &target, &mut (0, 0))?;
+        }
+        out.push((id, version, action));
+    }
+    Ok(out)
+}
+
+/// The hash of a flat install's own files, leaving out versioned subfolders.
+fn flat_hash(dir: &Path) -> Option<String> {
+    hash_files(dir, true).ok()
+}
+
 /// The installed versions of `id` under a library-style root, newest first.
 pub fn versions(root: &Path, id: &str) -> Vec<(String, PathBuf)> {
     let top = root.join(id);
@@ -516,8 +576,19 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
 /// SHA-256 over a Hirfa folder: every file's relative path and bytes, in sorted order, skipping
 /// what an install skips. The same folder on Windows and Linux gives the same hash.
 pub fn hash_dir(dir: &Path) -> Result<String, InstallError> {
+    hash_files(dir, false)
+}
+
+/// [`hash_dir`], optionally skipping top-level subfolders that are Hiraf of their own (versions).
+fn hash_files(dir: &Path, skip_versions: bool) -> Result<String, InstallError> {
     let mut files = Vec::new();
     walk(dir, dir, &mut files)?;
+    if skip_versions {
+        files.retain(|rel| match rel.split_once('/') {
+            Some((top, _)) => !dir.join(top).join("hirfa.toml").is_file(),
+            None => true,
+        });
+    }
     files.sort();
     let mut h = Sha256::new();
     for rel in files {
@@ -721,6 +792,34 @@ mod tests {
     fn write(p: &Path, text: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    #[test]
+    fn bundled_hiraf_are_added_updated_and_never_downgraded() {
+        let bundle = tempfile::tempdir().unwrap();
+        let lib = tempfile::tempdir().unwrap();
+        let write = |dir: &Path, v: &str, body: &str| {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(
+                dir.join("hirfa.toml"),
+                format!("[hirfa]\nid = \"docs\"\nname = \"D\"\nversion = \"{v}\"\n"),
+            )
+            .unwrap();
+            std::fs::write(dir.join("note.txt"), body).unwrap();
+        };
+        write(&bundle.path().join("docs"), "1.0.0", "a");
+        assert_eq!(sync_bundled(bundle.path(), lib.path()).unwrap()[0].2, Synced::Added);
+        assert_eq!(sync_bundled(bundle.path(), lib.path()).unwrap()[0].2, Synced::Current);
+        // A version the user installed by hand sits in a subfolder and survives updates.
+        write(&lib.path().join("docs").join("0.5.0"), "0.5.0", "mine");
+        assert_eq!(sync_bundled(bundle.path(), lib.path()).unwrap()[0].2, Synced::Current);
+        write(&bundle.path().join("docs"), "1.0.0", "changed");
+        assert!(matches!(sync_bundled(bundle.path(), lib.path()).unwrap()[0].2, Synced::Updated { .. }));
+        assert_eq!(std::fs::read_to_string(lib.path().join("docs/note.txt")).unwrap(), "changed");
+        assert!(lib.path().join("docs/0.5.0/hirfa.toml").is_file(), "the user's version stays");
+        write(&lib.path().join("docs"), "2.0.0", "newer");
+        assert!(matches!(sync_bundled(bundle.path(), lib.path()).unwrap()[0].2, Synced::Newer { .. }));
+        assert_eq!(std::fs::read_to_string(lib.path().join("docs/note.txt")).unwrap(), "newer");
     }
 
     #[test]

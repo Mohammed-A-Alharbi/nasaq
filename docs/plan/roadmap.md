@@ -8,7 +8,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 8/10 |
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
-| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 8/9 |
+| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 9/10 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 1/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
@@ -76,6 +76,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Status | Deliverable | Note |
 |---|---|---|
 | ✅ done | Paste-a-key onboarding and key detection |  |
+| ✅ done | Getting-started checklist: nasaq setup, /setup, engine setup_status; desktop Get started | Home screen (its own engine in the home folder) and Settings; fixes open a view, send prepare_hirfa_env or show the command; Toolchain shows each Hirfa's package state. Widget tests and the fake engine; not yet run against the real engine on Linux |
 | 🟡 in progress | Keys in the OS keychain (Windows Credential Manager, Linux Secret Service) | Windows verified; Linux runs in CI only |
 | ✅ done | Provider manifests: OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, local |  |
 | ✅ done | Streaming gateway with tool calls (OpenAI-compatible + native Anthropic) |  |

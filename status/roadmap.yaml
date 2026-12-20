@@ -55,6 +55,7 @@ milestones:
     exit: A test role returns schema-valid output and its cost is recorded.
     items:
       - { title: "Paste-a-key onboarding and key detection", status: done }
+      - { title: "Getting-started checklist: nasaq setup, /setup, engine setup_status; desktop Get started", status: done, note: "Home screen (its own engine in the home folder) and Settings; fixes open a view, send prepare_hirfa_env or show the command; Toolchain shows each Hirfa's package state. Widget tests and the fake engine; not yet run against the real engine on Linux" }
       - { title: "Keys in the OS keychain (Windows Credential Manager, Linux Secret Service)", status: in_progress, note: "Windows verified; Linux runs in CI only" }
       - { title: "Provider manifests: OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, local", status: done }
       - { title: "Streaming gateway with tool calls (OpenAI-compatible + native Anthropic)", status: done }

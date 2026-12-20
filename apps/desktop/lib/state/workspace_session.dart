@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../engine/engine_link.dart';
 import '../engine/protocol.dart';
+import 'setup_model.dart';
 import 'chat_items.dart';
 
 /// Where the engine process is.
@@ -174,6 +175,9 @@ class WorkspaceSession extends ChangeNotifier {
   /// The installed Hiraf from `list_hiraf`, and why the list couldn't be read.
   List<HirfaInfo>? hiraf;
   String? hirafError;
+
+  /// The getting-started checklist and preparing skill packages, over this engine.
+  late final setup = SetupModel(_request, onPrepared: refreshHiraf);
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -499,6 +503,8 @@ class WorkspaceSession extends ChangeNotifier {
         break;
       case HirfaPreviewMessage() || HirafVerifiedMessage() || McpImportedMessage() || ConnectionTestedMessage():
         break;
+      case SetupStatusMessage() || HirfaEnvPreparedMessage():
+        break;
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
       case ErrorMessage() || OkMessage() || UnknownMessage():
@@ -588,6 +594,10 @@ class WorkspaceSession extends ChangeNotifier {
   void refreshSkills() => _link?.send(EngineCommand.listSkills());
 
   void refreshRules() => _link?.send(EngineCommand.listRules());
+
+  /// Sends [c] and completes with its reply, or an error when the engine isn't running.
+  Future<EngineMessage> _request(EngineCommand c, Duration timeout) async =>
+      await _link?.request(c, timeout: timeout) ?? const ErrorMessage(message: 'The engine is not running.');
 
   /// Sends [c] and completes with its reply of type [T], or with the error.
   Future<(T?, String?)> _ask<T extends EngineMessage>(
@@ -680,14 +690,14 @@ class WorkspaceSession extends ChangeNotifier {
   /// error, or null.
   Future<String?> addConnection(String id, Map<String, String> values) async {
     final err = await _command(EngineCommand.addConnection(id, values), toast: false);
-    await Future.wait([refreshConnections(), refreshCapabilities()]);
+    await Future.wait([refreshConnections(), refreshCapabilities(), setup.refreshIfShown()]);
     return err;
   }
 
   /// Removes a connection and its secrets, then lists connections and capabilities again.
   Future<String?> removeConnection(String id) async {
     final err = await _command(EngineCommand.removeConnection(id), toast: false);
-    await Future.wait([refreshConnections(), refreshCapabilities()]);
+    await Future.wait([refreshConnections(), refreshCapabilities(), setup.refreshIfShown()]);
     return err;
   }
 
@@ -720,7 +730,12 @@ class WorkspaceSession extends ChangeNotifier {
   /// What a Hirfa provides depends on which are installed and on: lists them all again.
   Future<void> _afterHirafChange() async {
     if (skills != null) refreshSkills();
-    await Future.wait([refreshHiraf(), refreshConnections(), if (capabilities != null) refreshCapabilities()]);
+    await Future.wait([
+      refreshHiraf(),
+      refreshConnections(),
+      if (capabilities != null) refreshCapabilities(),
+      setup.refreshIfShown(),
+    ]);
   }
 
   /// Reads what [source] (a folder, a `.zip` or a Git URL) would install in [scope]; nothing is
@@ -795,7 +810,7 @@ class WorkspaceSession extends ChangeNotifier {
     final err = await _command(EngineCommand.removeProvider(name), toast: false);
     modelsByProvider.remove(name);
     refreshProviders();
-    await refreshSettings();
+    await Future.wait([refreshSettings(), setup.refreshIfShown()]);
     return err;
   }
 
@@ -903,6 +918,7 @@ class WorkspaceSession extends ChangeNotifier {
   Future<String?> setRole(String role, String? binding, {required String scope}) async {
     final err = await _command(EngineCommand.setRole(role, binding, scope: scope), toast: false);
     refreshRoles();
+    setup.refreshIfShown();
     return err;
   }
 
@@ -910,6 +926,7 @@ class WorkspaceSession extends ChangeNotifier {
   Future<String?> setRoute(String route, String? binding, {required String scope}) async {
     final err = await _command(EngineCommand.setRoute(route, binding, scope: scope), toast: false);
     refreshRoles();
+    setup.refreshIfShown();
     return err;
   }
 
@@ -944,6 +961,7 @@ class WorkspaceSession extends ChangeNotifier {
     if (err == null) {
       connected = true;
       refreshProviders();
+      setup.refreshIfShown();
       _notify();
     }
     return err;
@@ -997,6 +1015,7 @@ class WorkspaceSession extends ChangeNotifier {
     _detach();
     _notices.close();
     _alerts.close();
+    setup.dispose();
     super.dispose();
   }
 }

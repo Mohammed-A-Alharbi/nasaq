@@ -57,6 +57,15 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
   };
 }
 
+/// The workspace view a checklist fix names (`settings`, `roles`, `capabilities`), or null.
+WorkspaceView? setupWorkspaceView(String view) => switch (view) {
+  'settings' => WorkspaceView.settings,
+  'roles' => WorkspaceView.roles,
+  'capabilities' => WorkspaceView.capabilities,
+  'toolchain' => WorkspaceView.toolchain,
+  _ => null,
+};
+
 /// [rel] (a project path with `/`) under the project folder [root], in the folder's own separators.
 String absolutePath(String root, String rel) {
   final sep = root.contains('\\') ? '\\' : '/';
@@ -71,8 +80,18 @@ enum _AlertTarget { chat, board }
 /// an editor: the sidebar (views and the project's files) at the start, tabs of files and views
 /// in the middle, and the chat (with the inspector) at the end.
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key, required this.project, this.session, this.clipboard, this.pdfViewer});
+  const WorkspaceScreen({
+    super.key,
+    required this.project,
+    this.session,
+    this.clipboard,
+    this.pdfViewer,
+    this.initialView,
+  });
   final Project project;
+
+  /// A view to open beside the Board once the engine is ready (a fix on the home checklist).
+  final WorkspaceView? initialView;
 
   /// Reads the clipboard for pastes; tests replace it.
   final ClipboardReader? clipboard;
@@ -183,6 +202,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       tree.refresh();
       if (tabs.tabs.isEmpty) {
         tabs.openView(WorkspaceView.board);
+        final v = widget.initialView;
+        if (v != null && v != WorkspaceView.board) tabs.openView(v);
       } else {
         final v = tabs.activeView;
         if (v != null) _load(v);
@@ -219,6 +240,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       case WorkspaceView.settings:
         session.refreshProviders();
         session.refreshSettings();
+        session.setup.refresh();
     }
   }
 
@@ -432,8 +454,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     WorkspaceView.capabilities => CapabilitiesView(session: session),
     WorkspaceView.toolchain => ToolchainView(session: session),
     WorkspaceView.rules => RulesView(session: session),
-    WorkspaceView.settings => SettingsView(session: session),
+    WorkspaceView.settings => SettingsView(session: session, onOpenView: _openSetupView),
   };
+
+  /// A checklist fix's view: a workspace view, or `projects` (back to the home screen).
+  void _openSetupView(String view) {
+    final v = setupWorkspaceView(view);
+    if (v != null) {
+      tabs.openView(v);
+    } else if (view == 'projects') {
+      Navigator.of(context).maybePop();
+    }
+  }
 
   Widget _body(BuildContext context) {
     final t = context.tokens;

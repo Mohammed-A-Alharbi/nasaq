@@ -11,6 +11,7 @@ Local, no network. Needs Pillow.
 from __future__ import annotations
 
 import html
+import math
 import os
 import re
 from typing import Any
@@ -117,6 +118,107 @@ def rgba(value: Any, index: int | None, key: str) -> tuple[int, int, int, int] |
         where = f"shapes[{index}]." if index is not None else ""
         raise Fail(f"{where}{key}: '{value}' is not a colour (use a name like 'green' or hex like '#1a7f37')") from None
     return colour  # type: ignore[return-value]
+
+
+# Series colours in a fixed order (distinct for common colour-vision differences), then text and grid.
+CHART_COLOURS = ["#2b6cb0", "#dd6b20", "#2f855a", "#805ad5", "#b7791f", "#c53030"]
+CHART_INK, CHART_MUTED, CHART_GRID = "#1a202c", "#4a5568", "#e2e8f0"
+
+
+def nice_step(top: float) -> float:
+    """A round grid step that gives four or five lines up to `top`."""
+    if top <= 0:
+        return 1.0
+    raw = top / 5
+    power = 10 ** math.floor(math.log10(raw))
+    for m in (1, 2, 2.5, 5, 10):
+        if raw <= m * power:
+            return m * power
+    return 10 * power
+
+
+def label_number(v: float) -> str:
+    """Short axis and bar labels: 64318.95 -> 64.3k, 1250000 -> 1.25M, 1540 -> 1,540, 2.5 -> 2.5."""
+    def trim(x: str) -> str:
+        return x.rstrip("0").rstrip(".") if "." in x else x
+    if abs(v) >= 1_000_000:
+        return trim(f"{v / 1_000_000:.2f}") + "M"
+    if abs(v) >= 10_000:
+        return trim(f"{v / 1000:.1f}") + "k"
+    if v == int(v):
+        return f"{int(v):,}"
+    return trim(f"{v:.2f}")
+
+
+def chart_spec(chart: Any) -> dict[str, Any]:
+    """A bar or line chart as a drawing spec (rects, lines and text), so every output format works."""
+    if not isinstance(chart, dict):
+        raise Fail("chart must be an object: {type, labels, series or values, title}")
+    kind = chart.get("type", "bar")
+    if kind not in ("bar", "line"):
+        raise Fail("chart.type must be bar or line")
+    labels = [str(x) for x in chart.get("labels") or []]
+    series = chart.get("series")
+    if series is None and "values" in chart:
+        series = [{"name": chart.get("name") or "", "values": chart["values"]}]
+    if not labels or not isinstance(series, list) or not series:
+        raise Fail("chart needs labels and values (or series: [{name, values}])")
+    if len(series) > len(CHART_COLOURS):
+        raise Fail(f"a chart can show at most {len(CHART_COLOURS)} series")
+    for i, s in enumerate(series):
+        vals = s.get("values") if isinstance(s, dict) else None
+        if not isinstance(vals, list) or len(vals) != len(labels) or not all(isinstance(v, (int, float)) for v in vals):
+            raise Fail(f"series[{i}].values must be {len(labels)} numbers, one per label")
+    width, height = int(chart.get("width", 960)), int(chart.get("height", 540))
+    shapes: list[dict[str, Any]] = []
+    title = str(chart.get("title") or "")
+    top = 70 if title else 30
+    left, right, bottom = 90, 30, 80 + (30 if len(series) > 1 else 0)
+    plot_w, plot_h = width - left - right, height - top - bottom
+    if plot_w < 100 or plot_h < 80:
+        raise Fail("chart is too small; make width and height larger")
+    if title:
+        shapes.append({"type": "text", "x": width / 2, "y": 34, "text": title, "size": 26, "color": CHART_INK, "align": "center", "bold": True})
+    peak = max(max(s["values"]) for s in series)
+    step = nice_step(max(peak, 0))
+    ymax = step * math.ceil(max(peak, step) / step)
+    y = lambda v: top + plot_h - (v / ymax) * plot_h  # noqa: E731
+    lines = int(round(ymax / step))
+    for k in range(lines + 1):
+        v = k * step
+        shapes.append({"type": "line", "points": [[left, y(v)], [left + plot_w, y(v)]], "color": CHART_GRID if k else CHART_MUTED, "width": 1 if k else 2})
+        shapes.append({"type": "text", "x": left - 10, "y": y(v), "text": label_number(v), "size": 15, "color": CHART_MUTED, "align": "end"})
+    slot = plot_w / len(labels)
+    for i, lab in enumerate(labels):
+        shapes.append({"type": "text", "x": left + slot * (i + 0.5), "y": top + plot_h + 20, "text": lab, "size": 16, "color": CHART_INK, "align": "center"})
+    if kind == "bar":
+        group = slot * 0.7
+        bar = group / len(series)
+        for si, s in enumerate(series):
+            for i, v in enumerate(s["values"]):
+                x0 = left + slot * i + (slot - group) / 2 + si * bar
+                shapes.append({"type": "rect", "x": x0 + 1, "y": y(max(v, 0)), "w": max(bar - 2, 1), "h": max(abs(y(0) - y(v)), 1),
+                               "fill": CHART_COLOURS[si], "radius": 3})
+                if len(series) == 1 and chart.get("value_labels", True):
+                    shapes.append({"type": "text", "x": x0 + bar / 2, "y": y(max(v, 0)) - 14, "text": label_number(v), "size": 15, "color": CHART_INK, "align": "center"})
+    else:
+        for si, s in enumerate(series):
+            pts = [[left + slot * (i + 0.5), y(v)] for i, v in enumerate(s["values"])]
+            if len(pts) > 1:
+                shapes.append({"type": "line", "points": pts, "color": CHART_COLOURS[si], "width": 3})
+            for px, py in pts:
+                shapes.append({"type": "circle", "x": px, "y": py, "r": 5, "fill": CHART_COLOURS[si]})
+    if len(series) > 1:
+        x = left
+        for si, s in enumerate(series):
+            name = str(s.get("name") or f"Series {si + 1}")
+            shapes.append({"type": "rect", "x": x, "y": height - 32, "w": 16, "h": 16, "fill": CHART_COLOURS[si], "radius": 3})
+            shapes.append({"type": "text", "x": x + 24, "y": height - 24, "text": name, "size": 16, "color": CHART_INK, "align": "start"})
+            x += 40 + 10 * len(name)
+    for key in ("x_label", "y_label"):
+        if chart.get(key) and key == "x_label":
+            shapes.append({"type": "text", "x": left + plot_w / 2, "y": top + plot_h + 50, "text": str(chart[key]), "size": 15, "color": CHART_MUTED, "align": "center"})
+    return {"width": width, "height": height, "background": chart.get("background", "white"), "shapes": shapes}
 
 
 def check_spec(spec: Any) -> tuple[int, int]:
@@ -285,6 +387,11 @@ def check_svg_text(svg: str) -> str:
 
 def handle(ctx: hirfa_io.Context) -> dict[str, Any]:
     spec, svg, prompt = ctx.input.get("spec"), ctx.input.get("svg"), ctx.input.get("prompt")
+    chart = ctx.input.get("chart")
+    if chart is not None:
+        if spec is not None or svg:
+            raise Fail("give chart, spec or svg, not more than one")
+        spec = chart_spec(chart)
     if spec is not None and svg:
         raise Fail("give spec or svg, not both")
     from_prompt = False

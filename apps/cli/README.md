@@ -407,6 +407,7 @@ Type `/` to open the command list; ↑ ↓ and Enter (or Tab) to pick.
 | `/clear` | Start a new conversation and clear the screen (the old one stays saved) |
 | `/copy` | Copy the last answer |
 | `/usage` | Tokens and cost of each request in this session, and the conversation's total |
+| `/setup` | The getting-started checklist (also `nasaq setup`): model, role models, skill packages, web search, tools, a first project |
 | `/help` | Commands and keys |
 | `/exit` | Quit (also Ctrl+Q) |
 

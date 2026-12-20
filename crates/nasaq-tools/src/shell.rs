@@ -148,6 +148,13 @@ impl Tool for Run {
                 body.push_str("(no output)\n");
             }
             let mut body = truncate_middle(&body, MAX_OUTPUT_CHARS);
+            // Files the command printed in full (`cat`, `Get-Content`, `type`…) count as read, so
+            // changing them next doesn't need a separate fs_read.
+            for path in printed_files(script, &cwd, &body) {
+                if let Ok(real) = ctx.resolve(&path.to_string_lossy()) {
+                    ctx.mark_seen(&real);
+                }
+            }
             let code_str = code.map_or("killed".to_string(), |c| c.to_string());
             body.push_str(&format!("[exit code {code_str}, {secs:.1}s]"));
             ToolOutput { content: body, is_error: code != Some(0), images: Vec::new() }
@@ -155,11 +162,86 @@ impl Tool for Run {
     }
 }
 
+/// Most bytes a file may have to count as read from shell output.
+const PRINTED_MAX: u64 = 64 * 1024;
+
+/// Files named in `script` (plain paths or simple `*`/`?` globs, relative to `cwd`) whose whole
+/// text appears in `output`: the model has seen every line of them.
+fn printed_files(script: &str, cwd: &std::path::Path, output: &str) -> Vec<std::path::PathBuf> {
+    let flat = output.replace("\r\n", "\n");
+    let mut out = Vec::new();
+    let words = script.split(|c: char| c.is_whitespace() || matches!(c, ';' | '|' | '&' | '(' | ')' | ','));
+    for raw in words {
+        let word = raw.trim_matches(|c| matches!(c, '"' | '\'' | '`'));
+        if word.is_empty() || word.starts_with('-') || word.contains("://") || word.len() > 260 {
+            continue;
+        }
+        let candidates: Vec<std::path::PathBuf> = if word.contains(['*', '?']) {
+            let path = std::path::Path::new(word);
+            let (dir, pattern) = match (path.parent(), path.file_name()) {
+                (Some(d), Some(f)) => (cwd.join(d), f.to_string_lossy().to_string()),
+                _ => continue,
+            };
+            let Ok(glob) = globset::Glob::new(&pattern) else { continue };
+            let m = glob.compile_matcher();
+            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+            rd.filter_map(Result::ok)
+                .map(|e| e.path())
+                .filter(|p| p.file_name().is_some_and(|n| m.is_match(n)))
+                .collect()
+        } else {
+            vec![cwd.join(word)]
+        };
+        for path in candidates {
+            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            if !meta.is_file() || meta.len() > PRINTED_MAX || out.contains(&path) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let text = text.replace("\r\n", "\n");
+            let body = text.trim_end_matches('\n');
+            if !body.is_empty() && flat.contains(body) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use nasaq_platform::shell::ShellKind;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_file_printed_by_a_command_can_be_overwritten_next() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("stub.py"), "\"\"\"Not written yet.\"\"\"\n").unwrap();
+        let ctx = ToolContext::new(dir.path()).unwrap();
+        let write = || crate::fs::Write.execute(json!({"path": "stub.py", "content": "x = 1\n"}), &ctx);
+        // `cat` is Get-Content in PowerShell and itself in sh.
+        let out = Run.execute(json!({ "command": "cat stub.py" }), &ctx).await;
+        assert!(!out.is_error, "{}", out.content);
+        let out = write().await;
+        assert!(!out.is_error, "{}", out.content);
+        assert_eq!(std::fs::read_to_string(dir.path().join("stub.py")).unwrap(), "x = 1\n");
+    }
+
+    #[test]
+    fn files_printed_in_full_count_as_read() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("pm")).unwrap();
+        std::fs::write(d.path().join("pm/a.py"), "\"\"\"A stub.\"\"\"\n").unwrap();
+        std::fs::write(d.path().join("pm/b.py"), "line one\r\nline two\r\n").unwrap();
+        std::fs::write(d.path().join("pm/c.py"), "never printed\n").unwrap();
+        let output = "\"\"\"A stub.\"\"\"\nline one\nline two\n[exit code 0]";
+        let mut got = printed_files("Get-Content pm/*.py; cat 'pm/c.py' -n", d.path(), output);
+        got.sort();
+        assert_eq!(got, vec![d.path().join("pm/a.py"), d.path().join("pm/b.py")]);
+        // Part of a file isn't all of it.
+        assert!(printed_files("head -1 pm/b.py", d.path(), "line one\n").is_empty());
+    }
 
     #[tokio::test]
     async fn runs_and_reports_exit_code() {

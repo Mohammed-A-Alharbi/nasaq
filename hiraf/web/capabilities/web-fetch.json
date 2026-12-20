@@ -5,7 +5,8 @@
   "type": "object",
   "properties": {
     "url": { "type": "string", "description": "The page to fetch, e.g. \"https://example.com/docs\".", "pattern": "^https?://" },
-    "max_chars": { "type": "integer", "minimum": 500, "maximum": 500000, "description": "Longest text to return. Default 20000." },
+    "focus": { "type": "string", "description": "What you need from the page, e.g. \"check symbol table\". Returns only the passages about it (the whole text is saved to a file). Saves a lot of context on long pages." },
+    "max_chars": { "type": "integer", "minimum": 500, "maximum": 500000, "description": "Longest text to return. Default 8000; longer pages are saved whole to a file you can fs_read." },
     "allow_local": { "type": "boolean", "description": "true only when the user asked to fetch a local or private address (localhost, 192.168.x.x)." }
   },
   "required": ["url"],

@@ -553,6 +553,13 @@ class S {
     'متوقفة: لا تُستخدم مهاراتها وقدراتها واتصالاتها.',
   );
   String pinnedBadge(String version) => _('Pinned $version', 'مثبّتة على $version');
+  String get packagesReady => _('Packages ready', 'الحزم جاهزة');
+  String get packagesNotPrepared => _('Packages not prepared', 'الحزم غير مجهّزة');
+  String get preparePackages => _('Prepare packages', 'تجهيز الحزم');
+  String get preparingPackages => _('Preparing packages…', 'جارٍ تجهيز الحزم…');
+  String packagesFailed(String names) => _('Didn\'t install: $names', 'لم تُثبَّت: $names');
+  String packagesPreparedIn(int secs) => _('Prepared in ${secs}s.', 'جُهّزت في $secs ث.');
+
   String get otherVersions => _('Also installed:', 'مثبّت أيضًا:');
   String get hirfaActions => _('Versions and removal', 'الإصدارات والإزالة');
   String pinVersion(String version) => _('Pin $version', 'تثبيت $version');
@@ -760,6 +767,45 @@ class S {
   String engineVersion(String v) => _('nasaq $v, protocol 1', 'nasaq $v، البروتوكول 1');
   String get appSettings => _('App settings', 'إعدادات التطبيق');
   String get done => _('Close', 'إغلاق');
+
+  // Getting started
+  String get getStarted => _('Get started', 'البداية');
+  String get getStartedLead => _(
+    'What NASAQ needs to work well. Each step says what to do next; NASAQ checks them again after each change.',
+    'ما يحتاجه نسق ليعمل جيدًا. كل خطوة تقول ما تفعله بعدها، ويتحقق نسق منها مجددًا بعد كل تغيير.',
+  );
+  String setupProgress(int done, int total) => _('$done of $total done', 'اكتمل $done من $total');
+  String get setupReady => _('Ready. Everything required is done.', 'جاهز. اكتمل كل ما هو مطلوب.');
+  String get setupRequired => _('Required', 'مطلوب');
+  String get hideChecklist => _('Hide checklist', 'إخفاء القائمة');
+  String get checkAgain => _('Check again', 'تحقّق مجددًا');
+  String get runInTerminal => _('In a terminal:', 'في الطرفية:');
+  String get copyCommand => _('Copy command', 'نسخ الأمر');
+  String get commandCopied => _('Command copied.', 'نُسخ الأمر.');
+  String get preparingTakesMinutes =>
+      _('Preparing packages. The first time takes a few minutes.', 'جارٍ تجهيز الحزم. تستغرق المرة الأولى بضع دقائق.');
+  String get openProjectFirst => _('Open a project first.', 'افتح مشروعًا أولًا.');
+
+  /// A checklist item's title by its id; [fallback] is the engine's English title.
+  String setupTitle(String id, String fallback) => switch (id) {
+    'provider' => _('Connect a model', 'اربط نموذجًا'),
+    'roles' => _('Choose a model for each role', 'اختر نموذجًا لكل دور'),
+    'skills' => _('Prepare skill packages', 'جهّز حزم المهارات'),
+    'search' => _('Connect web search', 'اربط البحث في الويب'),
+    'tools' => _('Tools on this computer', 'الأدوات على هذا الجهاز'),
+    'project' => _('Open or create a project', 'افتح مشروعًا أو أنشئ واحدًا'),
+    _ => fallback,
+  };
+
+  /// A checklist item's fix button by item id; [fallback] is the engine's English label.
+  String setupFix(String id, String fallback) => switch (id) {
+    'provider' => _('Paste an API key', 'الصق مفتاح API'),
+    'roles' => _('Open roles', 'فتح الأدوار'),
+    'skills' => _('Prepare now', 'جهّزها الآن'),
+    'search' => _('Add a search key', 'أضف مفتاح بحث'),
+    'project' => _('Create a project', 'إنشاء مشروع'),
+    _ => fallback,
+  };
 
   // Onboarding
   String get onboardTitle => _('Connect a model provider', 'اربط مزوّد نماذج');

@@ -449,6 +449,11 @@ impl Live {
                     crate::settings_api::set(root, cmd["key"].as_str().unwrap_or(""), scope, cmd["value"].as_str())
                 })
                 .map(|from| json!({ "type": "ok", "from": from })),
+            "setup_status" => crate::setup::status(root, cmd["lang"].as_str().unwrap_or("en")).map(|s| {
+                let mut v = json!({ "type": "setup_status" });
+                v.as_object_mut().map(|o| s.as_object().map(|m| o.extend(m.clone())));
+                v
+            }),
             "list_capabilities" => crate::capabilities::list_capabilities(root, &reqwest::Client::new())
                 .map(|items| json!({ "type": "capabilities", "items": items })),
             "list_connections" => crate::capabilities::list_connections(root)

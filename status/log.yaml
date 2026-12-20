@@ -1,6 +1,36 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: Getting-started checklist; skills shipped with releases; one-folder packaging
+    branch: feat/onboarding
+    areas: [L2, L8, scripts, release, docs]
+    summary: >-
+      `nasaq setup`, `/setup` and the engine's setup_status give one checklist (model, role models,
+      skill packages, web search, tools, first project) with the step that fixes each item. Release
+      archives now carry the built-in Hiraf; nasaq copies them into the library on first run
+      (`nasaq hirfa sync`), never over a newer version the user installed. The install scripts use
+      the same sync, which fixes a bug where reinstalling deleted versions the user had installed.
+      scripts/package.ps1 and package.sh build dist/ folders with the engine, skills and desktop app. The
+      checklist's details come in Arabic when the app (or `nasaq setup --lang ar`) asks. Files a shell
+      command printed in full now count as read, so the next write to them isn't refused (b03 went
+      from 8 refused writes to none). web.fetch takes a `focus` and saves long pages to a file
+      instead of filling the conversation (b06), and image.create draws bar and line charts locally
+      (b10 had installed matplotlib for one chart).
+  - date: 2026-12-21
+    title: Desktop Get started checklist and Hirfa package state
+    branch: feat/desktop-onboarding
+    areas: [L8, desktop, docs]
+    summary: >-
+      The desktop app draws the engine's getting-started checklist (setup_status): a check or an
+      open circle per item, the title in English or Arabic, the engine's detail, and one action for
+      each item that isn't done: open the view it names, send its engine command (prepare_hirfa_env,
+      with progress until the reply) or show the terminal command to copy. It shows on the home
+      screen while something required is missing or until hidden, over an engine started in the
+      home folder, and in a project's Settings; it is read again after a provider, connection, role,
+      package or project change. The Toolchain shows each Hirfa's packages as ready or not prepared,
+      with Prepare packages and failed packages as a warning. The fake engine answers setup_status,
+      prepare_hirfa_env and every Hiraf command.
+  - date: 2026-12-21
     title: Shared per-user package environments for Hiraf; LangSearch search; portable tool schemas
     branch: feat/hiraf-envs
     areas: [L1, L2, L7, L8, hiraf, docs]

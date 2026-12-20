@@ -35,6 +35,7 @@ class AppSettings extends ChangeNotifier {
   bool _railCollapsed = false;
   double _chatWidth = defaultChatWidth;
   bool _chatOpen = true;
+  bool _setupHidden = false;
 
   static const defaultRailWidth = 232.0, minRailWidth = 180.0, maxRailWidth = 420.0, collapsedRailWidth = 60.0;
   static const defaultChatWidth = 420.0, minChatWidth = 300.0, maxChatWidth = 760.0;
@@ -63,6 +64,11 @@ class AppSettings extends ChangeNotifier {
   bool get chatOpen => _chatOpen;
   set chatWidth(double v) => _update(() => _chatWidth = v.clamp(minChatWidth, maxChatWidth));
   set chatOpen(bool v) => _update(() => _chatOpen = v);
+
+  /// Whether the owner hid the getting-started checklist on the home screen (it still shows while
+  /// something required is missing).
+  bool get setupHidden => _setupHidden;
+  set setupHidden(bool v) => _update(() => _setupHidden = v);
 
   void _update(void Function() f) {
     f();
@@ -94,6 +100,7 @@ class AppSettings extends ChangeNotifier {
     _railCollapsed = j['rail_collapsed'] == true;
     _chatWidth = size('chat_width', defaultChatWidth, minChatWidth, maxChatWidth);
     _chatOpen = j['chat_open'] != false;
+    _setupHidden = j['setup_hidden'] == true;
   }
 
   /// The JSON saved to disk.
@@ -106,6 +113,7 @@ class AppSettings extends ChangeNotifier {
     'rail_collapsed': _railCollapsed,
     'chat_width': _chatWidth,
     'chat_open': _chatOpen,
+    'setup_hidden': _setupHidden,
   };
 
   /// Writes the file atomically (temp file, then rename).

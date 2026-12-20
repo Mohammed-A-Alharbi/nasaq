@@ -162,6 +162,12 @@ List<Map<String, dynamic>> fakeHiraf() => [
     'skills': ['pdf-reading'],
     'capabilities': ['document.read', 'web.search', 'image.create'],
     'connections': ['searxng', 'brave-search'],
+    'env': {
+      'state': 'missing',
+      'packages': ['pypdf', 'pillow'],
+      'failed': <String>[],
+      'python': null,
+    },
   },
   {
     'id': 'shop-style',
@@ -179,6 +185,7 @@ List<Map<String, dynamic>> fakeHiraf() => [
     'skills': ['shop-copy'],
     'capabilities': <String>[],
     'connections': <String>[],
+    'env': {'state': 'none', 'packages': <String>[]},
   },
   {
     'id': 'dev-kit',
@@ -196,6 +203,71 @@ List<Map<String, dynamic>> fakeHiraf() => [
     'skills': <String>[],
     'capabilities': <String>[],
     'connections': <String>[],
+    'env': {
+      'state': 'ready',
+      'packages': ['weasyprint', 'markdown'],
+      'failed': ['weasyprint'],
+      'python': '/home/me/.local/share/nasaq/envs/py-1a2b/bin/python',
+    },
+  },
+];
+
+/// The getting-started checklist a [FakeLink] starts with, as `nasaq setup --json` prints it on a
+/// fresh install with one project: no provider (required), skill packages not prepared, no search.
+List<Map<String, dynamic>> fakeSetupItems({bool provider = false}) => [
+  {
+    'id': 'provider',
+    'title': 'Connect a model',
+    'ok': provider,
+    'required': true,
+    'detail': provider ? 'Connected: anthropic' : 'No model provider yet. Paste any API key (Anthropic, OpenAI, OpenRouter, Gemini, Groq…) or use a local Ollama.',
+    'fix': provider ? null : {'label': 'Paste an API key', 'command': 'nasaq provider add', 'view': 'settings'},
+  },
+  {
+    'id': 'roles',
+    'title': 'Choose a model for each role',
+    'ok': provider,
+    'required': false,
+    'detail': provider
+        ? 'Every role has a model it can reach. Change any of them whenever you like.'
+        : 'Needs a model provider first.',
+    'fix': {'label': 'Open roles', 'command': 'nasaq role list', 'view': 'roles'},
+  },
+  {
+    'id': 'skills',
+    'title': 'Prepare skill packages',
+    'ok': false,
+    'required': false,
+    'detail': "Not prepared yet: media. They get prepared the first time they're needed, or now in a minute or two.",
+    'fix': {
+      'label': 'Prepare now',
+      'command': 'nasaq hirfa env',
+      'action': {'cmd': 'prepare_hirfa_env'},
+    },
+  },
+  {
+    'id': 'search',
+    'title': 'Connect web search',
+    'ok': false,
+    'required': false,
+    'detail': 'Agents can still read Stack Overflow and fetch pages. For general web search connect one: LangSearch (free), Brave Search, Tavily or your own SearXNG.',
+    'fix': {'label': 'Add a search key', 'command': 'nasaq connect add langsearch', 'view': 'capabilities'},
+  },
+  {
+    'id': 'tools',
+    'title': 'Tools on this computer',
+    'ok': false,
+    'required': false,
+    'detail': 'Missing: node (web apps, Cloudflare and Supabase). NASAQ can install them for you (per user) when a task needs them.',
+    'fix': null,
+  },
+  {
+    'id': 'project',
+    'title': 'Open or create a project',
+    'ok': true,
+    'required': false,
+    'detail': '1 project(s) registered.',
+    'fix': null,
   },
 ];
 
@@ -327,6 +399,60 @@ class FakeLink implements EngineLink {
 
   /// What `test_connection` finds for an MCP connection: `server` and `tools`, or `error`.
   final mcpServers = <String, Map<String, dynamic>>{};
+
+  /// The getting-started checklist `setup_status` reports (see [fakeSetupItems]).
+  List<Map<String, dynamic>> setupItems = fakeSetupItems();
+
+  /// Holds `prepare_hirfa_env`'s reply back until it completes, to show progress.
+  Completer<void>? prepareGate;
+
+  /// Why preparing a Hirfa's packages fails, by id.
+  final prepareFailures = <String, String>{};
+
+  /// `setup_status`: [setupItems] with the counts and `ready`.
+  Map<String, dynamic> setupJson(String? req) => {
+    'type': 'setup_status',
+    'req': req,
+    'items': setupItems,
+    'done': setupItems.where((i) => i['ok'] == true).length,
+    'total': setupItems.length,
+    'ready': setupItems.every((i) => i['ok'] == true || i['required'] != true),
+  };
+
+  /// `prepare_hirfa_env`: every enabled Hirfa with packages (or just `id`) gets them, unless it is
+  /// in [prepareFailures]; the `skills` item is ticked once none is missing.
+  EngineMessage prepareEnv(Map<String, Object?> f, String? req) {
+    final id = f['id'] as String?;
+    if (id != null && _hirfa(id) == null) {
+      return ErrorMessage(req: req, message: 'no Hirfa `$id` here (see `nasaq hirfa list`)');
+    }
+    final items = <Map<String, dynamic>>[];
+    for (final h in hiraf.where((h) => hirfaOn(h['id'] as String) && (id == null || h['id'] == id))) {
+      final env = (h['env'] as Map?)?.cast<String, dynamic>();
+      if (env == null || env['state'] == 'none') continue;
+      final err = prepareFailures[h['id']];
+      if (err != null) {
+        items.add({'id': h['id'], 'kind': 'python', 'ok': false, 'error': err});
+        continue;
+      }
+      h['env'] = {...env, 'state': 'ready', 'python': '/home/me/.local/share/nasaq/envs/py-1a2b/bin/python'};
+      items.add({
+        'id': h['id'],
+        'kind': 'python',
+        'ok': true,
+        'dir': '/home/me/.local/share/nasaq/envs/py-1a2b',
+        'failed': env['failed'] ?? <String>[],
+        'tool': 'uv',
+        'secs': 42,
+      });
+    }
+    final missing = hiraf.any((h) => hirfaOn(h['id'] as String) && (h['env'] as Map?)?['state'] == 'missing');
+    for (final i in setupItems.where((i) => i['id'] == 'skills')) {
+      i['ok'] = !missing;
+      if (!missing) i['fix'] = null;
+    }
+    return EngineMessage.fromJson({'type': 'hirfa_env_prepared', 'req': req, 'items': items});
+  }
 
   /// Whether [id] is on here: this project's choice, else the one for every project.
   bool hirfaOn(String id) => hirafProject[id] ?? !hirafOffEverywhere.contains(id);
@@ -943,6 +1069,19 @@ class FakeLink implements EngineLink {
         return testConnection(f['id'] as String, req);
       case 'list_hiraf':
         return EngineMessage.fromJson({'type': 'hiraf', 'req': req, 'items': hirafItems});
+      case 'setup_status':
+        return EngineMessage.fromJson(setupJson(req));
+      case 'add_provider':
+        // A key ticks the provider, and the roles can reach a model.
+        for (final i in setupItems.where((i) => i['id'] == 'provider' || i['id'] == 'roles')) {
+          i
+            ..['ok'] = true
+            ..['detail'] = i['id'] == 'provider' ? 'Connected: anthropic' : 'Every role has a model it can reach.';
+          if (i['id'] == 'provider') i['fix'] = null;
+        }
+        return OkMessage(req);
+      case 'prepare_hirfa_env':
+        return prepareEnv(f, req);
       case 'inspect_hirfa':
         final (p, err) = inspect(f['source'] as String, f['scope'] as String);
         if (p == null) return ErrorMessage(req: req, message: err!);
@@ -1388,7 +1527,9 @@ class FakeLink implements EngineLink {
   @override
   Future<EngineMessage> request(EngineCommand command, {Duration timeout = const Duration(seconds: 30)}) async {
     sent.add(command);
-    final r = reply(command, 't${++_n}');
+    final req = 't${++_n}';
+    if (command.cmd == 'prepare_hirfa_env') await prepareGate?.future;
+    final r = reply(command, req);
     scheduleMicrotask(() => emit(r));
     return r;
   }

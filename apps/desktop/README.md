@@ -13,6 +13,17 @@ handling and rendering (highlighting, Markdown, PDF pages).
 
 ## What it does
 
+- **Get started** (home): the engine's getting-started checklist (`setup_status`), over an engine
+  the home screen starts in your home folder (`nasaq serve --stdio -C ~`). Each item has a check or
+  an open circle, its title (translated by `id`), the engine's detail as sent, and, when it isn't
+  done, one action: a fix with a `view` opens it (*Paste an API key* connects a provider right
+  there; *Create a project* opens the dialog; roles and capabilities open the most recent project
+  at that view), a fix with an `action` sends that engine command (*Prepare now* →
+  `prepare_hirfa_env`, with progress until the reply), otherwise the terminal `command` in Mono
+  with *Copy command*. The first open step is the filled button. It shows while something required
+  is missing, or something isn't done and you haven't hidden it (*Hide checklist*, once ready; the
+  help button in the top bar brings it back); it's read again after a provider, connection, role,
+  package or project change. An engine without `setup_status` shows no checklist.
 - **Projects** (home): every registered folder with its path and when it was last opened; missing
   folders are greyed out. *Create project* (name, optional folder; default `~/NasaqProjects/<slug>`),
   *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
@@ -113,6 +124,11 @@ handling and rendering (highlighting, Markdown, PDF pages).
     stage run shows a toast with *Open chat* / *Open board*. Successes close after 5 s; approvals and
     failures stay until dismissed, and an approval's toast goes when it is answered.
   - **Skills**: what `list_skills` returns.
+  - **Toolchain**: the installed Hiraf (`list_hiraf`) with on/off, pins, removal, installs with a
+    preview, MCP imports and tests, and each Hirfa's packages (`env`): *Packages ready* or *Packages
+    not prepared* with the package names, *Prepare packages* (`prepare_hirfa_env` with its `id`,
+    progress until the reply, then the list again), packages that didn't install as a warning, and
+    the engine's error when preparing fails.
   - **Capabilities** (القدرات): what the skills can do and how.
     - **Privacy**: the `cloud` setting as *Never* (nothing leaves this computer), *Ask first* (NASAQ
       asks before sending data to a cloud service or model) or *Allow*, with the same *Defaults (all
@@ -147,6 +163,8 @@ handling and rendering (highlighting, Markdown, PDF pages).
       keychain) and *Connect provider* (the key field is masked).
     - **This session**: the model and permission mode the open session uses now.
     - Theme (Night, Day, System), language (English, العربية), engine path, *Restart engine*.
+    - **Get started**: the same checklist for this project's engine; its fixes open the view in a
+      tab (or go back to the projects for *Create a project*).
   - First run without a provider (`ready.connected` is false): paste an API key, then choose a model.
   - If the engine can't start or exits: what happened, the last lines it wrote to stderr, and
     *Restart engine*.
@@ -206,7 +224,11 @@ and writes rule files in two layers (your defaults in `FAKE_NASAQ_HOME/defaults`
 its folder; starters, copies from the default, removal and a rough policy check), keeps settings
 (defaults in `FAKE_NASAQ_HOME/settings.json`, the project's in memory), removes providers for the run,
 lists and previews the real folder (`list_dir`, `read_file`: `.git` skipped, `.gitignore` names
-dimmed, secrets never read; `open_path` only logs), keeps the layout
+dimmed, secrets never read; `open_path` only logs), keeps two Hiraf in memory with their package
+state and answers every Hiraf command (install from any source name with a preview, on/off, pins,
+removal, `verify_hiraf`, `import_mcp`, `test_connection` after a moment), prepares packages in two
+seconds per Hirfa, works out `setup_status` from the provider, packages, search connections and
+projects, keeps the layout
 in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
 `retry` shows a retry, `slow` streams slowly. Projects it creates live in `FAKE_NASAQ_HOME`
 (default: the temp folder); `FAKE_NASAQ_DISCONNECTED=1` starts without a provider to show onboarding.
@@ -251,7 +273,11 @@ the explorer, preview and kept tabs, closing and cycling, the tab menu and every
 rules*, a folder that isn't a project, providers, and Arabic and Day; `test/capabilities_test.dart`
 parses `capabilities` and `connections` lines captured from the engine, the list with effects, picks
 and reasons, pin and unpin in both scopes, connecting and removing (secrets never shown again),
-privacy in both scopes, ability models, a folder that isn't a project, and Arabic at two widths.
+privacy in both scopes, ability models, a folder that isn't a project, and Arabic at two widths. `test/protocol_setup_test.dart` parses `setup_status`,
+`hirfa_env_prepared` and the Hiraf `env` from engine lines and covers the checklist model;
+`test/setup_test.dart` the home checklist (not ready, *Prepare now* with progress, a provider key,
+hiding and showing it, a fix opening a project's view, an engine without `setup_status`, Arabic,
+Day) and the one in Settings; `test/toolchain_test.dart` also the package state.
 
 ## Packages
 
@@ -292,10 +318,10 @@ lib/
   engine/                 protocol.dart (typed messages and commands), engine_link.dart (interface,
                           reply routing by req), engine_process.dart (child process, engine lookup),
                           projects_cli.dart (nasaq project …)
-  state/                  settings.dart, projects_model.dart, workspace_session.dart (the reducer),
+  state/                  settings.dart, projects_model.dart, setup_model.dart, workspace_session.dart (the reducer),
                           chat_items.dart
   l10n/strings.dart       English and Arabic side by side
-  ui/                     projects/, workspace/ (top bar, chat, composer, inspector, board, roles,
+  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, inspector, board, roles,
                           activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets

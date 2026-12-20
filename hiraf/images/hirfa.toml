@@ -37,7 +37,7 @@ input = "capabilities/image-read.json"
 
 [[provides.capability]]
 id = "image.create"
-summary = "Make an image file: shapes, icons, badges and simple diagrams drawn locally from a spec (free); photos and illustrations with an image model."
+summary = "Make an image file: bar and line charts, shapes, icons, badges and simple diagrams drawn locally (free); photos and illustrations with an image model."
 input = "capabilities/image-create.json"
 
   [[provides.capability.method]]

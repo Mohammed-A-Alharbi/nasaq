@@ -125,6 +125,7 @@ to the service is a later step.
 | `set_hirfa_enabled` | `id`, `enabled`, `scope` (`project` → this project's lock, else every project) | → `ok`; a project's choice wins over the library-wide one |
 | `remove_hirfa` | `id`, `version` (else every version), `scope` | → `ok` with `removed: [path]` |
 | `pin_hirfa` / `unpin_hirfa` | `id`, `version` (pin; else the newest installed) | → `ok` (`pin: {id, version, sha256}`); written to `.nasaq/hiraf.lock` |
+| `setup_status` | `lang?` (`en`, `ar`) | → `setup_status`: `{items, done, total, ready}`; each item `{id (provider\|roles\|skills\|search\|tools\|project), title, ok, required, detail, fix?: {label, command, action?: {cmd}, view?}}`. The getting-started checklist; `ready` once every required item is done |
 | `prepare_hirfa_env` | `id?` | → `hirfa_env_prepared`: `items` of `{id, kind (python\|node), ok, dir, failed, tool, secs}` or `{id, kind, ok: false, error}`. Installs the Hiraf's packages once per user (all enabled Hiraf when `id` is left out); can take minutes |
 | `verify_hiraf` | | → `hiraf_verified`: `items` of `{id, version, state (ok\|missing\|changed\|unreadable), detail}` for the project's pins |
 | `list_dir` | `path` (relative; `""` for the project folder) | → `dir` (also while busy). Only inside the project |

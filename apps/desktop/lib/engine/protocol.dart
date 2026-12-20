@@ -199,6 +199,17 @@ sealed class EngineMessage {
         req: _optStr(j, 'req'),
         items: [for (final h in _objects(j, 'items')) HirfaInfo.fromJson(h)],
       ),
+      'setup_status' => SetupStatusMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final i in _objects(j, 'items')) SetupItem.fromJson(i)],
+        done: _int(j, 'done'),
+        total: _int(j, 'total'),
+        ready: _bool(j, 'ready'),
+      ),
+      'hirfa_env_prepared' => HirfaEnvPreparedMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final i in _objects(j, 'items')) HirfaEnvResult.fromJson(i)],
+      ),
       'hirfa_preview' || 'hirfa_installed' => HirfaPreviewMessage(
         req: _optStr(j, 'req'),
         hirfa: HirfaPreview.fromJson(j['hirfa'] is Map ? (j['hirfa'] as Map).cast<String, dynamic>() : const {}),
@@ -938,6 +949,7 @@ final class HirfaInfo {
     this.skills = const [],
     this.capabilities = const [],
     this.connections = const [],
+    this.env = HirfaEnv.none,
   });
   factory HirfaInfo.fromJson(Map<String, dynamic> j) => HirfaInfo(
     id: _str(j, 'id'),
@@ -958,6 +970,7 @@ final class HirfaInfo {
     skills: _strings(j, 'skills'),
     capabilities: _strings(j, 'capabilities'),
     connections: _strings(j, 'connections'),
+    env: j['env'] is Map ? HirfaEnv.fromJson((j['env'] as Map).cast<String, dynamic>()) : HirfaEnv.none,
   );
   final String id, name, version, description;
 
@@ -993,6 +1006,147 @@ final class HirfaInfo {
 
   /// What it provides (empty while it is off).
   final List<String> skills, capabilities, connections;
+
+  /// Whether its Python and Node packages are prepared.
+  final HirfaEnv env;
+}
+
+/// Whether a Hirfa's packages are prepared (`list_hiraf` `env`); they are installed once per user
+/// and shared by every project.
+final class HirfaEnv {
+  const HirfaEnv({this.state = 'none', this.packages = const [], this.failed = const [], this.python});
+  factory HirfaEnv.fromJson(Map<String, dynamic> j) => HirfaEnv(
+    state: _str(j, 'state', 'none'),
+    packages: _strings(j, 'packages'),
+    failed: _strings(j, 'failed'),
+    python: _optStr(j, 'python'),
+  );
+
+  /// A Hirfa that needs no packages.
+  static const none = HirfaEnv();
+
+  /// `none` (it needs no packages), `ready` or `missing` (not prepared yet).
+  final String state;
+
+  /// The Python and Node packages it needs.
+  final List<String> packages;
+
+  /// Packages that didn't install when it was prepared.
+  final List<String> failed;
+
+  /// The Python of its environment, once prepared.
+  final String? python;
+
+  bool get needsPackages => state != 'none';
+  bool get ready => state == 'ready';
+}
+
+/// What preparing one package set did (`prepare_hirfa_env`): where it is, which packages failed
+/// and how long it took, or the [error].
+final class HirfaEnvResult {
+  const HirfaEnvResult({
+    required this.id,
+    this.kind = 'python',
+    this.ok = false,
+    this.dir,
+    this.failed = const [],
+    this.tool,
+    this.secs = 0,
+    this.error,
+  });
+  factory HirfaEnvResult.fromJson(Map<String, dynamic> j) => HirfaEnvResult(
+    id: _str(j, 'id'),
+    kind: _str(j, 'kind', 'python'),
+    ok: _bool(j, 'ok'),
+    dir: _optStr(j, 'dir'),
+    failed: _strings(j, 'failed'),
+    tool: _optStr(j, 'tool'),
+    secs: _int(j, 'secs'),
+    error: _optStr(j, 'error'),
+  );
+
+  /// The Hirfa it belongs to.
+  final String id;
+
+  /// `python` or `node`.
+  final String kind;
+  final bool ok;
+  final String? dir;
+
+  /// Packages that didn't install.
+  final List<String> failed;
+
+  /// The installer used, such as `uv` or `pip`.
+  final String? tool;
+  final int secs;
+  final String? error;
+}
+
+/// Reply to `prepare_hirfa_env`, sent when every package set is done.
+final class HirfaEnvPreparedMessage extends EngineMessage {
+  const HirfaEnvPreparedMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<HirfaEnvResult> items;
+}
+
+/// The step that fixes a setup item: a [label], the terminal [command], and for the app an engine
+/// command to send ([actionCmd]) or a view to open ([view]: `settings`, `roles`, `capabilities`,
+/// `projects`).
+final class SetupFix {
+  const SetupFix({this.label = '', this.command = '', this.actionCmd, this.view});
+  factory SetupFix.fromJson(Map<String, dynamic> j) => SetupFix(
+    label: _str(j, 'label'),
+    command: _str(j, 'command'),
+    actionCmd: j['action'] is Map ? _optStr((j['action'] as Map).cast<String, dynamic>(), 'cmd') : null,
+    view: _optStr(j, 'view'),
+  );
+  final String label, command;
+  final String? actionCmd, view;
+}
+
+/// One row of the getting-started checklist (`setup_status`). [title] and [detail] are the
+/// engine's English; the app translates titles by [id].
+final class SetupItem {
+  const SetupItem({
+    required this.id,
+    this.title = '',
+    this.ok = false,
+    this.required = false,
+    this.detail = '',
+    this.fix,
+  });
+  factory SetupItem.fromJson(Map<String, dynamic> j) => SetupItem(
+    id: _str(j, 'id'),
+    title: _str(j, 'title', _str(j, 'id')),
+    ok: _bool(j, 'ok'),
+    required: _bool(j, 'required'),
+    detail: _str(j, 'detail'),
+    fix: j['fix'] is Map ? SetupFix.fromJson((j['fix'] as Map).cast<String, dynamic>()) : null,
+  );
+
+  /// `provider`, `roles`, `skills`, `search`, `tools` or `project`.
+  final String id;
+  final String title;
+  final bool ok;
+
+  /// Whether NASAQ can't work until it is done.
+  final bool required;
+  final String detail;
+  final SetupFix? fix;
+}
+
+/// Reply to `setup_status`: the getting-started checklist; [ready] once every required item is done.
+final class SetupStatusMessage extends EngineMessage {
+  const SetupStatusMessage({this.req, required this.items, this.done = 0, this.total = 0, this.ready = false});
+  @override
+  final String? req;
+  final List<SetupItem> items;
+  final int done, total;
+  final bool ready;
+
+  /// Whether every item is done, required or not.
+  bool get allDone => items.every((i) => i.ok);
 }
 
 /// Reply to `list_hiraf`.
@@ -1757,6 +1911,13 @@ final class EngineCommand {
 
   /// Remove this project's pin on a Hirfa → `ok`.
   factory EngineCommand.unpinHirfa(String id) => EngineCommand('unpin_hirfa', {'id': id});
+
+  /// Ask for the getting-started checklist → `setup_status`, with details in [lang] (`en`, `ar`).
+  factory EngineCommand.setupStatus({String? lang}) => EngineCommand('setup_status', {'lang': ?lang});
+
+  /// Install the packages of Hirfa [id] (every enabled Hirfa when null), once per user →
+  /// `hirfa_env_prepared` when done; it can take minutes.
+  factory EngineCommand.prepareHirfaEnv({String? id}) => EngineCommand('prepare_hirfa_env', {'id': ?id});
 
   /// Check the project's pins → `hiraf_verified`.
   factory EngineCommand.verifyHiraf() => const EngineCommand('verify_hiraf');

@@ -22,6 +22,13 @@
    check with `gh attestation verify <file> --repo <owner>/nasaq`. (Attestations on private repositories
    need GitHub Enterprise Cloud, so the step is skipped there.)
 
+Each archive holds `nasaq`, `README.md`, `LICENSE` and the built-in skills in `hiraf/`; `nasaq`
+copies those into the user's library on first run (`nasaq hirfa sync`), never over a newer version
+the user installed.
+
+The desktop app isn't built by the release workflow yet. `scripts/package.ps1` / `package.sh` build a
+complete local bundle (engine, skills and desktop app) in `dist/`.
+
 Nothing is released by pushing a tag by hand.
 
 ## Channels

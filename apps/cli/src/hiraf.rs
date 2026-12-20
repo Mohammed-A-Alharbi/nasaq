@@ -142,6 +142,43 @@ pub fn list(root: &Path) -> Vec<Value> {
         .collect()
 }
 
+/// The `hiraf` folder shipped next to the `nasaq` executable in a release, if there is one.
+pub fn bundled_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.join("hiraf");
+    dir.is_dir().then_some(dir)
+}
+
+/// Copy `bundled` Hiraf into the library: new or newer ones only.
+pub fn sync(bundled: &Path) -> Result<Vec<(String, String, nasaq_warsha::install::Synced)>> {
+    let lib = nasaq_warsha::library_dir().ok_or_else(|| anyhow::anyhow!("no data folder for the library"))?;
+    std::fs::create_dir_all(&lib).with_context(|| format!("creating {}", lib.display()))?;
+    Ok(nasaq_warsha::install::sync_bundled(bundled, &lib)?)
+}
+
+/// On every start: when `nasaq` was unpacked from a release with a `hiraf` folder beside it, keep
+/// the library's built-in Hiraf in step with it. Runs only when the bundle changed (a stamp holds
+/// the executable's path and time); failures are ignored, the library just stays as it was.
+pub fn sync_from_release() {
+    let Some(dir) = bundled_dir() else { return };
+    let Some(lib) = nasaq_warsha::library_dir() else { return };
+    let stamp_file = lib.join(".bundled");
+    let exe_time = std::env::current_exe()
+        .ok()
+        .and_then(|e| std::fs::metadata(e).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let stamp = format!("{}|{exe_time}", dir.display());
+    if std::fs::read_to_string(&stamp_file).is_ok_and(|s| s == stamp) {
+        return;
+    }
+    if sync(&dir).is_ok() {
+        let _ = std::fs::write(&stamp_file, stamp);
+    }
+}
+
 /// Whether a Hirfa's packages are prepared: `{state: none|ready|missing, packages, failed, python}`.
 fn env_state(r: &nasaq_warsha::Requires) -> Value {
     use nasaq_warsha::env::{Kind, find};

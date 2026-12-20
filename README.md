@@ -43,8 +43,25 @@ nasaq -p "How is this project structured?" --permission-mode plan
 nasaq --help                          # every option
 ```
 
-All options: [apps/cli/README.md](apps/cli/README.md). A desktop app over the same engine comes in M0
-([pipeline.md §3.4](docs/plan/pipeline.md)).
+`nasaq setup` (or `/setup` in a session) shows what's left to set up: a model, role models, skill
+packages, web search, tools and a first project. All options: [apps/cli/README.md](apps/cli/README.md).
+
+## The desktop app, and one folder to hand out
+
+The desktop app ([apps/desktop](apps/desktop/README.md)) draws the same engine: projects, chat, files,
+roles, skills and connections, in Arabic and English. To build one folder with everything (engine,
+built-in skills, desktop app) and a zip of it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\package.ps1    # dist\nasaq-<version>-windows-x64.zip
+```
+
+```bash
+scripts/package.sh                                             # dist/nasaq-<version>-linux-x64.tar.gz
+```
+
+Unzip anywhere and run `nasaq_desktop` (or `nasaq` in a terminal). On first run NASAQ copies the
+bundled skills into the user's library; nothing needs admin rights.
 
 The CLI stores keys in the OS keychain (Windows Credential Manager, Linux Secret Service) and works
 with OpenRouter, OpenAI, Anthropic, Google Gemini, Groq, xAI, DeepSeek, Mistral, Ollama, LM Studio and

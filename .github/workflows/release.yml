@@ -50,14 +50,19 @@ jobs:
         run: |
           $name = "nasaq-$env:TAG-${{ matrix.target }}"
           New-Item -ItemType Directory $name | Out-Null
-          Copy-Item target/${{ matrix.target }}/release/nasaq.exe, README.md $name
+          Copy-Item target/${{ matrix.target }}/release/nasaq.exe, README.md, LICENSE $name
+          # Built-in skills beside nasaq: copied into the user's library on first run.
+          Copy-Item -Recurse hiraf "$name/hiraf"
+          Remove-Item -Recurse -Force "$name/hiraf/tests"
           Compress-Archive $name "$name.zip"
           "ARCHIVE=$name.zip" | Out-File -Append $env:GITHUB_ENV
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
           name="nasaq-$TAG-${{ matrix.target }}"
-          mkdir "$name" && cp target/${{ matrix.target }}/release/nasaq README.md "$name/"
+          mkdir "$name" && cp target/${{ matrix.target }}/release/nasaq README.md LICENSE "$name/"
+          # Built-in skills beside nasaq: copied into the user's library on first run.
+          cp -R hiraf "$name/hiraf" && rm -rf "$name/hiraf/tests"
           tar czf "$name.tar.gz" "$name"
           echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
       - name: Attest build provenance (public repos)

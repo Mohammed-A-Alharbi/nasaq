@@ -41,13 +41,14 @@ const COMMANDS: &[(&str, &str)] = &[
     ("/clear", "start a new conversation"),
     ("/copy", "copy the last answer"),
     ("/usage", "tokens and cost of this conversation"),
+    ("/setup", "getting-started checklist: model, roles, skills, search"),
     ("/help", "commands and keys"),
     ("/exit", "quit (ctrl+q)"),
 ];
 
 /// Commands that run as soon as they are picked from the list (the others take an argument).
 const NO_ARGS: &[&str] =
-    &["/model", "/role", "/provider", "/mode", "/resume", "/clear", "/copy", "/usage", "/help", "/exit"];
+    &["/model", "/role", "/provider", "/mode", "/resume", "/clear", "/copy", "/usage", "/setup", "/help", "/exit"];
 
 const HELP: &str = "\
 Keys
@@ -65,6 +66,7 @@ Commands
   /mode              permission mode          /clear       new conversation
   /resume            earlier conversations    (saved after every request; `nasaq -c` continues the last)
   /copy              copy the last answer     /usage       tokens, cost
+  /role              models for each role     /setup       getting-started checklist
   /exit              quit";
 
 const VERBS: &[&str] = &[
@@ -1142,6 +1144,28 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
                 let text = app.last_answer.clone();
                 let ok = app.clip.copy(&text);
                 app.notify(if ok { "Copied the last answer" } else { "Couldn't reach the clipboard" });
+            }
+        }
+        "/setup" => {
+            match std::env::current_dir().map_err(anyhow::Error::from).and_then(|d| crate::setup::status(&d, "en")) {
+                Ok(s) => {
+                    let mut lines = vec![format!("Getting started  {}/{} done", s["done"], s["total"])];
+                    for i in s["items"].as_array().into_iter().flatten() {
+                        let mark = if i["ok"] == true { "✓" } else { "○" };
+                        lines.push(format!(
+                            "{mark} {} · {}",
+                            i["title"].as_str().unwrap_or(""),
+                            i["detail"].as_str().unwrap_or("")
+                        ));
+                        if i["ok"] != true
+                            && let Some(cmd) = i["fix"]["command"].as_str()
+                        {
+                            lines.push(format!("    → {cmd}"));
+                        }
+                    }
+                    app.say(lines.join("\n"), pal.muted);
+                }
+                Err(e) => app.notify(format!("Couldn't check the setup: {e:#}")),
             }
         }
         "/usage" => {

@@ -6,10 +6,16 @@ import '../context.dart';
 import '../widgets/markdown.dart';
 import '../widgets/nasaq_icon.dart';
 
+/// Sends `add_provider` with a key (and the provider, when given); completes with the engine's
+/// error, or null when it accepted the key.
+typedef ProviderAdder = Future<String?> Function(String key, {String? provider});
+
 /// A masked API key field and "Connect provider". Calls [onAdded] when the engine accepts the key.
 class AddProviderForm extends StatefulWidget {
-  const AddProviderForm({super.key, required this.session, this.onAdded, this.primary = true});
-  final WorkspaceSession session;
+  const AddProviderForm({super.key, required this.add, this.onAdded, this.primary = true});
+
+  /// Usually [WorkspaceSession.addProvider]; the home screen sends it to its own engine.
+  final ProviderAdder add;
   final VoidCallback? onAdded;
 
   /// Whether the button is this region's primary action.
@@ -39,7 +45,7 @@ class _AddProviderFormState extends State<AddProviderForm> {
       _error = null;
     });
     final p = _provider.text.trim();
-    final err = await widget.session.addProvider(_key.text, provider: p.isEmpty ? null : p);
+    final err = await widget.add(_key.text, provider: p.isEmpty ? null : p);
     if (!mounted) return;
     setState(() {
       _busy = false;

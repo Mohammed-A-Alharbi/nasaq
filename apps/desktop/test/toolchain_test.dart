@@ -517,6 +517,49 @@ void main() {
     expect(error, '`notes` isn\'t set up');
   });
 
+  testWidgets('package state: ready, not prepared with Prepare packages, failed packages as a warning', (tester) async {
+    final link = FakeLink()..prepareGate = Completer<void>();
+    final (session, _) = await openToolchain(tester, fake: link);
+    expect(inside('env-media', find.text('Packages not prepared')), findsOneWidget);
+    expect(inside('hirfa-media', find.text('pypdf')), findsOneWidget);
+    expect(inside('env-dev-kit', find.text('Packages ready')), findsOneWidget);
+    expect(byKey('prepare-dev-kit'), findsNothing);
+    expect(inside('env-failed-dev-kit', find.text("Didn't install: weasyprint")), findsOneWidget);
+    expect(byKey('env-shop-style'), findsNothing, reason: 'it needs no packages');
+
+    await Scrollable.ensureVisible(tester.element(byKey('prepare-media')), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(byKey('prepare-media'));
+    await tester.pump();
+    expect(last(link, 'prepare_hirfa_env'), {'id': 'media'});
+    expect(byKey('env-preparing-media'), findsOneWidget);
+    expect(byKey('prepare-media'), findsNothing);
+    final lists = count(link, 'list_hiraf');
+
+    link.prepareGate!.complete();
+    await tester.pumpAndSettle();
+    expect(count(link, 'list_hiraf'), lists + 1, reason: 'listed again after preparing');
+    expect(inside('env-media', find.text('Packages ready')), findsOneWidget);
+    expect(inside('hirfa-media', find.text('Prepared in 42s.')), findsOneWidget);
+    expect(byKey('env-preparing-media'), findsNothing);
+    expect(session.setup.running('env:media'), false);
+  });
+
+  testWidgets('package state: a Hirfa that fails to prepare says why and can be tried again', (tester) async {
+    final link = FakeLink()..prepareFailures['media'] = 'pip failed: no network';
+    await openToolchain(tester, fake: link);
+    await tap(tester, byKey('prepare-media'));
+    expect(inside('env-error-media', find.textContaining('pip failed: no network')), findsOneWidget);
+    expect(inside('env-media', find.text('Packages not prepared')), findsOneWidget);
+    expect(byKey('prepare-media'), findsOneWidget);
+  });
+
+  testWidgets('package state: an off Hirfa shows none', (tester) async {
+    final link = FakeLink()..hirafOffEverywhere.add('media');
+    await openToolchain(tester, fake: link);
+    expect(byKey('env-media'), findsNothing);
+  });
+
   for (final width in [1800.0, 1100.0]) {
     testWidgets('Arabic, $width wide: right to left, ids and versions stay left to right, no overflow', (tester) async {
       final link = FakeLink()..hirfaSources['C:\\kits\\web-kit'] = _webKit;

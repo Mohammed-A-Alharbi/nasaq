@@ -42,7 +42,7 @@ class Onboarding extends StatelessWidget {
                 ),
                 const SizedBox(height: NasaqSpace.s6),
                 if (!pickModel)
-                  AddProviderForm(session: session, onAdded: () => session.choosingModel = true)
+                  AddProviderForm(add: session.addProvider, onAdded: () => session.choosingModel = true)
                 else ...[
                   ModelPicker(session: session, onPicked: session.finishOnboarding),
                   const SizedBox(height: NasaqSpace.s4),
