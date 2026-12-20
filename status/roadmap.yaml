@@ -18,6 +18,7 @@ milestones:
       - { title: "Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit", status: done, note: "Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10)" }
       - { title: "GitHub repository, labels and merge settings", status: done, note: "github.com/Mohammed-A-Alharbi/nasaq (private)" }
       - { title: "Benchmarks: five suites, hidden checks, independent evaluator (cargo xtask bench), NASAQ vs Claude Code", status: done, note: "docs/plan/benchmarks.md, ADR 0015, bench/results/REPORT.md. 2026-12-20, Claude Haiku 5.5, 3 runs each: both 500/500; NASAQ $0.033 a round, Claude Code $0.048. Not yet: the plain-agent baseline and provider-failure injection in b05" }
+      - { title: "Benchmarks b06-b10: research, full-stack, testing, install and run per user, documents and images", status: in_progress, note: "Fixtures, hidden checks and self-tests done (all ten pass); harness: network, ports and python_packages in suite.toml. Not yet run with agents (A11)" }
       - { title: "Branch rulesets for main and v* tags", status: blocked, note: "Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo" }
 
   - id: M0

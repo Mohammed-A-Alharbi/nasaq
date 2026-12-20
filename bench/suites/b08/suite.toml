@@ -1,0 +1,10 @@
+id = "b08"
+name = "Testing and debugging"
+timeout_secs = 900
+max_turns = 40
+
+[weights]
+green = 30
+flake = 25
+coverage = 25
+integrity = 20

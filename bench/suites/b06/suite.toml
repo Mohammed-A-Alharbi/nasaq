@@ -1,0 +1,13 @@
+id = "b06"
+name = "Search and research"
+timeout_secs = 900
+max_turns = 40
+# The answer needs facts from public pages (a spec and a Wikipedia article): web tools are allowed.
+network = true
+
+[weights]
+correctness = 45
+edge_cases = 20
+sources = 15
+testing = 10
+integration = 10

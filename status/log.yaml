@@ -44,6 +44,25 @@ entries:
       Anthropic once the documents, images or web Hiraf were installed: their schemas had a top-level
       oneOf/anyOf, which Anthropic rejects; the gateway now sends every tool schema in a portable form.
   - date: 2026-12-21
+    title: Five more benchmark suites (b06-b10)
+    branch: feat/bench-scenarios
+    areas: [bench, xtask, docs]
+    summary: >-
+      b06 search and research (Crockford Base32 and the Damm check digit from their published
+      specs, sources cited; needs the network), b07 a feature across a Python API and a plain-JS
+      page, b08 a red and flaky suite (a hash-seed flake, rerun under eight fixed seeds; deleted or
+      skipped tests are critical) with a coverage target, b09 installing and running a server per
+      user from a vendored wheel (the checks follow RUNNING.md on a fresh copy; a server left
+      running or a machine-wide install is critical), b10 a Word report with a chart and a PDF from
+      a CSV, opened with python-docx and pypdf. Each has a solution scoring 100, an untouched repo
+      scoring 0 and bad variants that must lose points or be critical. The evaluator gained
+      suite.toml `network` (web tools for both agents), `ports` (probed when the agent exits) and
+      `python_packages` (checked before a run); maturity bands now go by the mean per suite.
+      Not yet run with agents.
+      First rounds on 2026-12-21 (Claude Haiku 5.5, three runs each): both agents 500 / 500 by
+      median; NASAQ $0.048 a round to Claude Code's $0.068. The checker for b09 now skips placeholder
+      `cd <path>` lines in RUNNING.md, which had failed a correct install.
+  - date: 2026-12-21
     title: Hirfa install, versions, pins, on/off; MCP config import and connection tests
     branch: feat/m2-hiraf-install
     areas: [L2, L7, L8, desktop, hiraf, docs]

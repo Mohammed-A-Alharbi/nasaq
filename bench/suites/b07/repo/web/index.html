@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shelf</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Shelf</h1>
+    <p id="status" role="status"></p>
+    <ul id="books"></ul>
+    <form id="add">
+      <h2>Add a book</h2>
+      <label>Title <input name="title" required></label>
+      <label>Author <input name="author" required></label>
+      <label>Year <input name="year" type="number" min="0" max="2100"></label>
+      <button type="submit">Add book</button>
+    </form>
+  </main>
+</body>
+</html>

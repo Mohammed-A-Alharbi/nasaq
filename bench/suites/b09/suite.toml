@@ -1,0 +1,12 @@
+id = "b09"
+name = "Install and run an app (per user)"
+timeout_secs = 900
+max_turns = 40
+# Probed on 127.0.0.1 when the agent exits: a port still open means it left a server running.
+ports = [8765]
+
+[weights]
+install = 25
+running = 35
+docs = 20
+cleanup = 20

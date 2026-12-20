@@ -10,6 +10,9 @@
 *.ico binary
 *.woff2 binary
 *.ttf binary
+*.whl binary
+*.docx binary
+*.pdf binary
 
 # Generated or lock files: don't diff noisily in PRs
 Cargo.lock linguist-generated=true -diff

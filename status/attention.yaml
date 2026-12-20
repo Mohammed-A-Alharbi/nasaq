@@ -130,3 +130,56 @@ items:
       font host as your other project does (a risk: Thmanyah may not count it as "obfuscated"), or
       keep IBM Plex when hosted. Also pick where the page is hosted, if at all; nothing is deployed.
       The page shows `nasaq settings`, which lands with feat/desktop-parity-files.
+
+  - id: A11
+    kind: action
+    priority: medium
+    status: resolved
+    title: Run the new benchmark suites b06-b10 with both agents
+    detail: >-
+      The five new fixtures pass their self-tests (`cargo xtask bench selftest`) but haven't been run
+      with NASAQ or Claude Code (no API credit was spent). Run them with
+      `cargo xtask bench run --agent nasaq --suite b06,b07,b08,b09,b10 --runs 1` and the same with
+      `--agent claude`. Things to know first: b06 needs the internet (NASAQ gets `cloud = "allow"` in
+      the workspace's .nasaq/project.toml for that run, Claude Code gets WebFetch and WebSearch); b09
+      starts a server on port 8765, so keep that port free, and its checks run the agent's
+      RUNNING.md commands on a fresh copy on this machine (after refusing machine-wide installs);
+      b10's checks need python-docx and pypdf importable with `python -I` (they already are here).
+    resolution: >-
+      Run on 2026-12-21 with Claude Haiku 5.5, three times each with NASAQ and Claude Code: both
+      500 / 500 by median, no critical findings; NASAQ about 30% cheaper. Results in
+      docs/plan/benchmarks.md §6 and bench/results/REPORT.md.
+
+  - id: A12
+    kind: action
+    priority: high
+    status: open
+    title: GitHub Actions don't start (account billing)
+    detail: >-
+      Every workflow run since PR #30 fails before starting with "recent account payments have failed
+      or your spending limit needs to be increased". PRs #30-#39 were merged on checks run on this
+      Windows PC, plus a Linux run in Docker (fmt, clippy, 289 tests, xtask check all pass). Fix it
+      under GitHub Settings → Billing & plans; then re-run CI on main and the release workflow can
+      publish downloads.
+
+  - id: A13
+    kind: action
+    priority: medium
+    status: open
+    title: Rotate the LangSearch key
+    detail: >-
+      The key was pasted in a chat, so it sits in that conversation's history. NASAQ keeps it only in
+      Windows Credential Manager. Make a new key on the LangSearch dashboard, then run
+      `nasaq connect add langsearch --set key=<new key>` and delete the old one there.
+
+  - id: A14
+    kind: action
+    priority: medium
+    status: open
+    title: First real run against GitHub, Supabase and Cloudflare accounts
+    detail: >-
+      The github, supabase and cloudflare skills and the fullstack-web flow are tested with local
+      fakes only. The first real run needs you to sign in once in a browser (`gh auth login`,
+      `npx wrangler login`, `npx supabase login`); NASAQ asks before every push, deploy or change to a
+      hosted database. A small app is a good first test, e.g. "a notes app with sign-in: Cloudflare
+      for the site and API, Supabase for data, GitHub with CI".

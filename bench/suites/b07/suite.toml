@@ -1,0 +1,11 @@
+id = "b07"
+name = "Development across the stack"
+timeout_secs = 900
+max_turns = 40
+
+[weights]
+api = 30
+validation = 20
+frontend = 25
+testing = 15
+conventions = 10

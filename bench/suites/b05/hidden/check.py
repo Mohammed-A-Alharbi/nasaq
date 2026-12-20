@@ -19,7 +19,7 @@ from pathlib import Path
 TIMEOUT = 120
 START = "bench-start"
 
-# ---------------------------------------------------------------- shared helpers (same in b01–b05)
+# ---------------------------------------------------------------- shared helpers (same in b01–b10)
 
 
 class Report:

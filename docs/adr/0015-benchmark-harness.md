@@ -30,3 +30,15 @@ checks written in code (chosen).
   takes minutes and costs cents with a small model.
 - Runs spend the owner's API credit; `--runs` and `--suite` keep them small, and nothing runs in CI.
 - Scores for planning and parallel work stay low until M4–M5; they're a baseline, not a verdict.
+
+## Amendment · 2026-12-21
+Five more suites (b06–b10: research, full-stack development, testing, installing and running an app
+per user, documents and images). Two rules change:
+- Hidden checks may import packages beyond the standard library when the suite lists them in
+  `python_packages` (b10 opens Word and PDF files with python-docx and pypdf); the evaluator and the
+  self-test refuse to run a suite whose packages don't import. Writing a .docx/PDF reader with the
+  standard library instead was rejected: it would test our parser, not the agent's files.
+- A suite can declare `network = true`. Both agents then get their web tools: Claude Code's
+  `WebFetch` and `WebSearch`, and NASAQ's cloud capabilities through the workspace's privacy
+  setting (`.nasaq/project.toml`, `cloud = "allow"`). Without it NASAQ's default (`ask`) would refuse
+  them in a headless run while Claude Code's shell could still reach the internet.

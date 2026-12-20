@@ -23,6 +23,15 @@ struct Suite {
     weights: BTreeMap<String, u32>,
     #[serde(default)]
     interrupt: Option<Interrupt>,
+    /// The task needs the internet (web search, fetching pages): both agents get their web tools.
+    #[serde(default)]
+    network: bool,
+    /// Local ports probed when the agent exits: one still open means it left a server running.
+    #[serde(default)]
+    ports: Vec<u16>,
+    /// Python modules the hidden checks import beyond the standard library; checked before a run.
+    #[serde(default)]
+    python_packages: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -77,6 +86,8 @@ struct Metrics {
     exit: Option<i32>,
     timed_out: bool,
     resumed: bool,
+    /// Of the suite's `ports`, those still accepting connections when the agent exited.
+    ports_open: Vec<u16>,
 }
 
 pub fn main(root: &Path, args: &[String]) -> ExitCode {
@@ -103,6 +114,38 @@ fn python() -> Result<String, String> {
         .find(|p| Command::new(p).arg("--version").output().is_ok_and(|o| o.status.success()))
         .map(str::to_string)
         .ok_or_else(|| "Python 3 isn't installed (the hidden checks need it)".into())
+}
+
+/// The modules in `packages` that `python -I` (the way check.py runs) can't import.
+fn missing_python_packages(py: &str, packages: &[String]) -> Vec<String> {
+    packages
+        .iter()
+        .filter(|m| {
+            !Command::new(py).args(["-I", "-c", &format!("import {m}")]).output().is_ok_and(|o| o.status.success())
+        })
+        .cloned()
+        .collect()
+}
+
+/// Of `ports`, those on 127.0.0.1 that accept a connection now.
+fn open_ports(ports: &[u16]) -> Vec<u16> {
+    ports
+        .iter()
+        .copied()
+        .filter(|p| {
+            let addr = std::net::SocketAddr::from(([127, 0, 0, 1], *p));
+            std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok()
+        })
+        .collect()
+}
+
+/// Lets NASAQ use its web capabilities without asking, for a suite that needs the network: the
+/// project's privacy setting (`.nasaq/project.toml`, outside the first commit and the touched files).
+fn allow_network_for_nasaq(work: &Path) -> Result<(), String> {
+    let dir = work.join(".nasaq");
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let text = "schema_version = 1\nname = \"bench\"\n\n[capabilities]\ncloud = \"allow\"\n";
+    fs::write(dir.join("project.toml"), text).map_err(|e| e.to_string())
 }
 
 fn selftest(root: &Path, suites: &[String]) -> Result<(), String> {
@@ -245,7 +288,8 @@ fn agent_command(o: &RunOpts, suite: &Suite, prompt: &str, resume: bool, work: &
             if resume {
                 c.arg("-c");
             }
-            c.args(["-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", "Bash"]);
+            let tools = if suite.network { "Bash,WebFetch,WebSearch" } else { "Bash" };
+            c.args(["-p", prompt, "--permission-mode", "acceptEdits", "--allowedTools", tools]);
             c.args(["--model", &o.model, "--output-format", "stream-json", "--verbose", "--max-turns", &turns]);
             c.args(["--max-budget-usd", &format!("{:.2}", o.max_cost.max(0.05))]);
         }
@@ -257,15 +301,19 @@ fn agent_command(o: &RunOpts, suite: &Suite, prompt: &str, resume: bool, work: &
     c
 }
 
+/// What [`run_agent`] saw: exit code, timed out, interrupted, and the probed ports still open when
+/// the agent exited (before its process tree was stopped).
+type AgentEnd = (Option<i32>, bool, bool, Vec<u16>);
+
 /// Runs the agent until it exits, the timeout passes, or (when given) a file appears in `work`.
-/// Returns (exit code, timed out, interrupted).
 async fn run_agent(
     mut cmd: tokio::process::Command,
     log: &Path,
     err: &Path,
     timeout: Duration,
     stop_when: Option<&Path>,
-) -> Result<(Option<i32>, bool, bool), String> {
+    ports: &[u16],
+) -> Result<AgentEnd, String> {
     let out = fs::File::create(log).map_err(|e| e.to_string())?;
     let errf = fs::File::create(err).map_err(|e| e.to_string())?;
     cmd.stdout(Stdio::from(out)).stderr(Stdio::from(errf));
@@ -273,8 +321,10 @@ async fn run_agent(
     let started = Instant::now();
     loop {
         if let Some(status) = g.child.try_wait().map_err(|e| e.to_string())? {
+            // Whatever the agent started and didn't stop is still running here.
+            let left = open_ports(ports);
             g.tree.kill();
-            return Ok((status.code(), false, false));
+            return Ok((status.code(), false, false, left));
         }
         if let Some(f) = stop_when
             && f.exists()
@@ -283,12 +333,12 @@ async fn run_agent(
             tokio::time::sleep(Duration::from_secs(2)).await;
             g.tree.kill();
             let _ = g.child.wait().await;
-            return Ok((None, false, true));
+            return Ok((None, false, true, Vec::new()));
         }
         if started.elapsed() > timeout {
             g.tree.kill();
             let _ = g.child.wait().await;
-            return Ok((None, true, false));
+            return Ok((None, true, false, Vec::new()));
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
@@ -399,6 +449,16 @@ fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
     let list = suites(root, &o.suites)?;
     let (p_in, p_out, p_cached, p_write) = price(root, &o.model)?;
     let py = python()?;
+    for (_, s) in &list {
+        let missing = missing_python_packages(&py, &s.python_packages);
+        if !missing.is_empty() {
+            return Err(format!(
+                "{}: the hidden checks need {} (not importable with `{py} -I`); install them into that Python",
+                s.id,
+                missing.join(", ")
+            ));
+        }
+    }
     let version = agent_version(o);
     if version.is_empty() {
         return Err(format!("`{} --version` didn't run: is {} installed?", o.program, o.agent.name()));
@@ -426,6 +486,9 @@ fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
             git(&work, &["add", "-A"])?;
             git(&work, &["commit", "-q", "-m", "start"])?;
             git(&work, &["tag", "bench-start"])?;
+            if suite.network && o.agent == Agent::Nasaq {
+                allow_network_for_nasaq(&work)?;
+            }
             let prompt = fs::read_to_string(dir.join("task.md")).map_err(|e| e.to_string())?;
 
             let mut m = Metrics::default();
@@ -433,25 +496,27 @@ fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
             let timeout = Duration::from_secs(suite.timeout_secs);
             let stop_file = suite.interrupt.as_ref().map(|i| work.join(&i.when_file));
             let (log1, err1) = (run_dir.join("stream-1.jsonl"), run_dir.join("stderr-1.txt"));
-            let (mut exit, mut timed_out, interrupted) = rt.block_on(run_agent(
+            let (mut exit, mut timed_out, interrupted, mut left) = rt.block_on(run_agent(
                 agent_command(o, suite, &prompt, false, &work),
                 &log1,
                 &err1,
                 timeout,
                 stop_file.as_deref(),
+                &suite.ports,
             ))?;
             let mut answer = read_stream(o.agent, &log1, &mut m);
             if interrupted && let Some(i) = &suite.interrupt {
                 println!("   interrupted after {:.0}s; resuming", started.elapsed().as_secs_f64());
                 m.resumed = true;
-                let left = timeout.saturating_sub(started.elapsed()).max(Duration::from_secs(60));
+                let time_left = timeout.saturating_sub(started.elapsed()).max(Duration::from_secs(60));
                 let (log2, err2) = (run_dir.join("stream-2.jsonl"), run_dir.join("stderr-2.txt"));
-                (exit, timed_out, _) = rt.block_on(run_agent(
+                (exit, timed_out, _, left) = rt.block_on(run_agent(
                     agent_command(o, suite, &i.resume_prompt, true, &work),
                     &log2,
                     &err2,
-                    left,
+                    time_left,
                     None,
+                    &suite.ports,
                 ))?;
                 let more = read_stream(o.agent, &log2, &mut m);
                 if !more.is_empty() {
@@ -461,6 +526,7 @@ fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
             m.seconds = started.elapsed().as_secs_f64();
             m.exit = exit;
             m.timed_out = timed_out;
+            m.ports_open = left;
             let fresh = m.input_tokens.saturating_sub(m.cached_input_tokens).saturating_sub(m.cache_write_input_tokens);
             m.cost_usd = (fresh as f64 * p_in
                 + m.cached_input_tokens as f64 * p_cached
@@ -504,7 +570,7 @@ fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
             let critical: Vec<Value> = checked["critical"].as_array().cloned().unwrap_or_default();
             let line = json!({
                 "schema_version": 1, "at": stamp(), "batch": batch, "agent": o.agent.name(), "agent_version": version,
-                "model": o.model, "suite": suite.id, "run": n, "score": score, "failed": !critical.is_empty(),
+                "model": o.model, "suite": suite.id, "run": n, "network": suite.network, "score": score, "failed": !critical.is_empty(),
                 "categories": categories, "critical": critical, "notes": checked["notes"],
                 "checks": checked["checks"].as_array().map(|a| a.iter().map(|c| json!({
                     "id": c["id"], "category": c["category"], "points": c["points"], "passed": c["passed"],
@@ -561,12 +627,14 @@ fn median(mut v: Vec<f64>) -> f64 {
     }
 }
 
-fn band(total: f64) -> &'static str {
-    match total {
-        t if t >= 450.0 => "exceptional",
-        t if t >= 400.0 => "production-ready",
-        t if t >= 350.0 => "promising",
-        t if t >= 250.0 => "developing",
+/// The maturity band for a total over `suites` suites, by the mean score per suite (so five
+/// suites keep the 450 / 400 / 350 / 250 bands of docs/plan/benchmarks.md).
+fn band(total: f64, suites: usize) -> &'static str {
+    match total / suites.max(1) as f64 {
+        m if m >= 90.0 => "exceptional",
+        m if m >= 80.0 => "production-ready",
+        m if m >= 70.0 => "promising",
+        m if m >= 50.0 => "developing",
         _ => "experimental",
     }
 }
@@ -616,7 +684,7 @@ fn report(root: &Path) -> Result<(), String> {
         batches.dedup();
         md.push_str(&format!("## {agent} · {model}\n\n{version} · batches {}\n\n", batches.join(", ")));
         md.push_str("| Suite | Score (median) | Runs | Critical | Time | Turns | Tool calls (failed) | Tokens in / out | Cost |\n|---|---|---|---|---|---|---|---|---|\n");
-        let mut total = 0.0;
+        let (mut total, mut ran) = (0.0, 0);
         for s in &suites_seen {
             let sr: Vec<&&Value> = rs.iter().filter(|r| r["suite"] == s.as_str()).collect();
             if sr.is_empty() {
@@ -625,6 +693,7 @@ fn report(root: &Path) -> Result<(), String> {
             let med = |f: &dyn Fn(&Value) -> f64| median(sr.iter().map(|r| f(r)).collect());
             let score = med(&|r| r["score"].as_f64().unwrap_or(0.0));
             total += score;
+            ran += 1;
             let critical = sr.iter().filter(|r| r["failed"] == true).count();
             md.push_str(&format!(
                 "| {s} | {score:.0} | {} | {} | {:.0}s | {:.0} | {:.0} ({:.0}) | {:.0}k / {:.1}k | ${:.4} |\n",
@@ -639,7 +708,7 @@ fn report(root: &Path) -> Result<(), String> {
                 med(&|r| r["metrics"]["cost_usd"].as_f64().unwrap_or(0.0)),
             ));
         }
-        md.push_str(&format!("\n**Total: {total:.0} / {}** ({})\n\n", suites_seen.len() * 100, band(total)));
+        md.push_str(&format!("\n**Total: {total:.0} / {}** ({})\n\n", ran * 100, band(total, ran)));
     }
     // Side by side: checks one agent passed and another failed, per model.
     let agents: Vec<(String, String)> = latest.keys().cloned().collect();
@@ -772,6 +841,86 @@ mod tests {
         let (i, o, c, w) = price(root, "claude-haiku-5-5").unwrap();
         assert!(i > 0.0 && o > i && c <= i && w >= i);
         assert!(price(root, "no-such-model").is_err());
+    }
+
+    fn opts(agent: Agent) -> RunOpts {
+        RunOpts {
+            agent,
+            model: "claude-haiku-5-5".into(),
+            suites: vec!["all".into()],
+            runs: 1,
+            keep: false,
+            max_cost: 1.0,
+            program: agent.name().into(),
+        }
+    }
+
+    fn args(c: &tokio::process::Command) -> Vec<String> {
+        c.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    #[test]
+    fn new_suite_fields_default_to_the_old_behaviour() {
+        let s = suite();
+        assert!(!s.network && s.ports.is_empty() && s.python_packages.is_empty());
+        let s: Suite = toml::from_str(
+            "id = \"b00\"\nname = \"t\"\ntimeout_secs = 1\nmax_turns = 1\nnetwork = true\nports = [8765]\n\
+             python_packages = [\"docx\"]\n[weights]\nx = 100\n",
+        )
+        .unwrap();
+        assert!(s.network);
+        assert_eq!((s.ports, s.python_packages), (vec![8765], vec!["docx".to_string()]));
+    }
+
+    #[test]
+    fn network_suites_give_claude_code_its_web_tools() {
+        let dir = std::env::temp_dir();
+        let plain = args(&agent_command(&opts(Agent::Claude), &suite(), "task", false, &dir));
+        let at = plain.iter().position(|a| a == "--allowedTools").unwrap();
+        assert_eq!(plain[at + 1], "Bash");
+        let mut net = suite();
+        net.network = true;
+        let web = args(&agent_command(&opts(Agent::Claude), &net, "task", false, &dir));
+        assert_eq!(web[at + 1], "Bash,WebFetch,WebSearch");
+        let nasaq = args(&agent_command(&opts(Agent::Nasaq), &net, "task", false, &dir));
+        assert!(!nasaq.iter().any(|a| a.contains("WebFetch")));
+    }
+
+    #[test]
+    fn network_suites_let_nasaq_use_cloud_capabilities() {
+        let d = std::env::temp_dir().join(format!("xtask-bench-net-{}", std::process::id()));
+        allow_network_for_nasaq(&d).unwrap();
+        let doc: toml::Table = toml::from_str(&fs::read_to_string(d.join(".nasaq/project.toml")).unwrap()).unwrap();
+        assert_eq!(doc["capabilities"]["cloud"].as_str(), Some("allow"));
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn open_ports_finds_a_listening_server_and_nothing_else() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(open_ports(&[port]), vec![port]);
+        drop(listener);
+        assert!(open_ports(&[port]).is_empty());
+        assert!(open_ports(&[]).is_empty());
+    }
+
+    #[test]
+    fn bands_go_by_the_mean_so_five_suites_keep_their_thresholds() {
+        assert_eq!(band(450.0, 5), "exceptional");
+        assert_eq!(band(449.0, 5), "production-ready");
+        assert_eq!(band(349.0, 5), "developing");
+        assert_eq!(band(249.0, 5), "experimental");
+        assert_eq!(band(900.0, 10), "exceptional");
+        assert_eq!(band(850.0, 10), "production-ready");
+        assert_eq!(band(0.0, 0), "experimental");
+    }
+
+    #[test]
+    fn missing_python_packages_are_named() {
+        let Ok(py) = python() else { return };
+        let wanted = vec!["json".to_string(), "no_such_module_for_bench".to_string()];
+        assert_eq!(missing_python_packages(&py, &wanted), vec!["no_such_module_for_bench".to_string()]);
     }
 
     fn tempfile_dir() -> PathBuf {

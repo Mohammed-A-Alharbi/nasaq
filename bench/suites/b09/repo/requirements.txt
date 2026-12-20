@@ -1,0 +1,4 @@
+# The wheel is vendored: install it from vendor/, never from the internet.
+--no-index
+--find-links vendor
+hellokit==0.3.0

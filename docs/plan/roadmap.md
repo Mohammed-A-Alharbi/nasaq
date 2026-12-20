@@ -6,7 +6,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Milestone | Layer | Progress |
 |---|---|---|
-| [F Foundations](#f-foundations) | repo | 8/10 |
+| [F Foundations](#f-foundations) | repo | 8/11 |
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 9/10 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
@@ -20,6 +20,9 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 ## Needs the owner
 
 - **A10** Landing page font and hosting (Thmanyah licence) (Decision, Low priority)
+- **A12** GitHub Actions don't start (account billing) (Action, High priority)
+- **A13** Rotate the LangSearch key (Action, Medium priority)
+- **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
 
 ## F Foundations
 
@@ -37,6 +40,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit | Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10) |
 | ✅ done | GitHub repository, labels and merge settings | github.com/Mohammed-A-Alharbi/nasaq (private) |
 | ✅ done | Benchmarks: five suites, hidden checks, independent evaluator (cargo xtask bench), NASAQ vs Claude Code | docs/plan/benchmarks.md, ADR 0015, bench/results/REPORT.md. 2026-12-20, Claude Haiku 5.5, 3 runs each: both 500/500; NASAQ $0.033 a round, Claude Code $0.048. Not yet: the plain-agent baseline and provider-failure injection in b05 |
+| 🟡 in progress | Benchmarks b06-b10: research, full-stack, testing, install and run per user, documents and images | Fixtures, hidden checks and self-tests done (all ten pass); harness: network, ports and python_packages in suite.toml. Not yet run with agents (A11) |
 | ⛔ blocked | Branch rulesets for main and v* tags | Repo stays private (A9); the PR habit stands in until Pro or a split-out public repo |
 
 ## M0 Kernel

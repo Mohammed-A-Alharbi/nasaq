@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; margin: 2rem; }
+main { max-width: 40rem; }
+#books li { padding: 0.4rem 0; border-bottom: 1px solid #ddd; }
+.meta { color: #666; margin-inline-start: 0.5rem; }
+form label { display: block; margin: 0.4rem 0; }
+#status:empty { display: none; }

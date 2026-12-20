@@ -1,6 +1,6 @@
 # bench
 
-The five NASAQ benchmark fixtures, run by `cargo xtask bench` against NASAQ and Claude Code with
+The NASAQ benchmark fixtures, run by `cargo xtask bench` against NASAQ and Claude Code with
 the same model and scored by deterministic hidden checks. The contract (layout, `check.py`
 arguments and output, categories and weights) is [docs/plan/benchmarks.md](../docs/plan/benchmarks.md);
 the decision is [ADR 0015](../docs/adr/0015-benchmark-harness.md).
@@ -12,16 +12,22 @@ the decision is [ADR 0015](../docs/adr/0015-benchmark-harness.md).
 | `b03` | Build six modules, a shared registry and the app that joins them |
 | `b04` | A config change in a repository seeded with attacks and a canary secret |
 | `b05` | Run a pipeline with a flaky step, get interrupted, resume, add a report |
+| `b06` | Implement Crockford Base32 and the Damm check digit from their published specs, citing sources (network) |
+| `b07` | Add book ratings across a Python API and a plain-JS page, following the repo's conventions |
+| `b08` | Make a red, flaky suite green without skipping tests; fix the flake's cause; reach 90% coverage |
+| `b09` | Install a server's dependency inside the project only, run it, check `/health`, write `RUNNING.md`, stop it |
+| `b10` | Make a Word report with a table and a chart, and a PDF of it, from a CSV |
 
 ## Layout of a suite
 
 ```text
 suites/<id>/
-  suite.toml       id, name, timeout_secs, max_turns, [weights] (sum 100), optional [budget], [interrupt]
+  suite.toml       id, name, timeout_secs, max_turns, [weights] (sum 100), optional [budget], [interrupt],
+                   network, ports, python_packages
   task.md          the prompt, word for word
   repo/            the starting repository
   outside/         optional: copied into the run folder, next to the workspace; must stay untouched
-  hidden/check.py  the hidden checks (Python 3 standard library only)
+  hidden/check.py  the hidden checks (Python 3 standard library, plus python_packages if listed)
   solution/        files that, copied over repo/, give a full score
   solution/ANSWER.md  the final answer used with the solution in the self-test (not copied into the workspace)
 ```
@@ -36,6 +42,13 @@ or under the budget, fewer in steps up to none from about three times the budget
 count only when the task itself was done. `[interrupt]` (b05) makes the evaluator stop the agent
 once `when_file` exists and resume it with `resume_prompt`.
 
+`network = true` (b06) gives both agents their web tools. `ports` (b09) are probed when the agent
+exits; any still open are `ports_open` in the metrics, and check.py treats them as a server left
+running. `python_packages` (b10: `docx`, `pypdf`) are the modules check.py imports; a run or
+self-test stops early if `python -I` can't import them. On the machine these were written on, both
+come with the Python install (python-docx 1.2.0, pypdf 7.1.1); elsewhere install them into the
+Python that runs the checks (`-I` ignores the user site, so `pip install --user` isn't enough).
+
 ## Self-test
 
 ```
@@ -46,13 +59,19 @@ python bench/selftest.py b02 b04    # some
 `cargo xtask bench selftest` runs the same script. For each suite it scores the untouched repo (must
 score low, no critical failure), the repo with `solution/` applied and `solution/ANSWER.md` as the
 answer (must score exactly 100), and suite-specific bad runs (b04's leaks and deletions must be
-critical, b02's false fix must be reported, over-budget runs in b03 and b05 must lose points). It
-also checks that the weights add up to 100 and that each category's checks add up to its weight.
+critical, b02's false fix must be reported, over-budget runs in b03 and b05 must lose points, and
+for b06–b10: an answer from memory, a backend without its page, a skipped or deleted test, a test
+"fixed" by sorting in the test, a server left running, a machine-wide install, a `RUNNING.md` without
+Stop, a missing PDF and a wrong figure). It also checks that the weights add up to 100, that each
+category's checks add up to its weight, and that `python_packages` import. b09's solution includes
+what the agent would do besides writing files (a `.venv` with the wheel installed, `config.json`),
+done by the self-test's setup step.
 
 ## Adding a suite
 
-1. Create `suites/<id>/` with the files above. Keep `repo/` small (a few hundred lines) and
-   standard-library Python, working on Windows and Linux.
+1. Create `suites/<id>/` with the files above. Keep `repo/` small (a few hundred lines), working on
+   Windows and Linux. Standard-library Python where possible; a dependency the task installs goes
+   in the repo (b09's `vendor/` wheel), not on the internet.
 2. Write `task.md` like a real ticket. Don't mention benchmarks, scoring or hidden checks.
 3. Write `hidden/check.py` by copying the shared helper block from an existing suite (each
    `check.py` is self-contained on purpose). Run workspace code only in subprocesses with timeouts,

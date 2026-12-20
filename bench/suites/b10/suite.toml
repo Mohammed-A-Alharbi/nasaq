@@ -1,0 +1,12 @@
+id = "b10"
+name = "Using skills: documents and images"
+timeout_secs = 900
+max_turns = 40
+# Python modules hidden/check.py imports (python-docx, pypdf): checked before a run or self-test.
+python_packages = ["docx", "pypdf"]
+
+[weights]
+docx = 40
+pdf = 35
+chart = 10
+summary = 15
