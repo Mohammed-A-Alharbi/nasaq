@@ -39,7 +39,8 @@ milestones:
       - { title: "Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name", status: done, note: "ADR 0006 revision" }
       - { title: "Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't", status: done, note: "Checked in ConPTY on Windows; VTE and Konsole left to do it themselves" }
       - { title: "CLI: project new / list / open", status: todo }
-      - { title: "Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme", status: todo }
+      - { title: "Flutter desktop shell (Windows + Linux), Arabic/English, brand theme", status: done, note: "Over nasaq serve --stdio instead of FFI (ADR 0010); projects, chat with approvals, activity, skills, settings, onboarding. Windows exe verified against the real engine; Linux built in CI" }
+      - { title: "Desktop: canvas view, native folder picker, notifications", status: todo }
       - { title: "Canvas C1: pan/zoom surface, static nodes and edges, minimap", status: todo }
 
   - id: M1

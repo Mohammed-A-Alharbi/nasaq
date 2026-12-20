@@ -32,8 +32,10 @@ fn emit(v: Value) {
     let _ = out.flush();
 }
 
-fn emit_error(req: &Value, message: impl std::fmt::Display) {
-    emit(with_req(json!({ "type": "error", "message": message.to_string() }), req));
+/// An `error` message. `code`: `busy`, `bad_json`, `unknown_command`, `warning` (saving or recording
+/// failed; the engine carries on), `startup`, or `failed` (the command didn't work).
+fn emit_error(req: &Value, code: &str, message: impl std::fmt::Display) {
+    emit(with_req(json!({ "type": "error", "code": code, "message": message.to_string() }), req));
 }
 
 fn with_req(mut v: Value, req: &Value) -> Value {
@@ -188,10 +190,12 @@ impl Engine<'_> {
             Some(s) => json!({
                 "type": "state", "provider": s.provider_name, "model": s.agent.cfg.model,
                 "mode": s.agent.mode().name(), "conversation": s.transcript.id, "busy": busy,
+                "connected": true,
             }),
             None => json!({
                 "type": "state", "provider": Value::Null, "model": Value::Null,
                 "mode": self.mode.name(), "conversation": Value::Null, "busy": busy,
+                "connected": false,
             }),
         }
     }
@@ -316,7 +320,7 @@ impl Engine<'_> {
         if let Some(reply) = Self::read_only(&cmd) {
             match reply {
                 Ok(v) => emit(with_req(v, &req)),
-                Err(e) => emit_error(&req, format!("{e:#}")),
+                Err(e) => emit_error(&req, "failed", format!("{e:#}")),
             }
             return Flow::Go;
         }
@@ -374,7 +378,7 @@ impl Engine<'_> {
             "new_conversation" => match self.s.as_mut() {
                 Some(s) => {
                     if let Some(w) = s.persist() {
-                        emit_error(&Value::Null, w);
+                        emit_error(&Value::Null, "warning", w);
                     }
                     s.start_fresh();
                     Ok(Some(self.state(false)))
@@ -389,7 +393,7 @@ impl Engine<'_> {
                     .and_then(|d| transcript::load(&d, id))
                     .map(|t| {
                         if let Some(w) = s.persist() {
-                            emit_error(&Value::Null, w);
+                            emit_error(&Value::Null, "warning", w);
                         }
                         let messages = history(&t.messages);
                         let id = t.id.clone();
@@ -408,7 +412,11 @@ impl Engine<'_> {
         match result {
             Ok(Some(v)) => emit(with_req(v, &req)),
             Ok(None) => {}
-            Err(e) => emit_error(&req, format!("{e:#}")),
+            Err(e) => {
+                let message = format!("{e:#}");
+                let code = if message == "unknown command" { "unknown_command" } else { "failed" };
+                emit_error(&req, code, message)
+            }
         }
         Flow::Go
     }
@@ -421,7 +429,7 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
     let before = s.agent.usage;
     emit(json!({ "type": "request_started", "conversation": s.transcript.id, "text": text }));
     emit(json!({ "type": "state", "provider": s.provider_name, "model": s.agent.cfg.model,
-        "mode": s.agent.mode().name(), "conversation": s.transcript.id, "busy": true }));
+        "mode": s.agent.mode().name(), "conversation": s.transcript.id, "busy": true, "connected": true }));
     let mut io = ServeIo { pending: eng.pending.clone(), next_id: eng.next_id.clone(), stop: None };
     let mut flow = Flow::Go;
     let result = {
@@ -436,7 +444,7 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
                     if let Some(reply) = Engine::read_only(&cmd) {
                         match reply {
                             Ok(v) => emit(with_req(v, &req)),
-                            Err(e) => emit_error(&req, format!("{e:#}")),
+                            Err(e) => emit_error(&req, "failed", format!("{e:#}")),
                         }
                         continue;
                     }
@@ -448,13 +456,13 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
                         "shutdown" => { flow = Flow::Exit; break None }
                         "approve" => match resolve(&eng.pending, &cmd) {
                             Ok(()) => emit(with_req(json!({ "type": "ok" }), &req)),
-                            Err(e) => emit_error(&req, format!("{e:#}")),
+                            Err(e) => emit_error(&req, "failed", format!("{e:#}")),
                         },
                         "send" => match cmd["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
                             Some(t) => eng.queue.push_back(t.to_string()),
-                            None => emit_error(&req, "`send` needs `text`"),
+                            None => emit_error(&req, "failed", "`send` needs `text`"),
                         },
-                        _ => emit_error(&req, "busy: wait for the request to finish, or send `stop`"),
+                        _ => emit_error(&req, "busy", "busy: wait for the request to finish, or send `stop`"),
                     }
                 }
             }
@@ -489,7 +497,7 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
     emit(done);
     emit(json!({ "type": "usage", "input_tokens": after.input_tokens, "output_tokens": after.output_tokens }));
     if let Some(w) = s.persist() {
-        emit_error(&Value::Null, w);
+        emit_error(&Value::Null, "warning", w);
     }
     emit(eng.state(false));
     flow
@@ -503,24 +511,6 @@ pub async fn run(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
     {
         let _ = reg.touch(&p.id);
     }
-    let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
-    std::thread::spawn(move || {
-        for line in std::io::stdin().lock().lines() {
-            let Ok(line) = line else { break };
-            if line.trim().is_empty() {
-                continue;
-            }
-            match serde_json::from_str::<Value>(&line) {
-                Ok(v) if v.is_object() => {
-                    if tx.send(v).is_err() {
-                        break;
-                    }
-                }
-                Ok(_) => emit(json!({ "type": "error", "message": "each line must be a JSON object" })),
-                Err(e) => emit(json!({ "type": "error", "message": format!("not JSON: {e}") })),
-            }
-        }
-    });
     let mut startup_error = None;
     let s = match wanted_transcript(&opts).and_then(|t| open_for(http, &opts, t, None)) {
         Ok(s) => Some(s),
@@ -543,8 +533,28 @@ pub async fn run(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
         next_id: Arc::new(AtomicU64::new(0)),
     };
     emit(eng.ready());
+    // Read commands only after `ready`, so every message (bad lines included) follows it; lines
+    // sent earlier wait in the pipe.
+    let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if line.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Value>(&line) {
+                Ok(v) if v.is_object() => {
+                    if tx.send(v).is_err() {
+                        break;
+                    }
+                }
+                Ok(_) => emit_error(&Value::Null, "bad_json", "each line must be a JSON object"),
+                Err(e) => emit_error(&Value::Null, "bad_json", format!("not JSON: {e}")),
+            }
+        }
+    });
     if let Some(e) = startup_error {
-        emit_error(&Value::Null, e);
+        emit_error(&Value::Null, "startup", e);
     }
     loop {
         if eng.s.is_some()

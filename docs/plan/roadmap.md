@@ -7,7 +7,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Milestone | Layer | Progress |
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
-| [M0 Kernel](#m0-kernel) | L0 | 10/17 |
+| [M0 Kernel](#m0-kernel) | L0 | 11/18 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/9 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 2/10 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 0/10 |
@@ -55,7 +55,8 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name | ADR 0006 revision |
 | ✅ done | Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't | Checked in ConPTY on Windows; VTE and Konsole left to do it themselves |
 | ⚪ to do | CLI: project new / list / open |  |
-| ⚪ to do | Flutter desktop shell (Windows + Linux), FFI, Arabic/English, brand theme |  |
+| ✅ done | Flutter desktop shell (Windows + Linux), Arabic/English, brand theme | Over nasaq serve --stdio instead of FFI (ADR 0010); projects, chat with approvals, activity, skills, settings, onboarding. Windows exe verified against the real engine; Linux built in CI |
+| ⚪ to do | Desktop: canvas view, native folder picker, notifications |  |
 | ⚪ to do | Canvas C1: pan/zoom surface, static nodes and edges, minimap |  |
 
 ## M1 Providers and role runner

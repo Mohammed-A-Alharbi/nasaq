@@ -18,6 +18,8 @@ feature added to the engine shows up in both. Later the same messages travel ove
 - Every command has `"cmd"`; every message from the engine has `"type"`.
 - A command may carry `"req"` (any string); replies to it (`ok`, `error`, lists) echo it.
 - Unknown fields are ignored; unknown commands get `{"type":"error","req":…,"message":"unknown command"}`.
+- A tool step that needs approval sends `tool_start` first, then `approval`; the step's `tool_end`
+  follows the answer (an `approval` belongs to the latest `tool_start` without a `tool_end`).
 - The engine runs one request at a time. `send` while busy is queued and runs next.
 - Keys never travel in messages from the engine. `add_provider` is the only command that carries one.
 - `"protocol": 1` in `ready`; a breaking change bumps it.
@@ -36,7 +38,7 @@ feature added to the engine shows up in both. Later the same messages travel ove
 | `type` | Fields | When |
 |---|---|---|
 | `ready` | `protocol`, `version`, `cwd`, `project`, `provider`, `model`, `mode`, `modes` (list), `conversation`, `connected` (bool: a provider with a model is set up) | Once, at start |
-| `state` | `provider`, `model`, `mode`, `conversation`, `busy` (bool) | After anything above changes |
+| `state` | `provider`, `model`, `mode`, `conversation`, `busy` (bool), `connected` (bool) | After anything above changes |
 | `request_started` | `conversation`, `text` | A queued or new request begins |
 | `text` | `text` (a piece of the answer) | While the model answers |
 | `tool_start` | `id`, `tool`, `subject` | A tool step begins |
@@ -47,13 +49,13 @@ feature added to the engine shows up in both. Later the same messages travel ove
 | `approval` | `id`, `tool`, `subject`, `reason` | The engine waits for an `approve` with this `id` |
 | `request_finished` | `outcome` (`completed`, `max_turns`, `repeated_failure`, `failed`, `stopped`), `error` (if failed), `input_tokens`, `output_tokens`, `ms` | A request ends |
 | `conversations` | `req`, `items`: `[{"id","title","updated_unix","requests"}]` | Reply to `list_conversations` |
-| `history` | `conversation`, `messages`: `[{"role":"user"|"assistant","text","tools":[{"tool","subject","ok"}]}]` | After `resume` |
+| `history` | `conversation`, `messages`: `[{"role":"user"|"assistant","text","tools":[{"tool","subject","ok"}]}]` (an assistant message's tools ran after its text) | After `resume`, followed by `state` with the `req` |
 | `providers` | `req`, `items`: `[{"name","kind","default_model","is_default"}]` | Reply to `list_providers` |
 | `models` | `req`, `provider`, `items`: `["id", …]` | Reply to `list_models` |
 | `skills` | `req`, `items`: `[{"name","hirfa","description","source"}]` | Reply to `list_skills` |
-| `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events` |
+| `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events`; a finished request's events are in the log before its `request_finished` is sent |
 | `ok` | `req` | A command without a list reply succeeded |
-| `error` | `req` (if any), `message` | A command failed; the engine keeps running |
+| `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed |
 
 ## Front end → engine
 
@@ -81,9 +83,9 @@ feature added to the engine shows up in both. Later the same messages travel ove
 ← {"cmd":"send","text":"add a README"}
 → {"type":"request_started","conversation":"1a29-f6d6","text":"add a README"}
 → {"type":"text","text":"I'll create "}
+→ {"type":"tool_start","id":"t1","tool":"fs_write","subject":"README.md"}
 → {"type":"approval","id":"a1","tool":"fs_write","subject":"README.md","reason":"writes a file"}
 ← {"cmd":"approve","id":"a1","decision":"once"}
-→ {"type":"tool_start","id":"t1","tool":"fs_write","subject":"README.md"}
 → {"type":"tool_end","id":"t1","tool":"fs_write","ok":true,"output":"Created README.md (12 lines)"}
 → {"type":"request_finished","outcome":"completed","input_tokens":2410,"output_tokens":180,"ms":5300}
 ```

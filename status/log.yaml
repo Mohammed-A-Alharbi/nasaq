@@ -1,6 +1,18 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: NASAQ desktop app
+    branch: feat/desktop-app
+    areas: [L8, docs, ci]
+    summary: >-
+      apps/desktop: the Flutter desktop app for Windows and Linux over `nasaq serve --stdio`, in the
+      brand (Night/Day, IBM Plex, the mark) with English and Arabic right to left. Projects, chat with
+      streamed answers, tool steps and approval cards, conversations, activity, skills, settings
+      (providers, model, modes, theme, language, engine path) and first-run onboarding. The engine's
+      `state` now carries `connected` and `error` carries a `code`. CI builds and tests it on both
+      systems.
+
+  - date: 2026-12-20
     title: Built-in skills
     branch: feat/hiraf-content
     areas: [L2, docs]

@@ -27,7 +27,7 @@ Each kind of information lives in exactly one place. Everything else links to it
 ```text
 apps/cli/            nasaq terminal app (L8): run `nasaq` in any folder
 apps/hub/            NASAQ Hub: owner workspace, plain HTML/CSS/JS + JSON data (data/)
-apps/desktop/        Flutter desktop app over the same engine (M0, not yet created)
+apps/desktop/        Flutter desktop app (UI only) over the same engine via `nasaq serve --stdio`
 crates/<name>/       Rust crates, one layer each (layers.toml)
 providers/           model provider manifests
 hiraf/               built-in Hiraf (skills): instructions and scripts NASAQ loads when a task needs them

@@ -1,0 +1,229 @@
+// UI strings in English and Arabic, side by side so neither can be forgotten.
+// Arabic is written, not translated word for word (DESIGN-GUIDE §8). Commands and paths stay in Latin.
+
+import 'package:flutter/widgets.dart';
+
+/// The strings for one language.
+class S {
+  const S(this.isArabic);
+
+  /// The strings for the locale above [context].
+  static S of(BuildContext context) => S(Localizations.localeOf(context).languageCode == 'ar');
+
+  final bool isArabic;
+
+  String _(String en, String ar) => isArabic ? ar : en;
+
+  // App
+  String get appName => _('NASAQ', 'نسق');
+
+  // Projects
+  String get projectsTitle => _('Projects', 'المشاريع');
+  String get projectsLead => _('Each project is a folder NASAQ works in.', 'كل مشروع مجلد يعمل فيه نسق.');
+  String get createProject => _('Create project', 'إنشاء مشروع');
+  String get openFolder => _('Open folder', 'فتح مجلد');
+  String get noProjects => _('No projects yet', 'لا مشاريع بعد');
+  String get noProjectsLead => _(
+    'Create a project and NASAQ makes its folder, or open a folder you already have.',
+    'أنشئ مشروعًا وسينشئ نسق مجلده، أو افتح مجلدًا موجودًا لديك.',
+  );
+  String get folderMissing => _('Folder not found', 'المجلد غير موجود');
+  String get removeFromList => _('Remove from list', 'إزالة من القائمة');
+  String removeProjectTitle(String name) => _('Remove «$name» from the list?', 'إزالة «$name» من القائمة؟');
+  String get removeProjectBody => _('The folder and its files stay where they are.', 'يبقى المجلد وملفاته في مكانهم.');
+  String get cancel => _('Cancel', 'إلغاء');
+  String get projectName => _('Project name', 'اسم المشروع');
+  String get folderOptional => _('Folder (optional)', 'المجلد (اختياري)');
+  String folderDefaultHint(String slug) => _('Default: ~/NasaqProjects/$slug', 'الافتراضي: ~/NasaqProjects/$slug');
+  String get folderPath => _('Folder path', 'مسار المجلد');
+  String get folderNotExist => _('This folder doesn\'t exist.', 'هذا المجلد غير موجود.');
+  String get nameRequired => _('Give the project a name.', 'اكتب اسمًا للمشروع.');
+  String get openProject => _('Open project', 'فتح المشروع');
+  String get addFolder => _('Add folder', 'إضافة المجلد');
+  String get reload => _('Reload list', 'تحديث القائمة');
+  String lastOpened(String when) => _('Opened $when', 'فُتح $when');
+  String get neverOpened => _('Not opened yet', 'لم يُفتح بعد');
+  String ago(int n, String unit) {
+    if (!isArabic) return n <= 0 ? 'just now' : '$n $unit ago';
+    final u = switch (unit) {
+      'min' => 'دقيقة',
+      'h' => 'ساعة',
+      'd' => 'يوم',
+      _ => unit,
+    };
+    return n <= 0 ? 'الآن' : 'قبل $n $u';
+  }
+
+  // Engine
+  String get engineStarting => _('Starting the engine…', 'تشغيل المحرك…');
+  String get engineNotFound => _('NASAQ engine not found', 'لم يُعثر على محرك نسق');
+  String get engineStopped => _('The engine stopped', 'توقف المحرك');
+  String engineExitCode(int code) => _('It exited with code $code.', 'خرج بالرمز $code.');
+  String get engineHelp => _(
+    'The app runs `nasaq serve --stdio`. Install nasaq, or set its path below or in NASAQ_BIN.',
+    'يشغّل التطبيق `nasaq serve --stdio`. ثبّت nasaq، أو اكتب مساره أدناه أو في NASAQ_BIN.',
+  );
+  String get stderrTail => _('Last lines from the engine', 'آخر ما كتبه المحرك');
+  String get restartEngine => _('Restart engine', 'إعادة تشغيل المحرك');
+  String get enginePath => _('Engine path', 'مسار المحرك');
+  String get enginePathHint =>
+      _('Empty: NASAQ_BIN, then next to the app, then PATH', 'فارغ: NASAQ_BIN ثم بجانب التطبيق ثم PATH');
+  String engineSource(String source) => switch (source) {
+    'setting' => _('from this setting', 'من هذا الإعداد'),
+    'env' => _('from NASAQ_BIN', 'من NASAQ_BIN'),
+    'bundled' => _('next to the app', 'بجانب التطبيق'),
+    _ => _('from PATH', 'من PATH'),
+  };
+  String get saveEnginePath => _('Save path', 'حفظ المسار');
+
+  // Top bar and state
+  String get stateIdle => _('Idle', 'جاهز');
+  String get stateWorking => _('Working', 'يعمل');
+  String get stateNeedsYou => _('Needs you', 'بانتظارك');
+  String get stateFailed => _('Failed', 'فشل');
+  String get allProjects => _('All projects', 'كل المشاريع');
+  String get noModel => _('No model', 'لا نموذج');
+  String get inspector => _('Inspector', 'التفاصيل');
+
+  // Rail
+  String get chat => _('Chat', 'المحادثة');
+  String get activity => _('Activity', 'النشاط');
+  String get skills => _('Skills', 'المهارات');
+  String get settings => _('Settings', 'الإعدادات');
+
+  // Chat
+  String get newConversation => _('New conversation', 'محادثة جديدة');
+  String get conversations => _('Conversations', 'المحادثات');
+  String get noConversations => _('No saved conversations', 'لا محادثات محفوظة');
+  String requestsCount(int n) => _('$n requests', '$n طلبات');
+  String get emptyChatTitle => _('What should NASAQ do?', 'ماذا تريد من نسق؟');
+  String get emptyChatLead =>
+      _('Describe a change, a question or a task in this folder.', 'صف تغييرًا أو سؤالًا أو مهمة في هذا المجلد.');
+  String get composerHint => _('Ask NASAQ to do something…', 'اطلب من نسق شيئًا…');
+  String get composerKeys => _('Enter to send · Shift+Enter for a new line', 'Enter للإرسال · Shift+Enter لسطر جديد');
+  String get startRequest => _('Start request', 'بدء الطلب');
+  String get queueRequest => _('Queue request', 'إضافة إلى الدور');
+  String get stop => _('Stop', 'إيقاف');
+  String get tokensTooltip =>
+      _('Tokens in this conversation: sent ↑, received ↓', 'رموز هذه المحادثة: المرسلة ↑ والمستلمة ↓');
+  String queuedCount(int n) => _('$n queued', '$n في الدور');
+  String get working => _('Working', 'يعمل');
+  String get tasks => _('Tasks', 'المهام');
+  String retrying(int attempt, int secs) =>
+      _('Retrying in ${secs}s (attempt $attempt)', 'إعادة المحاولة بعد $secs ث (المحاولة $attempt)');
+  String worked(String d) => _('Worked $d', 'عمل $d');
+
+  /// "12s", "2m 05s" / "12 ث", "2 د 05 ث".
+  String duration(Duration d) {
+    final s = d.inSeconds;
+    if (s < 60) return _('${s}s', '$s ث');
+    final m = d.inMinutes;
+    final r = (s % 60).toString().padLeft(2, '0');
+    return _('${m}m ${r}s', '$m د $r ث');
+  }
+
+  String lines(int n) => _(n == 1 ? '1 line' : '$n lines', n == 1 ? 'سطر واحد' : '$n أسطر');
+  String get outcomeStopped => _('Stopped', 'أُوقف');
+  String get outcomeFailed => _('Failed', 'فشل');
+  String get outcomeMaxTurns => _('Stopped at the turn limit', 'توقف عند حد الأدوار');
+  String get outcomeRepeated => _('Stopped after repeated failures', 'توقف بعد إخفاقات متكررة');
+  String get running => _('Running', 'قيد التشغيل');
+
+  // Approval
+  String get approvalTitle => _('NASAQ wants to do this', 'يريد نسق فعل هذا');
+  String get approveOnce => _('Yes', 'نعم');
+  String get approveAlways => _('Yes, don\'t ask again this session', 'نعم، ولا تسأل مجددًا في هذه الجلسة');
+  String get denyWithFeedback => _('No, and tell NASAQ what to do instead', 'لا، وأخبر نسق بما يفعله بدلًا من ذلك');
+  String get feedbackHint => _('What should NASAQ do instead? (optional)', 'ماذا يفعل نسق بدلًا من ذلك؟ (اختياري)');
+  String get sendDenial => _('Deny and send', 'رفض وإرسال');
+  String get approvedOnce => _('Approved once', 'وُوفق عليه مرة');
+  String get approvedAlways => _('Approved for this session', 'وُوفق عليه لهذه الجلسة');
+  String get denied => _('Denied', 'رُفض');
+
+  // Inspector
+  String get selectStep => _('Select a tool step to see its output.', 'اختر خطوة لترى مخرجاتها.');
+  String get output => _('Output', 'المخرجات');
+  String get noOutput => _('No output.', 'لا مخرجات.');
+  String get succeeded => _('Succeeded', 'نجح');
+  String get closeInspector => _('Close inspector', 'إغلاق التفاصيل');
+  String get openInspector => _('Open inspector', 'فتح التفاصيل');
+  String get copyOutput => _('Copy output', 'نسخ المخرجات');
+
+  // Activity
+  String get activityLead => _(
+    'Everything the engine recorded in this folder, oldest first.',
+    'كل ما سجّله المحرك في هذا المجلد، الأقدم أولًا.',
+  );
+  String get allKinds => _('All', 'الكل');
+  String get noEvents =>
+      _('No events yet. Start a request and its steps show up here.', 'لا أحداث بعد. ابدأ طلبًا وستظهر خطواته هنا.');
+
+  // Skills
+  String get skillsLead =>
+      _('Skills NASAQ can use in this project.', 'المهارات التي يستطيع نسق استخدامها في هذا المشروع.');
+  String get noSkills => _('No skills found.', 'لا مهارات.');
+
+  // Settings
+  String get providers => _('Providers', 'المزوّدون');
+  String get noProviders => _('No provider connected yet.', 'لا مزوّد متصل بعد.');
+  String get defaultBadge => _('default', 'افتراضي');
+  String get addProvider => _('Add provider', 'إضافة مزوّد');
+  String get apiKey => _('API key', 'مفتاح API');
+  String get apiKeyHint => _(
+    'Paste a key; NASAQ detects the provider (or name it, like `openrouter`), checks the key and keeps it in the OS keychain.',
+    'الصق مفتاحًا؛ يتعرّف نسق على المزوّد (أو اكتب اسمه مثل `openrouter`) ويتحقق من المفتاح ويحفظه في سلسلة مفاتيح النظام.',
+  );
+  String get providerIdHint => _('provider (optional)', 'المزوّد (اختياري)');
+  String get connectProvider => _('Connect provider', 'ربط المزوّد');
+  String get providerAdded => _('Provider connected.', 'تم ربط المزوّد.');
+  String get model => _('Model', 'النموذج');
+  String get loadModels => _('Load models', 'عرض النماذج');
+  String get useModel => _('Use this model', 'استخدام هذا النموذج');
+  String get filterModels => _('Filter models', 'تصفية النماذج');
+  String get permissionMode => _('Permission mode', 'وضع الأذونات');
+  String get permissionLead => _(
+    'What NASAQ may do without asking. Shift+Tab cycles ask → auto → plan.',
+    'ما يستطيع نسق فعله دون أن يسأل. يتنقّل Shift+Tab بين ask وauto وplan.',
+  );
+  String modeExplain(String mode) => switch (mode) {
+    'plan' => _(
+      'Read-only. NASAQ reads and plans; file changes and commands are refused.',
+      'قراءة فقط. يقرأ نسق ويخطط؛ تُرفض تغييرات الملفات والأوامر.',
+    ),
+    'ask' => _(
+      'Approve changes. NASAQ asks before it edits files or runs commands.',
+      'موافقة على التغييرات. يسألك نسق قبل تعديل الملفات أو تشغيل الأوامر.',
+    ),
+    'auto' => _('Runs changes unless a rule says ask.', 'ينفّذ التغييرات إلا إذا نصّت قاعدة على السؤال.'),
+    'bypass' => _(
+      'No approvals; only deny rules stop it. There is no sandbox yet.',
+      'دون موافقات؛ قواعد المنع وحدها توقفه. لا توجد بيئة معزولة بعد.',
+    ),
+    _ => mode,
+  };
+  String get bypassConfirmTitle => _('Run without approvals?', 'العمل دون موافقات؟');
+  String get bypassConfirmBody => _(
+    'In bypass, NASAQ edits files and runs commands with your user permissions without asking. Only deny rules stop it. Use it in folders under Git or that you can restore.',
+    'في وضع bypass يعدّل نسق الملفات ويشغّل الأوامر بصلاحياتك دون أن يسأل، ولا توقفه إلا قواعد المنع. استخدمه في مجلدات تحت Git أو يمكنك استعادتها.',
+  );
+  String get switchToBypass => _('Switch to bypass', 'التبديل إلى bypass');
+  String get theme => _('Theme', 'المظهر');
+  String get night => _('Night', 'ليل');
+  String get day => _('Day', 'نهار');
+  String get system => _('System', 'النظام');
+  String get language => _('Language', 'اللغة');
+  String get engine => _('Engine', 'المحرك');
+  String engineVersion(String v) => _('nasaq $v, protocol 1', 'nasaq $v، البروتوكول 1');
+  String get appSettings => _('App settings', 'إعدادات التطبيق');
+  String get done => _('Close', 'إغلاق');
+
+  // Onboarding
+  String get onboardTitle => _('Connect a model provider', 'اربط مزوّد نماذج');
+  String get onboardLead => _(
+    'NASAQ needs an API key to work. Paste one and NASAQ finds the provider, checks the key and lists its models.',
+    'يحتاج نسق إلى مفتاح API ليعمل. الصقه وسيتعرّف نسق على المزوّد ويتحقق من المفتاح ويعرض نماذجه.',
+  );
+  String get pickModelTitle => _('Choose a model', 'اختر نموذجًا');
+  String get pickModelLead => _('You can change it later in Settings.', 'يمكنك تغييره لاحقًا من الإعدادات.');
+  String get keepDefaultModel => _('Keep the default model', 'إبقاء النموذج الافتراضي');
+}
