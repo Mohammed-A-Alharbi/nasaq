@@ -41,7 +41,7 @@ jobs:
     env:
       TAG: ${{ needs.release-please.outputs.tag }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - run: rustup show active-toolchain || rustup toolchain install
       - run: cargo build --release --locked -p nasaq-cli --target ${{ matrix.target }}
       - name: Package (Windows)
@@ -62,7 +62,7 @@ jobs:
           echo "ARCHIVE=$name.tar.gz" >> "$GITHUB_ENV"
       - name: Attest build provenance (public repos)
         if: github.event.repository.visibility == 'public'
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: ${{ env.ARCHIVE }}
       - name: Upload to the release
