@@ -1,0 +1,9 @@
+# Al-Muassis prepares the project environment (M6). Listed now so its model can be chosen.
+schema_version: 1
+id: muassis
+display: { en: "Al-Muassis", ar: "المؤسِّس" }
+purpose: Plan and set up the project's environment, diagnosing failures along the way.
+model:
+  default: route:balanced
+  fallback: [route:fast]
+available: false

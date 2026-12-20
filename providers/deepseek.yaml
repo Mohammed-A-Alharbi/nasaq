@@ -11,3 +11,17 @@ discovery: { path: /models, id_field: id }
 default_model_hints: ["deepseek-chat"]
 quirks: { stream_usage: true }
 docs_url: https://api-docs.deepseek.com
+
+# Model registry (crates/nasaq-providers/src/models.rs). Limits and vision support:
+# https://api-docs.deepseek.com/quick_start/pricing (checked 2026-12-20). No price here on purpose:
+# DeepSeek bills peak hours at twice the off-peak rate, so one fixed price would be wrong half the
+# time. Set your own with `prices` in the config if you want a figure.
+models:
+  - id: deepseek-flash
+    context_tokens: 1000000
+    max_output_tokens: 384000
+    capabilities: [text, vision]
+  - id: deepseek-v4-pro
+    context_tokens: 1000000
+    max_output_tokens: 384000
+    capabilities: [text]

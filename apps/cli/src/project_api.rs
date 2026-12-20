@@ -155,6 +155,8 @@ pub struct Live {
     emit: Emit,
     subscription: Mutex<Option<AbortHandle>>,
     stage_running: Arc<AtomicBool>,
+    role_running: Arc<AtomicBool>,
+    http: reqwest::Client,
 }
 
 impl Drop for Live {
@@ -165,8 +167,83 @@ impl Drop for Live {
 
 impl Live {
     /// Live state for the project in `root`, sending messages with `emit`.
-    pub fn new(root: PathBuf, emit: Emit) -> Self {
-        Self { root, emit, subscription: Mutex::new(None), stage_running: Arc::new(AtomicBool::new(false)) }
+    pub fn new(root: PathBuf, emit: Emit, http: reqwest::Client) -> Self {
+        Self {
+            root,
+            emit,
+            subscription: Mutex::new(None),
+            stage_running: Arc::new(AtomicBool::new(false)),
+            role_running: Arc::new(AtomicBool::new(false)),
+            http,
+        }
+    }
+
+    fn reply(&self, req: &Value, mut v: Value) {
+        if !req.is_null() {
+            v["req"] = req.clone();
+        }
+        (self.emit)(v);
+    }
+
+    /// Starts role `role` on `input` in the background: replies `ok` first, then `role_*`
+    /// messages follow. `model`: a binding for this run only.
+    pub fn run_role(&self, role: &str, input: &str, model: Option<&str>, req: &Value) -> Result<()> {
+        let def = nasaq_roles::get(role)?;
+        if !def.available {
+            bail!("role `{role}` can't run yet: its stage isn't built");
+        }
+        if input.trim().is_empty() {
+            bail!("`run_role` needs `input` text");
+        }
+        if self.role_running.swap(true, Ordering::SeqCst) {
+            self.reply(req, json!({ "type": "error", "code": "busy", "message": "a role is already running" }));
+            return Ok(());
+        }
+        self.reply(req, json!({ "type": "ok" }));
+        let (root, emit, running, http) = (self.root.clone(), self.emit, self.role_running.clone(), self.http.clone());
+        let (role, input, model) = (role.to_string(), input.to_string(), model.map(String::from));
+        tokio::spawn(async move {
+            emit(json!({ "type": "role_started", "role": role }));
+            let result = crate::roles::run(&http, &root, &role, &input, model.as_deref(), |u| {
+                let mut m = serde_json::to_value(&u).unwrap_or(Value::Null);
+                if let Some(t) = m["type"].as_str().map(|t| format!("role_{t}")) {
+                    m["type"] = json!(t);
+                    m["role"] = json!(role);
+                    emit(m);
+                }
+            })
+            .await;
+            let msg = match result {
+                Ok(out) => {
+                    let r = &out.resolved;
+                    let mut m = json!({ "type": "role_finished", "role": role, "provider": r.provider, "model": r.model,
+                                        "source": r.source, "skipped": r.skipped, "cost_usd": out.cost_usd });
+                    match out.run {
+                        Ok(run) => {
+                            m["outcome"] = json!("done");
+                            m["output"] = run.output;
+                            m["attempts"] = json!(run.attempts);
+                            m["input_tokens"] = json!(run.usage.input_tokens);
+                            m["output_tokens"] = json!(run.usage.output_tokens);
+                        }
+                        Err(e) => {
+                            let u = e.usage();
+                            m["outcome"] = json!("failed");
+                            m["error"] = json!(e.to_string());
+                            m["input_tokens"] = json!(u.input_tokens);
+                            m["output_tokens"] = json!(u.output_tokens);
+                        }
+                    }
+                    m
+                }
+                Err(e) => {
+                    json!({ "type": "role_finished", "role": role, "outcome": "failed", "error": format!("{e:#}") })
+                }
+            };
+            emit(msg);
+            running.store(false, Ordering::SeqCst);
+        });
+        Ok(())
     }
 
     /// Sends an `event` message for each new event in the folder's log, from any process, until
@@ -275,6 +352,33 @@ impl Live {
                 .run_stage(cmd["stage"].as_str().unwrap_or(""), cmd["input"].clone(), &cmd["req"])
                 .map(|()| Value::Null),
             "subscribe_events" => self.subscribe(cmd["after"].as_u64()).map(|()| ok()),
+            "list_roles" => crate::config::Config::load()
+                .and_then(|cfg| crate::roles::list(&cfg, root))
+                .map(|items| json!({ "type": "roles", "items": items })),
+            "list_routes" => crate::config::Config::load()
+                .and_then(|cfg| crate::roles::routes(&cfg, root))
+                .map(|items| json!({ "type": "routes", "items": items })),
+            "set_role" | "set_route" => {
+                let scope =
+                    if cmd["scope"] == "project" { crate::roles::Scope::Project } else { crate::roles::Scope::Global };
+                let name = cmd[if cmd["cmd"] == "set_role" { "role" } else { "route" }].as_str().unwrap_or("");
+                let what = if cmd["cmd"] == "set_role" {
+                    crate::roles::Change::Role(name)
+                } else {
+                    crate::roles::Change::Route(name)
+                };
+                // `binding: null` (or missing) goes back to the default.
+                crate::roles::change(root, scope, what, cmd["binding"].as_str())
+                    .map(|before| json!({ "type": "ok", "from": before }))
+            }
+            "run_role" => self
+                .run_role(
+                    cmd["role"].as_str().unwrap_or(""),
+                    cmd["input"].as_str().unwrap_or(""),
+                    cmd["model"].as_str(),
+                    &cmd["req"],
+                )
+                .map(|()| Value::Null),
             "unsubscribe_events" => {
                 self.unsubscribe();
                 Ok(ok())

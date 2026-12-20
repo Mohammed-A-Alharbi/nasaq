@@ -1,0 +1,21 @@
+[package]
+name = "nasaq-roles"
+description = "Agent roles: which model each role uses (bindings, routes, pool) and the runner that returns schema-checked output"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+nasaq-domain.workspace = true
+nasaq-providers.workspace = true
+nasaq-model-gateway.workspace = true
+jsonschema.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "net", "io-util"] }

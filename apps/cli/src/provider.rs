@@ -3,7 +3,7 @@
 use std::io::{self, BufRead, IsTerminal, Write};
 
 use anyhow::{Context, Result, bail};
-use nasaq_providers::{AuthType, Connection, ProviderManifest, Registry, pick_default_model};
+use nasaq_providers::{AuthType, Connection, ModelCache, ModelInfo, ProviderManifest, Registry, pick_default_model};
 use nasaq_secrets::{Fingerprint, SecretRef, redact};
 
 use crate::config::{Config, ProviderConnection};
@@ -233,15 +233,70 @@ pub fn set_default(name: &str, model: Option<String>) -> Result<()> {
     Ok(())
 }
 
-pub async fn models(http: &reqwest::Client, name: Option<&str>) -> Result<()> {
+/// `nasaq provider models`: the provider's models with context, output cap, capabilities and price.
+pub async fn models(http: &reqwest::Client, name: Option<&str>, refresh: bool, json: bool) -> Result<()> {
     let cfg = Config::load()?;
     let p = cfg.resolve(name)?;
     let conn = connect(p)?;
-    for m in conn.discover_models(http).await? {
-        let mark = if p.default_model.as_deref() == Some(m.as_str()) { "*" } else { " " };
-        println!("{mark} {m}");
+    let cache = ModelCache::path_for(&p.name)?;
+    let found = conn.discover_cached(http, &cache, refresh).await?;
+    let infos: Vec<ModelInfo> = found.iter().map(|d| crate::pricing::lookup(&cfg.prices, p, &d.id, Some(d))).collect();
+    if json {
+        let items: Vec<serde_json::Value> = infos
+            .iter()
+            .map(|i| {
+                let mut v = serde_json::to_value(i).unwrap_or_default();
+                v["default"] = (p.default_model.as_deref() == Some(i.id.as_str())).into();
+                v
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&items)?);
+        return Ok(());
+    }
+    let width = infos.iter().map(|i| i.id.chars().count()).max().unwrap_or(5).clamp(5, 48);
+    println!(
+        "  {:<width$}  {:>7}  {:>7}  {:<24}  {:<20}  SOURCE",
+        "MODEL", "CONTEXT", "OUTPUT", "CAPABILITIES", "USD/MTOK IN · OUT"
+    );
+    for i in &infos {
+        let mark = if p.default_model.as_deref() == Some(i.id.as_str()) { "*" } else { " " };
+        let caps = if i.capabilities.is_empty() {
+            "-".to_string()
+        } else {
+            i.capabilities.iter().map(|c| c.name()).collect::<Vec<_>>().join(",")
+        };
+        let price = match &i.price {
+            Some(pr) => format!("{} · {}", money(pr.input), money(pr.output)),
+            None => "unknown".to_string(),
+        };
+        println!(
+            "{mark} {:<width$}  {:>7}  {:>7}  {:<24}  {:<20}  {}",
+            i.id,
+            tokens(i.context_tokens),
+            tokens(i.max_output_tokens),
+            caps,
+            price,
+            i.price_source.map(|s| s.name()).unwrap_or("-")
+        );
     }
     Ok(())
+}
+
+/// `1M`, `1.05M`, `128K`, `65.5K`, or `-` when unknown.
+fn tokens(n: Option<u64>) -> String {
+    let trim = |s: String| s.trim_end_matches('0').trim_end_matches('.').to_string();
+    match n {
+        None => "-".into(),
+        Some(n) if n >= 1_000_000 => format!("{}M", trim(format!("{:.2}", n as f64 / 1e6))),
+        Some(n) if n >= 1_000 => format!("{}K", trim(format!("{:.1}", n as f64 / 1e3))),
+        Some(n) => n.to_string(),
+    }
+}
+
+/// `$4`, `$0.075`: a price without trailing zeros.
+fn money(usd: f64) -> String {
+    let s = format!("{usd:.4}");
+    format!("${}", s.trim_end_matches('0').trim_end_matches('.'))
 }
 
 pub fn catalog() {
@@ -299,4 +354,21 @@ fn choose<'a, T>(items: &'a [T], label: impl Fn(&T) -> String, title: &str) -> R
     io::stdin().lock().read_line(&mut line)?;
     let n: usize = line.trim().parse().context("enter a number")?;
     items.get(n.wrapping_sub(1)).context("choice out of range")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compact_token_counts_and_prices() {
+        assert_eq!(tokens(Some(1_000_000)), "1M");
+        assert_eq!(tokens(Some(1_048_576)), "1.05M");
+        assert_eq!(tokens(Some(128_000)), "128K");
+        assert_eq!(tokens(Some(65_536)), "65.5K");
+        assert_eq!(tokens(Some(512)), "512");
+        assert_eq!(tokens(None), "-");
+        assert_eq!(money(4.0), "$4");
+        assert_eq!(money(0.075), "$0.075");
+    }
 }

@@ -58,6 +58,9 @@ pub fn body(req: &ChatRequest) -> Value {
             .map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.input_schema }))
             .collect();
     }
+    if let Some(name) = &req.force_tool {
+        body["tool_choice"] = json!({ "type": "tool", "name": name });
+    }
     body
 }
 
@@ -157,6 +160,7 @@ mod tests {
     fn body_lifts_system_and_orders_tool_results() {
         let req = ChatRequest {
             model: "m".into(),
+            force_tool: None,
             max_tokens: 10,
             tools: vec![],
             messages: vec![
@@ -181,6 +185,7 @@ mod tests {
     fn pictures_are_image_blocks_after_tool_results() {
         let req = ChatRequest {
             model: "m".into(),
+            force_tool: None,
             max_tokens: 5,
             tools: vec![],
             messages: vec![Message {
@@ -196,5 +201,23 @@ mod tests {
         assert_eq!(blocks[0]["type"], "tool_result", "results first");
         assert_eq!(blocks[1]["type"], "image");
         assert_eq!(blocks[1]["source"]["media_type"], "image/jpeg");
+    }
+
+    #[test]
+    fn a_forced_tool_becomes_tool_choice() {
+        let req = ChatRequest {
+            model: "m".into(),
+            max_tokens: 5,
+            messages: vec![Message::user("hi")],
+            tools: vec![nasaq_domain::ToolSpec {
+                name: "answer".into(),
+                description: "Give the answer".into(),
+                input_schema: json!({ "type": "object" }),
+            }],
+            force_tool: Some("answer".into()),
+        };
+        let b = body(&req);
+        assert_eq!(b["tool_choice"], json!({ "type": "tool", "name": "answer" }));
+        assert!(body(&ChatRequest { force_tool: None, ..req.clone() }).get("tool_choice").is_none());
     }
 }

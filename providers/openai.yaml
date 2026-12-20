@@ -11,3 +11,33 @@ discovery: { path: /models, id_field: id }
 default_model_hints: ["gpt-5", "gpt-4.1", "gpt-4o"]
 quirks: { stream_usage: true, max_tokens_field: max_completion_tokens }
 docs_url: https://platform.openai.com/docs
+
+# Model registry (crates/nasaq-providers/src/models.rs). Prices: USD per million tokens, Standard
+# tier; long_context applies to prompts over 272,000 input tokens. Limits:
+# https://developers.openai.com/api/docs/models. Only the flagship models whose prices and
+# limits were read from those pages are listed; other models show an unknown price.
+models:
+  - id: gpt-6.3-astra
+    context_tokens: 1050000
+    max_output_tokens: 128000
+    price: { input: 8, output: 40, cached_input: 0.4, long_context: { above_input_tokens: 272000, input: 16, output: 60, cached_input: 0.8 } }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20
+  - id: gpt-6.2-sol
+    context_tokens: 1050000
+    max_output_tokens: 128000
+    price: { input: 2, output: 10, cached_input: 0.1, long_context: { above_input_tokens: 272000, input: 4, output: 15, cached_input: 0.2 } }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20
+  - id: gpt-6.1-terra
+    context_tokens: 1050000
+    max_output_tokens: 128000
+    price: { input: 1, output: 5, cached_input: 0.05, long_context: { above_input_tokens: 272000, input: 2, output: 7.5, cached_input: 0.1 } }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20
+  - id: gpt-6-luna
+    context_tokens: 1050000
+    max_output_tokens: 128000
+    price: { input: 0.1, output: 0.5, cached_input: 0.01, long_context: { above_input_tokens: 272000, input: 0.2, output: 0.75, cached_input: 0.02 } }
+    price_source: https://developers.openai.com/api/docs/pricing
+    price_checked: 2026-12-20

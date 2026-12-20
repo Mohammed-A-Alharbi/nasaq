@@ -46,6 +46,32 @@ class StageRun {
   DateTime? finishedAt;
 }
 
+/// Where a role run is.
+enum RoleRunStatus { running, done, failed }
+
+/// The latest run of one role, folded from `role_started`, `role_attempt`, `role_rejected` and
+/// `role_finished`.
+class RoleRun {
+  RoleRun({required this.role, this.input = ''});
+  final String role;
+
+  /// The text the run was started with.
+  String input;
+  RoleRunStatus status = RoleRunStatus.running;
+
+  /// The attempt in progress, of [max] (0 before the first `role_attempt`).
+  int attempt = 0, max = 0;
+
+  /// Each answer that didn't match the schema, in order.
+  final rejections = <RoleRejected>[];
+
+  /// The `role_finished` message, once the run ends.
+  RoleFinished? result;
+
+  /// Why the run failed: the result's error, or the engine stopping.
+  String? error;
+}
+
 /// Something that happened while the owner may be looking at another tab.
 sealed class WorkspaceAlert {
   const WorkspaceAlert();
@@ -147,6 +173,16 @@ class WorkspaceSession extends ChangeNotifier {
 
   /// The stage selected on the board.
   String? selectedStage;
+
+  /// The roles from `list_roles`, in order, and the routes from `list_routes`.
+  List<RoleInfo>? roles;
+  List<RouteInfo>? routes;
+
+  /// The latest run of each role, by role id.
+  final roleRuns = <String, RoleRun>{};
+
+  /// Every provider's models from `list_models`, by provider name.
+  final modelsByProvider = <String, List<String>>{};
 
   /// The board layout from `get_layout`, with the owner's unsaved moves.
   CanvasLayout? layout;
@@ -257,6 +293,19 @@ class WorkspaceSession extends ChangeNotifier {
         ..error = why
         ..finishedAt = DateTime.now();
     }
+    for (final r in roleRuns.values) {
+      if (r.status != RoleRunStatus.running) continue;
+      r
+        ..status = RoleRunStatus.failed
+        ..error = why;
+    }
+  }
+
+  /// The running run of [role], or a new one.
+  RoleRun _roleRunFor(String role) {
+    final r = roleRuns[role];
+    if (r != null && r.status == RoleRunStatus.running) return r;
+    return roleRuns[role] = RoleRun(role: role);
   }
 
   StageRun _runFor(String run, String stage) {
@@ -366,8 +415,12 @@ class WorkspaceSession extends ChangeNotifier {
       case ProvidersMessage():
         providers = m.items;
       case ModelsMessage():
-        models = m.items;
-        modelsProvider = m.provider;
+        if (m.provider != null) modelsByProvider[m.provider!] = m.items;
+        // The model menus list the active provider's models; the Roles view asks for every provider's.
+        if (m.provider == null || provider == null || m.provider == provider) {
+          models = m.items;
+          modelsProvider = m.provider;
+        }
       case SkillsMessage():
         skills = m.items;
       case RulesMessage():
@@ -392,6 +445,23 @@ class WorkspaceSession extends ChangeNotifier {
           ..questions = m.questions
           ..error = m.error
           ..finishedAt = DateTime.now();
+      case RolesMessage():
+        roles = m.items;
+      case RoutesMessage():
+        routes = m.items;
+      case RoleStarted():
+        _roleRunFor(m.role);
+      case RoleAttempt():
+        _roleRunFor(m.role)
+          ..attempt = m.attempt
+          ..max = m.max;
+      case RoleRejected():
+        _roleRunFor(m.role).rejections.add(m);
+      case RoleFinished():
+        _roleRunFor(m.role)
+          ..status = m.outcome == 'done' ? RoleRunStatus.done : RoleRunStatus.failed
+          ..result = m
+          ..error = m.outcome == 'done' ? null : (m.error ?? 'The role run failed.');
       case LayoutMessage():
         // A move not saved yet wins over what the engine has on disk.
         if (!(_layoutSave?.isActive ?? false)) layout = m.layout;
@@ -567,6 +637,68 @@ class WorkspaceSession extends ChangeNotifier {
     _layoutSave = null;
     final l = layout;
     if (pending && l != null) _link?.send(EngineCommand.saveLayout(l));
+  }
+
+  /// Asks for the roles and the routes.
+  void refreshRoles() {
+    _link?.send(EngineCommand.listRoles());
+    _link?.send(EngineCommand.listRoutes());
+  }
+
+  /// Lists every connected provider's models into [modelsByProvider], for choosing a role's or a
+  /// route's model. A provider whose models can't be listed keeps its default model only.
+  Future<void> loadReachableModels() async {
+    final link = _link;
+    if (link == null) return;
+    final r = await link.request(EngineCommand.listProviders());
+    if (r is! ProvidersMessage || link != _link) return;
+    await Future.wait([for (final p in r.items) link.request(EngineCommand.listModels(provider: p.name))]);
+  }
+
+  /// The models a role or route can be pointed at, as `provider:model`, by provider: each
+  /// connected provider's listed models, or its default model when they weren't listed.
+  Map<String, List<String>> get reachableModels => {
+    for (final p in providers)
+      p.name: [
+        for (final m in modelsByProvider[p.name] ?? [?p.defaultModel]) '${p.name}:$m',
+      ],
+  };
+
+  /// Sets a role's model ([binding] null: back to the default) in [scope] (`project` or `global`),
+  /// then lists roles and routes again; completes with the engine's error, or null.
+  Future<String?> setRole(String role, String? binding, {required String scope}) async {
+    final err = await _command(EngineCommand.setRole(role, binding, scope: scope), toast: false);
+    refreshRoles();
+    return err;
+  }
+
+  /// Points a route at a model ([binding] null: unset) in [scope], then lists roles and routes again.
+  Future<String?> setRoute(String route, String? binding, {required String scope}) async {
+    final err = await _command(EngineCommand.setRoute(route, binding, scope: scope), toast: false);
+    refreshRoles();
+    return err;
+  }
+
+  /// Whether a role run is in progress (the engine runs one at a time).
+  bool get roleRunning => roleRuns.values.any((r) => r.status == RoleRunStatus.running);
+
+  /// Runs [role] on [input]; completes with the engine's error (such as `busy`), or null once it started.
+  Future<String?> runRole(String role, String input, {String? model}) async {
+    final link = _link;
+    if (link == null) return 'The engine is not running.';
+    final before = roleRuns[role];
+    final reply = await link.request(EngineCommand.runRole(role, input, model: model));
+    if (reply is ErrorMessage) return reply.message;
+    // The engine replies `ok` before `role_started`, but the messages after it may be folded in
+    // before this line runs: a run that appeared since the command went out is this one.
+    final now = roleRuns[role];
+    if (now != null && !identical(now, before)) {
+      now.input = input;
+    } else {
+      roleRuns[role] = RoleRun(role: role, input: input);
+    }
+    _notify();
+    return null;
   }
 
   /// Fetches a provider's models; completes with an error message or null.

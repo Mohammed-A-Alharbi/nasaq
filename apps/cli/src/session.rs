@@ -34,18 +34,20 @@ use crate::tui::{
 
 const COMMANDS: &[(&str, &str)] = &[
     ("/model", "choose the model"),
+    ("/role", "choose the model each role uses"),
     ("/provider", "switch provider or paste a new API key"),
     ("/mode", "choose the permission mode"),
     ("/resume", "continue an earlier conversation"),
     ("/clear", "start a new conversation"),
     ("/copy", "copy the last answer"),
-    ("/usage", "tokens used in this conversation"),
+    ("/usage", "tokens and cost of this conversation"),
     ("/help", "commands and keys"),
     ("/exit", "quit (ctrl+q)"),
 ];
 
 /// Commands that run as soon as they are picked from the list (the others take an argument).
-const NO_ARGS: &[&str] = &["/model", "/provider", "/mode", "/resume", "/clear", "/copy", "/usage", "/help", "/exit"];
+const NO_ARGS: &[&str] =
+    &["/model", "/role", "/provider", "/mode", "/resume", "/clear", "/copy", "/usage", "/help", "/exit"];
 
 const HELP: &str = "\
 Keys
@@ -62,7 +64,7 @@ Commands
   /model             choose the model         /provider    switch provider or add a key
   /mode              permission mode          /clear       new conversation
   /resume            earlier conversations    (saved after every request; `nasaq -c` continues the last)
-  /copy              copy the last answer     /usage       tokens used
+  /copy              copy the last answer     /usage       tokens, cost
   /exit              quit";
 
 const VERBS: &[&str] = &[
@@ -133,6 +135,8 @@ enum PickKind {
     Provider,
     Detected,
     AddModel,
+    Role,
+    RoleModel,
 }
 
 struct Pick {
@@ -184,6 +188,8 @@ struct App {
     draft: String,
     slash_sel: usize,
     pick: Option<Pick>,
+    /// The role whose model is being chosen (between the two /role pickers).
+    role_pending: Option<String>,
     approval: Option<oneshot::Sender<Approval>>,
     busy: Option<Busy>,
     running_tool: Option<String>,
@@ -201,6 +207,8 @@ struct App {
     model: String,
     total_in: u64,
     total_out: u64,
+    /// The conversation's cost so far, as shown (`$0.0123`, or `$?`).
+    cost: String,
     answer: String,
     last_answer: String,
     frame: usize,
@@ -236,6 +244,7 @@ impl App {
             draft: String::new(),
             slash_sel: 0,
             pick: None,
+            role_pending: None,
             approval: None,
             busy: None,
             running_tool: None,
@@ -252,6 +261,7 @@ impl App {
             model: String::new(),
             total_in: 0,
             total_out: 0,
+            cost: "$0.0000".into(),
             answer: String::new(),
             last_answer: String::new(),
             frame: seed as usize % 97,
@@ -365,7 +375,12 @@ impl App {
             lines.extend(pl);
         } else {
             let model = if self.model.is_empty() { "no model".to_string() } else { self.model.clone() };
-            let tokens = format!("↑ {} ↓ {} tokens", compact_count(self.total_in), compact_count(self.total_out));
+            let tokens = format!(
+                "↑ {} ↓ {} tokens · {}",
+                compact_count(self.total_in),
+                compact_count(self.total_out),
+                self.cost
+            );
             let (tl, tr, bl, br) = match self.kind {
                 InputKind::Prompt => (
                     mode_line(look, self.mode, true),
@@ -1041,6 +1056,7 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
     let took_ms = app.busy.as_ref().map(|b| b.started.elapsed().as_millis() as u64).unwrap_or(0);
     let out = app.busy.as_ref().map(|b| b.out_real + (b.pending_chars / 4) as u64).unwrap_or(0);
     app.busy = None;
+    app.cost = s.cost.display();
     let look = app.look;
     let pal = look.pal;
     match result {
@@ -1074,6 +1090,7 @@ fn reopen(app: &mut App, ctx: &mut Ctx<'_>, provider: &str, model: Option<String
     let saved = ctx.s.as_mut().map(|s| {
         s.transcript.messages = s.agent.messages.clone();
         s.transcript.usage = s.agent.usage;
+        s.transcript.cost = Some(s.cost);
         s.transcript.clone()
     });
     let mut s = open_with(ctx.http, ctx.opts, Some(provider), model, Some(app.mode))?;
@@ -1111,6 +1128,7 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
             }
             app.total_in = 0;
             app.total_out = 0;
+            app.cost = "$0.0000".into();
             app.live.clear();
             term::clear_screen();
             app.header();
@@ -1127,7 +1145,10 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
             }
         }
         "/usage" => {
-            let msg = format!("Tokens in this conversation: {} in · {} out", app.total_in, app.total_out);
+            let msg = match ctx.s.as_ref() {
+                Some(s) => crate::pricing::usage_report(&s.requests, &s.agent.usage, &s.cost).join("\n"),
+                None => format!("Tokens in this conversation: {} in · {} out", app.total_in, app.total_out),
+            };
             app.say(msg, pal.muted);
         }
         "/mode" => match Mode::parse(arg) {
@@ -1159,6 +1180,36 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
                 });
             }
         },
+        "/role" => {
+            let Ok(cwd) = std::env::current_dir() else { return };
+            match Config::load().and_then(|cfg| crate::roles::list(&cfg, &cwd)) {
+                Ok(roles) => {
+                    let items = roles
+                        .iter()
+                        .map(|r| {
+                            let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+                            let uses = match r["resolved"]["model"].as_str() {
+                                Some(m) => format!("{} → {}:{m}", s(&r["binding"]), s(&r["resolved"]["provider"])),
+                                None => format!("{} · {}", s(&r["binding"]), s(&r["resolved"]["error"])),
+                            };
+                            Item::new(s(&r["display"]["en"]), uses, s(&r["id"]))
+                        })
+                        .collect();
+                    app.pick = Some(Pick {
+                        kind: PickKind::Role,
+                        title: "Choose a role".into(),
+                        warn: false,
+                        body: vec![look.paint(
+                            pal.muted,
+                            "Its model is saved for all projects (`nasaq role set … --project` for one)",
+                        )],
+                        picker: Picker::new(items, false),
+                        hint: "↑↓ · enter to choose · esc to cancel",
+                    });
+                }
+                Err(e) => app.say(format!("Couldn't load the roles: {e:#}"), pal.danger),
+            }
+        }
         "/model" if !arg.is_empty() => {
             if let Some(s) = ctx.s.as_mut() {
                 s.agent.cfg.model = arg.to_string();
@@ -1337,6 +1388,7 @@ fn replay(app: &mut App, s: &Session) {
     }
     app.total_in = s.agent.usage.input_tokens;
     app.total_out = s.agent.usage.output_tokens;
+    app.cost = s.cost.display();
     let t = &s.transcript;
     let now = transcript::now_unix();
     app.print(&[
@@ -1352,6 +1404,49 @@ async fn on_picked(app: &mut App, ctx: &mut Ctx<'_>, kind: PickKind, value: Stri
         PickKind::Mode => {
             if let Some(m) = Mode::parse(&value) {
                 set_mode(app, m);
+            }
+        }
+        PickKind::Role => {
+            let provider_name = app.provider.clone();
+            let http = ctx.http.clone();
+            let load = async move {
+                let cfg = Config::load()?;
+                let p = cfg.resolve(Some(&provider_name))?;
+                let conn = provider::connect(p)?;
+                let mut models = conn.discover_models(&http).await?;
+                models.sort();
+                anyhow::Ok((p.name.clone(), models))
+            };
+            let (name, models) = match app.wait("loading models", load).await {
+                Some(Ok(x)) => x,
+                Some(Err(e)) => {
+                    app.say(format!("Couldn't load models: {e:#}"), pal.danger);
+                    return;
+                }
+                None => return,
+            };
+            let mut items = vec![Item::new("Default", "the role's own default", "default")];
+            for r in ["fast", "balanced", "smart"] {
+                items.push(Item::new(format!("route:{r}"), "whatever this route stands for", format!("route:{r}")));
+            }
+            items.extend(models.iter().map(|m| Item::new(m.clone(), name.clone(), format!("{name}:{m}"))));
+            app.role_pending = Some(value.clone());
+            app.pick = Some(Pick {
+                kind: PickKind::RoleModel,
+                title: format!("Model for {value}"),
+                warn: false,
+                body: vec![],
+                picker: Picker::new(items, true),
+                hint: "type to filter · ↑↓ · enter to choose · esc to cancel",
+            });
+        }
+        PickKind::RoleModel => {
+            let Some(role) = app.role_pending.take() else { return };
+            let to = (value != "default").then_some(value.as_str());
+            let Ok(cwd) = std::env::current_dir() else { return };
+            match crate::roles::change(&cwd, crate::roles::Scope::Global, crate::roles::Change::Role(&role), to) {
+                Ok(_) => app.say(format!("{role} now uses {}", to.unwrap_or("its default")), pal.muted),
+                Err(e) => app.say(format!("Couldn't change {role}: {e:#}"), pal.danger),
             }
         }
         PickKind::Model => {
@@ -1668,7 +1763,12 @@ pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) 
     app.live.clear();
     let bye = look.paint(
         look.pal.subtle,
-        format!("── ↑ {} ↓ {} tokens in this conversation", compact_count(app.total_in), compact_count(app.total_out)),
+        format!(
+            "── ↑ {} ↓ {} tokens · {} in this conversation",
+            compact_count(app.total_in),
+            compact_count(app.total_out),
+            app.cost
+        ),
     );
     app.live.print(&bye, &Frame::default());
     if let Some(s) = ctx.s.as_mut()

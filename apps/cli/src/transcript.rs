@@ -55,6 +55,9 @@ pub struct Transcript {
     pub model: String,
     #[serde(default)]
     pub usage: Usage,
+    /// What the conversation cost; absent in conversations saved before costs were recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<crate::pricing::CostTally>,
     pub messages: Vec<Message>,
 }
 
@@ -136,6 +139,7 @@ impl Transcript {
             provider: provider.into(),
             model: model.into(),
             usage: Usage::default(),
+            cost: None,
             messages: Vec::new(),
         }
     }

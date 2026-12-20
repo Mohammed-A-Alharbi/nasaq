@@ -247,6 +247,62 @@ class S {
   String get stageDetails => _('Stage', 'المرحلة');
   String get minimapHint => _('Overview: click to move the view there', 'نظرة عامة: انقر لنقل العرض إلى هناك');
 
+  // Roles
+  String get roles => _('Roles', 'الأدوار');
+  String get rolesLead => _(
+    'Each role is an agent in the pipeline. Choose the model it uses here; NASAQ checks the choice and says which model runs now.',
+    'كل دور وكيل في مسار العمل. اختر النموذج الذي يستخدمه هنا؛ يتحقق نسق من اختيارك ويبيّن أي نموذج يعمل الآن.',
+  );
+  String get saveChangesFor => _('Save changes for', 'حفظ التغييرات لـ');
+  String get scopeProject => _('This project', 'هذا المشروع');
+  String get scopeGlobal => _('All projects', 'كل المشاريع');
+  String sourceLabel(String source) => switch (source) {
+    'project' => scopeProject,
+    'global' => scopeGlobal,
+    'default' => _('Default', 'الافتراضي'),
+    'fallback' => _('Connected default', 'المزوّد الافتراضي المتصل'),
+    'request' => _('This run only', 'لهذا التشغيل فقط'),
+    _ => source,
+  };
+  String get setTo => _('Set to', 'المُعيَّن');
+  String get usesNow => _('Uses now', 'يستخدم الآن');
+  String throughRoute(String route) => _('through route:$route', 'عبر route:$route');
+  String get roleNotBuilt => _('Runs once its stage is built', 'يعمل حين تُبنى مرحلته');
+  String get changeModel => _('Change model', 'تغيير النموذج');
+  String useDefault(String binding) => binding.isEmpty
+      ? _('Use default', 'استخدام الافتراضي')
+      : _('Use default ($binding)', 'استخدام الافتراضي ($binding)');
+  String get clearRoute => _('Clear route', 'إلغاء تعيين المسار');
+  String get menuRoutes => _('Routes', 'المسارات');
+  String get menuModels => _('Models', 'النماذج');
+  String get noReachableModels =>
+      _('No models listed. Connect a provider in Settings.', 'لا نماذج. اربط مزوّدًا من الإعدادات.');
+  String get noRoles => _('The engine lists no roles yet.', 'لا يعرض المحرك أي أدوار بعد.');
+  String get routes => _('Routes', 'المسارات');
+  String get routesLead => _(
+    'A role set to `route:fast` uses whatever model the route points at, so one change here moves every role on it.',
+    'الدور المعيَّن على `route:fast` يستخدم النموذج الذي يشير إليه المسار، فتغيير واحد هنا ينقل كل الأدوار عليه.',
+  );
+  String get notSet => _('Not set', 'غير معيَّن');
+  String tryRole(String name) => _('Try $name', 'جرّب «$name»');
+  String get tryRoleLead => _(
+    'NASAQ sends the text to the role\'s model and checks the answer against the role\'s schema, retrying with the errors.',
+    'يرسل نسق النص إلى نموذج الدور ويتحقق من الإجابة وفق مخطط الدور، ويعيد المحاولة مع الأخطاء.',
+  );
+  String get roleInputHint => _('Text for the role to read', 'نص ليقرأه الدور');
+  String get runTestRole => _('Run test role', 'تشغيل الدور التجريبي');
+  String get roleStarting => _('Starting the role…', 'بدء الدور…');
+  String attemptOf(int attempt, int max) => _('Attempt $attempt of $max', 'المحاولة $attempt من $max');
+  String rejectedAttempt(int attempt) => _(
+    'Attempt $attempt didn\'t match the schema. NASAQ sent these errors back to the model:',
+    'لم تطابق المحاولة $attempt المخطط. أعاد نسق هذه الأخطاء إلى النموذج:',
+  );
+  String get roleDone => _('Done', 'اكتمل');
+  String get roleFailed => _('Failed', 'فشل');
+  String get usedModel => _('Model', 'النموذج');
+  String attempts(int n) => _(n == 1 ? '1 attempt' : '$n attempts', n == 1 ? 'محاولة واحدة' : '$n محاولات');
+  String skipped(String why) => _('Skipped $why', 'تُخطّي $why');
+
   // In-app notices
   String alertApproval(String tool, String subject) =>
       _('NASAQ needs your approval: $tool $subject', 'ينتظر نسق موافقتك: $tool $subject');

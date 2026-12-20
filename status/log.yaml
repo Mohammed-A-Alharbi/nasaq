@@ -1,6 +1,18 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-20
+    title: M1 roles, model prices and cost
+    branch: feat/m1-roles
+    areas: [L1, L8, docs]
+    summary: >-
+      nasaq-roles: role definitions as data (Al-Mukhattit, Al-Muwazzi, Al-Muassis listed; a test
+      role runs), model bindings with routes, a pool and fallbacks that say what they skipped, and a
+      runner that forces a tool call for structured output, checks it with JSON Schema and retries
+      with the errors (ADR 0012). `nasaq role list | set | reset | run`, `nasaq route`, `/role`, and
+      the engine's list_roles / set_role / run_role; the desktop app has a Roles screen. Model prices
+      and limits come from overrides, the provider's model list or the manifests (with source pages),
+      and every request and role run records its cost. Verified with real Anthropic calls.
+  - date: 2026-12-20
     title: M0 kernel finished
     branch: feat/m0-kernel
     areas: [L0, L8, docs]

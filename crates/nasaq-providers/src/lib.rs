@@ -1,5 +1,13 @@
 //! Provider manifests (data, not code), API-key detection, validation and
-//! model discovery. See architecture plan §11.
+//! model discovery. See architecture plan §11. The model registry (limits, capabilities, prices)
+//! is in [`models`].
+
+pub mod models;
+
+pub use models::{
+    Capability, DiscoveredModel, ModelCache, ModelInfo, ModelSpec, Price, PriceOverrides, PriceSource, cost_usd,
+    format_usd, model_info,
+};
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -84,6 +92,9 @@ pub struct ProviderManifest {
     pub quirks: Quirks,
     #[serde(default)]
     pub docs_url: Option<String>,
+    /// Known models: limits, capabilities and prices from the provider's official pages.
+    #[serde(default)]
+    pub models: Vec<ModelSpec>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -102,6 +113,10 @@ pub enum ProviderError {
     Http(#[from] reqwest::Error),
     #[error("unexpected models response: {0}")]
     BadResponse(String),
+    #[error("{0}")]
+    Platform(#[from] nasaq_platform::PlatformError),
+    #[error("{0}")]
+    Storage(#[from] nasaq_storage::StorageError),
 }
 
 pub type Result<T> = std::result::Result<T, ProviderError>;
@@ -231,6 +246,11 @@ impl<'a> Connection<'a> {
 
     /// List the model IDs this key can use.
     pub async fn discover_models(&self, http: &reqwest::Client) -> Result<Vec<String>> {
+        Ok(self.discover(http).await?.into_iter().map(|m| m.id).collect())
+    }
+
+    /// List the models this key can use, with the metadata the provider sends.
+    pub async fn discover(&self, http: &reqwest::Client) -> Result<Vec<DiscoveredModel>> {
         let (path, id_field) = match &self.manifest.discovery {
             Some(d) => (d.path.as_str(), d.id_field.as_str()),
             None => ("/models", "id"),
@@ -241,16 +261,37 @@ impl<'a> Connection<'a> {
         }
         let resp = self.authorize(http.get(url)).send().await?;
         let body: serde_json::Value = check(resp).await?.json().await?;
-        let list = body
-            .get("data")
-            .or_else(|| body.get("models"))
-            .and_then(|v| v.as_array())
-            .ok_or_else(|| ProviderError::BadResponse(truncate(&body.to_string(), 200)))?;
-        let mut ids: Vec<String> =
-            list.iter().filter_map(|m| m.get(id_field).and_then(|v| v.as_str()).map(str::to_string)).collect();
-        ids.sort();
-        ids.dedup();
-        Ok(ids)
+        models::parse_models(&body, id_field)
+    }
+
+    /// [`Connection::discover`] through the cache file at `cache`: a list younger than a day is
+    /// used as it is, unless `refresh`. When fetching fails, an older list is better than none.
+    pub async fn discover_cached(
+        &self,
+        http: &reqwest::Client,
+        cache: &std::path::Path,
+        refresh: bool,
+    ) -> Result<Vec<DiscoveredModel>> {
+        let now = nasaq_storage::now_ms();
+        let old = ModelCache::load(cache).filter(|c| c.base_url == self.base_url);
+        if !refresh && let Some(c) = old.as_ref().filter(|c| c.is_fresh(now, &self.base_url)) {
+            return Ok(c.models.clone());
+        }
+        match self.discover(http).await {
+            Ok(models) => {
+                let fresh = ModelCache {
+                    schema_version: ModelCache::SCHEMA_VERSION,
+                    fetched_at_ms: now,
+                    provider: self.manifest.id.clone(),
+                    base_url: self.base_url.clone(),
+                    models,
+                };
+                // A cache that can't be written only costs a fetch next time.
+                let _ = fresh.save(cache);
+                Ok(fresh.models)
+            }
+            Err(e) => old.map(|c| c.models).ok_or(e),
+        }
     }
 }
 
@@ -276,7 +317,7 @@ async fn check(resp: reqwest::Response) -> Result<reqwest::Response> {
     Err(ProviderError::Rejected { status: status.as_u16(), body: truncate(&body, 300) })
 }
 
-fn truncate(s: &str, max: usize) -> String {
+pub(crate) fn truncate(s: &str, max: usize) -> String {
     match s.char_indices().nth(max) {
         Some((i, _)) => format!("{}…", &s[..i]),
         None => s.to_string(),

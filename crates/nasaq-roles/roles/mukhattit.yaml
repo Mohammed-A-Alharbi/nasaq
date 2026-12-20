@@ -1,0 +1,10 @@
+# Al-Mukhattit turns a task and its sources into a MIMAR plan (M4). Listed now so its model can
+# be chosen; it runs once the planner exists.
+schema_version: 1
+id: mukhattit
+display: { en: "Al-Mukhattit", ar: "المخطِّط" }
+purpose: Turn a task and its sources into a validated MIMAR plan.
+model:
+  default: route:smart
+  fallback: [route:balanced]
+available: false

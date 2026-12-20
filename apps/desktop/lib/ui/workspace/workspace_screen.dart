@@ -23,13 +23,14 @@ import 'composer.dart';
 import 'engine_down.dart';
 import 'inspector.dart';
 import 'onboarding.dart';
+import 'roles_view.dart';
 import 'rules_view.dart';
 import 'settings_view.dart';
 import 'skills_view.dart';
 import 'top_bar.dart';
 
 /// The workspace's left-rail destinations.
-enum WorkspaceTab { chat, board, activity, skills, rules, settings }
+enum WorkspaceTab { chat, board, roles, activity, skills, rules, settings }
 
 /// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session.
 class WorkspaceScreen extends StatefulWidget {
@@ -118,6 +119,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       case WorkspaceTab.board:
         session.refreshStages();
         session.loadLayout();
+      case WorkspaceTab.roles:
+        session.refreshRoles();
+        session.loadReachableModels();
       case WorkspaceTab.activity:
         if (was != WorkspaceTab.activity) session.watchEvents();
       case WorkspaceTab.skills:
@@ -273,6 +277,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               )
             : Onboarding(session: session),
       WorkspaceTab.board => BoardView(session: session, onStageSelected: () => _layout.inspectorOpen = true),
+      WorkspaceTab.roles => RolesView(session: session),
       WorkspaceTab.activity => ActivityView(session: session),
       WorkspaceTab.skills => SkillsView(session: session),
       WorkspaceTab.rules => RulesView(session: session),
@@ -451,6 +456,7 @@ class _Rail extends StatelessWidget {
     final items = [
       (WorkspaceTab.chat, 'agent', s.chat),
       (WorkspaceTab.board, 'route', s.board),
+      (WorkspaceTab.roles, 'users', s.roles),
       (WorkspaceTab.activity, 'runs', s.activity),
       (WorkspaceTab.skills, 'sparkle', s.skills),
       (WorkspaceTab.rules, 'shield', s.rules),

@@ -149,6 +149,35 @@ sealed class EngineMessage {
         questions: _strings(j, 'questions'),
         error: _optStr(j, 'error'),
       ),
+      'roles' => RolesMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final r in _objects(j, 'items')) RoleInfo.fromJson(r)],
+      ),
+      'routes' => RoutesMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final r in _objects(j, 'items')) RouteInfo.fromJson(r)],
+      ),
+      'role_started' => RoleStarted(_str(j, 'role')),
+      'role_attempt' => RoleAttempt(role: _str(j, 'role'), attempt: _int(j, 'attempt'), max: _int(j, 'max')),
+      'role_rejected' => RoleRejected(
+        role: _str(j, 'role'),
+        attempt: _int(j, 'attempt'),
+        errors: _strings(j, 'errors'),
+      ),
+      'role_finished' => RoleFinished(
+        role: _str(j, 'role'),
+        outcome: _str(j, 'outcome', 'failed'),
+        provider: _optStr(j, 'provider'),
+        model: _optStr(j, 'model'),
+        source: _optStr(j, 'source'),
+        skipped: _strings(j, 'skipped'),
+        output: j['output'],
+        attempts: _int(j, 'attempts'),
+        inputTokens: _int(j, 'input_tokens'),
+        outputTokens: _int(j, 'output_tokens'),
+        costUsd: j['cost_usd'] is num ? (j['cost_usd'] as num).toDouble() : null,
+        error: _optStr(j, 'error'),
+      ),
       'rule' => RuleMessage(
         req: _optStr(j, 'req'),
         name: _str(j, 'name'),
@@ -160,7 +189,7 @@ sealed class EngineMessage {
         req: _optStr(j, 'req'),
         layout: CanvasLayout.fromJson(j['layout'] is Map ? (j['layout'] as Map).cast<String, dynamic>() : const {}),
       ),
-      'ok' => OkMessage(_optStr(j, 'req'), run: _optStr(j, 'run')),
+      'ok' => OkMessage(_optStr(j, 'req'), run: _optStr(j, 'run'), from: _optStr(j, 'from')),
       'error' => ErrorMessage(
         req: _optStr(j, 'req'),
         code: _str(j, 'code', 'failed'),
@@ -642,14 +671,192 @@ final class LayoutMessage extends EngineMessage {
   final CanvasLayout layout;
 }
 
+/// What a role's model resolves to now: [provider] and [model] through [binding] (and [route]),
+/// or [error] when nothing can be used.
+final class RoleResolution {
+  const RoleResolution({
+    this.provider = '',
+    this.model = '',
+    this.binding = '',
+    this.source = '',
+    this.route,
+    this.skipped = const [],
+    this.error,
+  });
+  factory RoleResolution.fromJson(Map<String, dynamic> j) => RoleResolution(
+    provider: _str(j, 'provider'),
+    model: _str(j, 'model'),
+    binding: _str(j, 'binding'),
+    source: _str(j, 'source'),
+    route: _optStr(j, 'route'),
+    skipped: _strings(j, 'skipped'),
+    error: _optStr(j, 'error') ?? (j.isEmpty ? 'The engine sent no model for this role.' : null),
+  );
+  final String provider, model, binding;
+
+  /// `request`, `project`, `global`, `default` or `fallback`.
+  final String source;
+
+  /// The route the model came through, if any.
+  final String? route;
+
+  /// Each choice skipped on the way, with its reason.
+  final List<String> skipped;
+
+  /// Why no model can be used; the other fields are empty then.
+  final String? error;
+
+  /// `provider:model`, or empty.
+  String get id => provider.isEmpty ? model : '$provider:$model';
+}
+
+/// A role (pipeline.md §15): its names, what it is for, and which model it uses.
+final class RoleInfo {
+  const RoleInfo({
+    required this.id,
+    required this.en,
+    required this.ar,
+    this.purpose = '',
+    required this.available,
+    required this.binding,
+    required this.source,
+    this.defaultBinding = '',
+    this.fallback = const [],
+    required this.resolved,
+  });
+  factory RoleInfo.fromJson(Map<String, dynamic> j) {
+    final display = j['display'] is Map ? (j['display'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+    return RoleInfo(
+      id: _str(j, 'id'),
+      en: _str(display, 'en', _str(j, 'id')),
+      ar: _str(display, 'ar', _str(display, 'en', _str(j, 'id'))),
+      purpose: _str(j, 'purpose'),
+      available: _bool(j, 'available'),
+      binding: _str(j, 'binding'),
+      source: _str(j, 'source', 'default'),
+      defaultBinding: _str(j, 'default'),
+      fallback: _strings(j, 'fallback'),
+      resolved: RoleResolution.fromJson(
+        j['resolved'] is Map ? (j['resolved'] as Map).cast<String, dynamic>() : const <String, dynamic>{},
+      ),
+    );
+  }
+  final String id, en, ar, purpose;
+
+  /// False while the role's stage isn't built; its model can still be chosen.
+  final bool available;
+
+  /// What's set: `provider:model` or `route:<name>`.
+  final String binding;
+
+  /// Where [binding] is set: `project`, `global` or `default`.
+  final String source;
+
+  /// The role's own default binding, and what it falls back to.
+  final String defaultBinding;
+  final List<String> fallback;
+  final RoleResolution resolved;
+
+  /// The role's name in Arabic or English.
+  String name(bool arabic) => arabic ? ar : en;
+}
+
+/// Reply to `list_roles`.
+final class RolesMessage extends EngineMessage {
+  const RolesMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<RoleInfo> items;
+}
+
+/// A named route (`fast`, `balanced`, `smart`…) and the model it points at.
+final class RouteInfo {
+  const RouteInfo({required this.route, this.model, required this.source});
+  factory RouteInfo.fromJson(Map<String, dynamic> j) =>
+      RouteInfo(route: _str(j, 'route'), model: _optStr(j, 'model'), source: _str(j, 'source', 'unset'));
+  final String route;
+
+  /// `provider:model`, or null when the route isn't set.
+  final String? model;
+
+  /// `project`, `global` or `unset`.
+  final String source;
+}
+
+/// Reply to `list_routes`.
+final class RoutesMessage extends EngineMessage {
+  const RoutesMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<RouteInfo> items;
+}
+
+/// A role run begins.
+final class RoleStarted extends EngineMessage {
+  const RoleStarted(this.role);
+  final String role;
+}
+
+/// Attempt [attempt] of [max] of a role run begins.
+final class RoleAttempt extends EngineMessage {
+  const RoleAttempt({required this.role, required this.attempt, required this.max});
+  final String role;
+  final int attempt, max;
+}
+
+/// The model's answer didn't match the role's schema; [errors] go back to the model.
+final class RoleRejected extends EngineMessage {
+  const RoleRejected({required this.role, required this.attempt, required this.errors});
+  final String role;
+  final int attempt;
+  final List<String> errors;
+}
+
+/// A role run ends.
+final class RoleFinished extends EngineMessage {
+  const RoleFinished({
+    required this.role,
+    required this.outcome,
+    this.provider,
+    this.model,
+    this.source,
+    this.skipped = const [],
+    this.output,
+    this.attempts = 0,
+    this.inputTokens = 0,
+    this.outputTokens = 0,
+    this.costUsd,
+    this.error,
+  });
+  final String role;
+
+  /// `done` or `failed`.
+  final String outcome;
+
+  /// The model used; absent when no model could be resolved.
+  final String? provider, model, source;
+  final List<String> skipped;
+
+  /// For `done`: the answer, valid against the role's schema (any JSON value).
+  final Object? output;
+  final int attempts, inputTokens, outputTokens;
+
+  /// What the run cost in USD; `null` when the model's price is unknown.
+  final double? costUsd;
+  final String? error;
+}
+
 /// A command without a list reply succeeded.
 final class OkMessage extends EngineMessage {
-  const OkMessage(this.req, {this.run});
+  const OkMessage(this.req, {this.run, this.from});
   @override
   final String? req;
 
   /// The stage run id, in the reply to `run_stage`.
   final String? run;
+
+  /// The previous value, in the reply to `set_role` and `set_route`.
+  final String? from;
 }
 
 /// A command failed; the engine keeps running.
@@ -753,6 +960,25 @@ final class EngineCommand {
   /// Run a stage (`dummy` for now) → `ok` with `run`, then `stage_*` messages.
   factory EngineCommand.runStage(String stage, {Map<String, Object?>? input}) =>
       EngineCommand('run_stage', {'stage': stage, 'input': ?input});
+
+  /// Ask for the roles and the model each uses → `roles`.
+  factory EngineCommand.listRoles() => const EngineCommand('list_roles');
+
+  /// Ask for the routes → `routes`.
+  factory EngineCommand.listRoutes() => const EngineCommand('list_routes');
+
+  /// Choose a role's model ([binding]: `provider:model` or `route:<name>`; null goes back to the
+  /// default) in [scope] (`project` or `global`) → `ok` with `from`.
+  factory EngineCommand.setRole(String role, String? binding, {required String scope}) =>
+      EngineCommand('set_role', {'role': role, 'binding': binding, 'scope': scope});
+
+  /// Point a route at a model (`provider:model`; null unsets it) in [scope] → `ok` with `from`.
+  factory EngineCommand.setRoute(String route, String? binding, {required String scope}) =>
+      EngineCommand('set_route', {'route': route, 'binding': binding, 'scope': scope});
+
+  /// Run a role on [input] → `ok`, then `role_*` messages. [model]: a binding for this run only.
+  factory EngineCommand.runRole(String role, String input, {String? model}) =>
+      EngineCommand('run_role', {'role': role, 'input': input, 'model': ?model});
 
   /// Ask for the canvas layout → `layout`.
   factory EngineCommand.getLayout() => const EngineCommand('get_layout');

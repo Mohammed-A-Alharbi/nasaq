@@ -4,9 +4,11 @@ mod attach;
 mod chat;
 mod config;
 mod daemon;
+mod pricing;
 mod project_api;
 mod provider;
 mod record;
+mod roles;
 mod serve;
 mod session;
 mod store;
@@ -156,6 +158,12 @@ enum Command {
     Sessions,
     /// List the skills NASAQ can use here (from the project, NASAQ_HIRAF and the library).
     Skills,
+    /// Choose which model each role uses (Al-Mukhattit, Al-Muwazzi, Al-Muassis…) and run a role.
+    #[command(subcommand)]
+    Role(RoleCmd),
+    /// Say which model each route (fast, balanced, smart) stands for.
+    #[command(subcommand)]
+    Route(RouteCmd),
     /// List and run the pipeline's stages here (intake, plan, assign, init; a test stage for now).
     #[command(subcommand)]
     Stage(StageCmd),
@@ -214,6 +222,63 @@ enum ProjectCmd {
 }
 
 #[derive(Subcommand)]
+enum RoleCmd {
+    /// Each role, the model it's set to, where that's set, and the model it uses now.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Set a role's model: provider:model (anthropic:claude-opus-5-5) or a route (route:smart).
+    Set {
+        role: String,
+        binding: String,
+        /// Set it for this project only (.nasaq/project.toml) instead of everywhere.
+        #[arg(long)]
+        project: bool,
+    },
+    /// Go back to the role's default model.
+    Reset {
+        role: String,
+        #[arg(long)]
+        project: bool,
+    },
+    /// Run a role on some text (or stdin) and print its checked output. Only `test` runs so far.
+    Run {
+        role: String,
+        /// The input; read from stdin when left out.
+        text: Option<String>,
+        /// Use this model for this run only (provider:model or route:<name>).
+        #[arg(long, value_name = "BINDING")]
+        model: Option<String>,
+        /// Print one JSON object: output, model, attempts, tokens.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum RouteCmd {
+    /// The routes and the model each stands for.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Point a route at a model: `nasaq route set smart anthropic:claude-opus-5-5`.
+    Set {
+        route: String,
+        model: String,
+        #[arg(long)]
+        project: bool,
+    },
+    /// Unset a route.
+    Reset {
+        route: String,
+        #[arg(long)]
+        project: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum StageCmd {
     /// List the stages in pipeline order, with what each reads and writes.
     List {
@@ -263,8 +328,16 @@ enum ProviderCmd {
         #[arg(long)]
         model: Option<String>,
     },
-    /// List the models a provider offers.
-    Models { name: Option<String> },
+    /// List the models a provider offers, with context, capabilities and price.
+    Models {
+        name: Option<String>,
+        /// Fetch the list again instead of using the one cached in the last 24 hours.
+        #[arg(long)]
+        refresh: bool,
+        /// Print JSON instead of a table.
+        #[arg(long)]
+        json: bool,
+    },
     /// List every provider NASAQ knows how to connect to.
     Catalog,
 }
@@ -324,7 +397,9 @@ async fn run() -> Result<()> {
             ProviderCmd::List => provider::list(),
             ProviderCmd::Remove { name } => provider::remove(&name),
             ProviderCmd::Default { name, model } => provider::set_default(&name, model.or(cli.model)),
-            ProviderCmd::Models { name } => provider::models(&http, name.as_deref().or(cli.provider.as_deref())).await,
+            ProviderCmd::Models { name, refresh, json } => {
+                provider::models(&http, name.as_deref().or(cli.provider.as_deref()), refresh, json).await
+            }
             ProviderCmd::Catalog => {
                 provider::catalog();
                 Ok(())
@@ -358,6 +433,8 @@ async fn run() -> Result<()> {
         }
         Some(Command::Project(cmd)) => project(cmd),
         Some(Command::Stage(cmd)) => stage(cmd).await,
+        Some(Command::Role(cmd)) => role(&http, cmd).await,
+        Some(Command::Route(cmd)) => route(cmd),
         Some(Command::Sessions) => sessions(),
         Some(Command::Skills) => skills(),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
@@ -418,6 +495,9 @@ fn event_text(ev: &nasaq_domain::Event) -> String {
             if p.get("input_tokens").is_some() {
                 out.push_str(&format!(" · ↑{} ↓{} tokens", n("input_tokens"), n("output_tokens")));
             }
+            if let Some(c) = p.get("cost_usd") {
+                out.push_str(&format!(" · {}", nasaq_providers::format_usd(c.as_f64())));
+            }
             if let Some(e) = p.get("error").and_then(|v| v.as_str()) {
                 out.push_str(&format!(" · {e}"));
             }
@@ -437,6 +517,21 @@ fn event_text(ev: &nasaq_domain::Event) -> String {
         "approval.decided" => format!("{} → {} · {}", s("tool"), s("decision").replace('_', " "), s("subject")),
         "request.retry" => format!("attempt {}, waiting {}s", n("attempt"), n("wait_secs")),
         "stage.started" => format!("{} · {}", ev.body.stage.as_deref().unwrap_or(""), s("run")),
+        "role.started" => format!("{} · {}:{} ({})", s("role"), s("provider"), s("model"), s("source")),
+        "role.finished" => {
+            let mut out =
+                format!("{} · {} · ↑{} ↓{} tokens", s("role"), s("outcome"), n("input_tokens"), n("output_tokens"));
+            out.push_str(&format!(" · {}", nasaq_providers::format_usd(p.get("cost_usd").and_then(|v| v.as_f64()))));
+            if let Some(e) = p.get("error").and_then(|v| v.as_str()) {
+                out.push_str(&format!(" · {e}"));
+            }
+            out
+        }
+        "role.binding_changed" | "route.binding_changed" => {
+            let key = if ev.body.kind.starts_with("role") { s("role") } else { s("route") };
+            let show = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("default").to_string();
+            format!("{key}: {} → {} ({})", show("from"), show("to"), s("scope"))
+        }
         "stage.progress" => {
             format!("{} [{}/{}] {}", ev.body.stage.as_deref().unwrap_or(""), n("step"), n("total"), s("message"))
         }
@@ -472,7 +567,8 @@ fn events(last: usize, follow: bool, json: bool) -> Result<()> {
             return;
         }
         let kind = &ev.body.kind;
-        let colour = if kind.starts_with("request.") || kind.starts_with("stage.") { p().primary } else { p().muted };
+        let colour =
+            if ["request.", "stage.", "role."].iter().any(|k| kind.starts_with(k)) { p().primary } else { p().muted };
         println!(
             "{}  {:>9}  {}  {}",
             paint(p().subtle, format!("#{:<5}", ev.seq)),
@@ -662,6 +758,188 @@ async fn stage(cmd: StageCmd) -> Result<()> {
                 }
                 bail!("stage failed: {error}");
             }
+        }
+    }
+    Ok(())
+}
+
+fn scope(project: bool) -> roles::Scope {
+    if project { roles::Scope::Project } else { roles::Scope::Global }
+}
+
+fn changed(what: &str, before: Option<String>, to: Option<&str>, project: bool) {
+    use anstream::println;
+    use style::{p, paint};
+    let from = before.unwrap_or_else(|| "default".into());
+    let where_ = if project { "in this project" } else { "everywhere" };
+    println!(
+        "{what}: {} → {} {}",
+        paint(p().muted, from),
+        paint(p().primary, to.unwrap_or("default")),
+        paint(p().subtle, where_)
+    );
+}
+
+async fn role(http: &reqwest::Client, cmd: RoleCmd) -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let root = std::env::current_dir()?;
+    match cmd {
+        RoleCmd::List { json } => {
+            let items = roles::list(&config::Config::load()?, &root)?;
+            if json {
+                println!("{}", serde_json::json!({ "roles": items }));
+                return Ok(());
+            }
+            for r in &items {
+                let s = |v: &serde_json::Value| v.as_str().unwrap_or("").to_string();
+                let uses = match r["resolved"]["model"].as_str() {
+                    Some(m) => paint(p().success, format!("uses {}:{m}", s(&r["resolved"]["provider"]))),
+                    None => paint(p().danger, s(&r["resolved"]["error"])),
+                };
+                let state = if r["available"] == true {
+                    String::new()
+                } else {
+                    paint(p().subtle, " · runs once its stage is built")
+                };
+                println!("{}  {}{state}", paint(p().primary, format!("{:<10}", s(&r["id"]))), s(&r["display"]["en"]));
+                println!(
+                    "            {} {}  {uses}",
+                    s(&r["binding"]),
+                    paint(p().muted, format!("({})", s(&r["source"])))
+                );
+                for why in r["resolved"]["skipped"].as_array().into_iter().flatten() {
+                    // Unset routes get one hint below instead of a line per role.
+                    if !s(why).contains("route isn't set") {
+                        println!("            {}", paint(p().warning, format!("skipped {}", s(why))));
+                    }
+                }
+            }
+            let unset: Vec<String> = roles::routes(&config::Config::load()?, &root)?
+                .iter()
+                .filter(|r| r["model"].is_null())
+                .filter_map(|r| r["route"].as_str().map(String::from))
+                .collect();
+            if !unset.is_empty() {
+                println!(
+                    "{}",
+                    paint(
+                        p().muted,
+                        format!(
+                            "\nRoutes not set: {}. Roles on them use your default model until you set them, e.g.\n  nasaq route set smart anthropic:claude-opus-5-5",
+                            unset.join(", ")
+                        )
+                    )
+                );
+            }
+        }
+        RoleCmd::Set { role, binding, project } => {
+            let before = roles::change(&root, scope(project), roles::Change::Role(&role), Some(&binding))?;
+            changed(&role, before, Some(&binding), project);
+        }
+        RoleCmd::Reset { role, project } => {
+            let before = roles::change(&root, scope(project), roles::Change::Role(&role), None)?;
+            changed(&role, before, None, project);
+        }
+        RoleCmd::Run { role, text, model, json } => {
+            let input = match text {
+                Some(t) => t,
+                None => {
+                    let mut s = String::new();
+                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                    s
+                }
+            };
+            if input.trim().is_empty() {
+                bail!("give the role some text: `nasaq role run {role} \"…\"` or pipe it in");
+            }
+            let out = roles::run(http, &root, &role, &input, model.as_deref(), |u| {
+                if json {
+                    return;
+                }
+                match u {
+                    nasaq_roles::RoleUpdate::Attempt { attempt, max } if attempt > 1 => {
+                        anstream::eprintln!("{}", paint(p().muted, format!("  attempt {attempt} of {max}")))
+                    }
+                    nasaq_roles::RoleUpdate::Rejected { errors, .. } => {
+                        anstream::eprintln!(
+                            "{}",
+                            paint(p().warning, format!("  ✗ didn't match the schema: {}", errors.join("; ")))
+                        )
+                    }
+                    _ => {}
+                }
+            })
+            .await?;
+            let r = &out.resolved;
+            match out.run {
+                Ok(run) => {
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::json!({ "output": run.output, "role": role, "provider": r.provider, "model": r.model,
+                                "source": r.source, "attempts": run.attempts,
+                                "input_tokens": run.usage.input_tokens, "output_tokens": run.usage.output_tokens,
+                                "cost_usd": out.cost_usd })
+                        );
+                    } else {
+                        println!("{}", serde_json::to_string_pretty(&run.output)?);
+                        println!(
+                            "{}",
+                            paint(
+                                p().muted,
+                                format!(
+                                    "✓ valid · {}:{} ({}) · {} attempt{} · ↑{} ↓{} tokens · {}",
+                                    r.provider,
+                                    r.model,
+                                    serde_json::to_value(r.source)?.as_str().unwrap_or(""),
+                                    run.attempts,
+                                    if run.attempts == 1 { "" } else { "s" },
+                                    run.usage.input_tokens,
+                                    run.usage.output_tokens,
+                                    nasaq_providers::format_usd(out.cost_usd)
+                                )
+                            )
+                        );
+                    }
+                }
+                Err(e) => bail!("{e}"),
+            }
+        }
+    }
+    Ok(())
+}
+
+fn route(cmd: RouteCmd) -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let root = std::env::current_dir()?;
+    match cmd {
+        RouteCmd::List { json } => {
+            let items = roles::routes(&config::Config::load()?, &root)?;
+            if json {
+                println!("{}", serde_json::json!({ "routes": items }));
+                return Ok(());
+            }
+            for r in &items {
+                let model = match r["model"].as_str() {
+                    Some(m) => paint(p().primary, m),
+                    None => paint(p().subtle, "not set"),
+                };
+                println!(
+                    "{:<10} {model} {}",
+                    r["route"].as_str().unwrap_or(""),
+                    paint(p().muted, r["source"].as_str().unwrap_or(""))
+                );
+            }
+        }
+        RouteCmd::Set { route, model, project } => {
+            let before = roles::change(&root, scope(project), roles::Change::Route(&route), Some(&model))?;
+            changed(&format!("route {route}"), before, Some(&model), project);
+        }
+        RouteCmd::Reset { route, project } => {
+            let before = roles::change(&root, scope(project), roles::Change::Route(&route), None)?;
+            changed(&format!("route {route}"), before, None, project);
         }
     }
     Ok(())

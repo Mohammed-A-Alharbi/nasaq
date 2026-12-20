@@ -8,7 +8,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 6/8 |
 | [M0 Kernel](#m0-kernel) | L0 | 19/19 |
-| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 3/9 |
+| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 8/9 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 2/10 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 1/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
@@ -71,11 +71,11 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | 🟡 in progress | Keys in the OS keychain (Windows Credential Manager, Linux Secret Service) | Windows verified; Linux runs in CI only |
 | ✅ done | Provider manifests: OpenAI, Anthropic, Gemini, OpenRouter, Groq, xAI, DeepSeek, Mistral, local |  |
 | ✅ done | Streaming gateway with tool calls (OpenAI-compatible + native Anthropic) |  |
-| ⚪ to do | Structured output (JSON schema) in the gateway |  |
-| 🟡 in progress | Model registry: reachable models, prices, limits; route mapping (fast/balanced/smart) | Discovery and default model done; prices, limits, routes to do |
-| ⚪ to do | Role runner: role config, model call, schema validation, retry | The agent loop prototype is the starting point |
-| ⚪ to do | Role model bindings: choose each role's model ([roles], [routes], [pool]); nasaq role / route commands and /role picker | pipeline.md §15.1, ADR 0009 |
-| 🟡 in progress | Cost tracking per call | Token usage recorded; prices not yet applied |
+| ✅ done | Structured output (JSON schema) in the gateway | A forced tool call on every provider, checked with JSON Schema by the runner (ADR 0012); verified against Anthropic |
+| ✅ done | Model registry: reachable models, prices, limits; route mapping (fast/balanced/smart) | Prices and limits from your overrides, the provider's /models (OpenRouter) or the manifests (Anthropic, OpenAI, Google, each with its source page); cached 24 h; routes via nasaq route |
+| ✅ done | Role runner: role config, model call, schema validation, retry | nasaq-roles: role files as data, retries with the schema errors fed back; nasaq role run and run_role; a test role runs now |
+| ✅ done | Role model bindings: choose each role's model ([roles], [routes], [pool]); nasaq role / route commands and /role picker | Request → project → global → default, unreachable models skipped with the reason; changes recorded as events; desktop Roles screen |
+| ✅ done | Cost tracking per call | cost_usd on every request and role run: status bar, /usage, events, -p JSON, the engine; $? when a price is unknown |
 
 ## M2 Al-Warsha, Hirfa, Wasla
 

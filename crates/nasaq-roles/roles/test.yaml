@@ -1,0 +1,25 @@
+# A small role for trying the runner end to end: any text in, a checked summary out.
+schema_version: 1
+id: test
+display: { en: "Test role", ar: "دور تجريبي" }
+purpose: Summarise any text in one sentence and say which language it is in.
+instructions: |
+  Read the user's text. Reply only by calling the tool you are given, with:
+  - summary: one short sentence that says what the text is about, in the text's own language;
+  - language: the main language, as an ISO 639-1 code (en, ar, fr…);
+  - words: how many words the text has, roughly.
+model:
+  default: route:fast
+  fallback: [route:balanced]
+output:
+  name: summary
+  description: The summary of the text.
+  schema:
+    type: object
+    additionalProperties: false
+    required: [summary, language, words]
+    properties:
+      summary: { type: string, minLength: 1, maxLength: 400 }
+      language: { type: string, pattern: "^[a-z]{2}$" }
+      words: { type: integer, minimum: 0 }
+budgets: { max_attempts: 3, max_tokens: 400 }

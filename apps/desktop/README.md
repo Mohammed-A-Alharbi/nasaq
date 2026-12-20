@@ -47,6 +47,23 @@ command, so the engine's tests cover it. The app adds layout and input handling.
     last move. A minimap in the corner shows the visible part (click to move there); *Fit to view*.
     Selecting a node shows what it consumes and produces, its gate and its last run (outcome, error,
     questions, artifacts) in the inspector. The canvas stays left to right; labels follow the language.
+  - **Roles** (pipeline.md §15.1): one card per role from `list_roles`, in order, with its name in
+    the app's language and its purpose; the model it is *set to* (`provider:model` or `route:<name>`)
+    and where (*This project*, *All projects*, *Default*); the model it *uses now* and the route it
+    came through, each choice the engine skipped (a route that isn't set, a provider that isn't
+    connected) as a warning line, or why nothing can be used as an error. Roles whose stage isn't
+    built say *Runs once its stage is built*; their model can still be chosen. *Change model* lists
+    the routes and every connected provider's models (`list_providers`, then `list_models` for each)
+    and *Use default* (`binding: null`); the change goes to `set_role` with the scope chosen at the
+    top (*This project* → `project`, *All projects* → `global`), and the engine's error (such as a
+    folder that isn't a project) shows under the card. **Routes** (fast, balanced, smart and any
+    others) show their model or *Not set* and change the same way with `set_route` (*Clear route*
+    sends `null`). After any change the view lists roles and routes again. Each role that can run
+    (`test` for now) gets a panel: text, *Run test role* → `run_role`, then each attempt
+    (`role_attempt`) and each rejected answer with the schema errors (`role_rejected`) live, and at
+    the end (`role_finished`) the output JSON in Mono, left to right, with the model used, attempts
+    and tokens. One run at a time; `busy` and other errors show beside the button. The app only
+    sends commands and draws replies: resolving, checking and writing settings files is the engine's.
   - **Rules**: the project's instructions (`NASAQ.md`, plus `AGENTS.md` / `CLAUDE.md` when present),
     its permission rules (`.nasaq/policy.toml`) and the project file, read with `read_rule` and saved
     with `write_rule`. *Create* asks the engine for its starter (`write_rule` with `create: true`).
@@ -107,7 +124,10 @@ flutter run -d linux
 
 `tool/fake_engine.dart` speaks the same protocol with canned answers: it streams text, keeps a task
 list, asks one approval, runs fake tools (one fails), lists conversations, providers, models, skills
-and events, pushes events after `subscribe_events`, lists stages and runs `dummy` in four steps
+and events, pushes events after `subscribe_events`, lists roles and routes and resolves them like the
+engine (project bindings in memory, global ones in `FAKE_NASAQ_HOME`; `set_role --scope project`
+fails in a folder that isn't a registered project), runs `run_role test` with one rejected attempt
+before the answer (text containing `fail` is rejected three times and fails), lists stages and runs `dummy` in four steps
 (`FAKE_NASAQ_STAGE_OUTCOME` = `done`, `needs_input`, `send_back` or `failed` picks the ending), reads
 and writes rule files in the project folder (with starters and a rough policy check) and the layout
 in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
@@ -138,10 +158,13 @@ flutter test
 Tests cover parsing and encoding every protocol message, the session reducer (streaming, tools,
 todos, approvals, queueing, history, events, live events and resubscribing, stage runs, debounced
 layout saves, rules, errors, engine exit), engine lookup, the Markdown subset, and the workspace with
-a fake engine (`test/fake_link.dart` answers the board, rules and event commands like the engine): a
+a fake engine (`test/fake_link.dart` answers the board, roles, rules and event commands like the engine): a
 full request with an approval, Arabic right-to-left, onboarding, engine exit, keyboard shortcuts, the
 Board (nodes from `stages`, *Run test stage*, live status, dragging saves the layout, details, Arabic,
-Day), Rules through `read_rule` / `write_rule`, live Activity, notices and the folder picker.
+Day), Roles (`test/roles_test.dart`: parsing lines captured from the real engine, the session's roles,
+routes and role runs, cards from `roles`, *Change model* sending `set_role` / `set_route` with the
+scope and refreshing, inline errors, the test panel's attempts, rejections and output, `busy`,
+Arabic, Day), Rules through `read_rule` / `write_rule`, live Activity, notices and the folder picker.
 
 ## Build
 
@@ -169,7 +192,7 @@ lib/
   state/                  settings.dart, projects_model.dart, workspace_session.dart (the reducer),
                           chat_items.dart
   l10n/strings.dart       English and Arabic side by side
-  ui/                     projects/, workspace/ (top bar, chat, composer, inspector, board,
+  ui/                     projects/, workspace/ (top bar, chat, composer, inspector, board, roles,
                           activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets
@@ -183,12 +206,16 @@ test/                     unit and widget tests
   buttons at the end; a *Projects* title, *Create project* (Tea Green on Night, Pine on Day) beside
   *Open folder*; one card per project with a folder tile, the name, the path in Mono and
   "Opened 2 h ago".
-- **Workspace**: a 200-wide rail (Chat, Board, Activity, Skills, Rules, Settings) on the start side, the
+- **Workspace**: a 200-wide rail (Chat, Board, Roles, Activity, Skills, Rules, Settings) on the start side, the
   conversation in the middle with the composer at the bottom, and the inspector (380 wide,
   collapsible) on the end side showing the selected tool step's output on Pitch Black, or on the
   Board the selected stage.
 - **Board**: the canvas on `sunken` with a dot grid, stage cards (`surface`, `focus` outline when
   selected, gate as an `info` pill), curved edges with arrowheads, the minimap at the bottom end and
   one primary action, *Run test stage*.
+- **Roles**: cards on `surface` with the source as a pill (`primarySoft` when set in a project or
+  globally), skipped choices in `warning`, errors in `danger`, *Change model* as an outlined button;
+  the routes in one card; the run panel's *Run test role* is its one primary action, the live dot
+  shows while a run is going, and the output is a sunken Mono code block.
   In Arabic the rail moves to the right and the inspector to the left; code, paths and tool output
   stay left to right.

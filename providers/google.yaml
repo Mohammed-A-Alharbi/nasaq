@@ -11,3 +11,49 @@ discovery: { path: /models, id_field: id }
 default_model_hints: ["models/gemini-2.5-flash", "models/gemini-2.5-pro", "models/gemini"]
 quirks: { stream_usage: true }
 docs_url: https://ai.google.dev/gemini-api/docs/openai
+
+# Model registry (crates/nasaq-providers/src/models.rs). Prices: USD per million tokens, paid
+# Standard tier, text input; cached_input = context-cache reads (storage per hour isn't priced).
+# IDs match with or without the `models/` prefix. Limits: https://aistudio.google.com/docs/models.
+# From January 12, 2027 Gemini 4 cache writes cost 1.25x input: check these entries then.
+models:
+  - id: gemini-4-carbon
+    price: { input: 4, output: 20, cached_input: 0.2 }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20
+  - id: gemini-4-neon
+    price: { input: 3, output: 15, cached_input: 0.15 }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20
+  - id: gemini-helium
+    price: { input: 1.5, output: 7.5, cached_input: 0.075 }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20
+  - id: gemini-4-hydrogen
+    price: { input: 1.5, output: 7.5, cached_input: 0.075 }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20
+  - id: gemini-3.1-pro-preview
+    context_tokens: 1048576
+    max_output_tokens: 65536
+    price: { input: 2, output: 12, cached_input: 0.2, long_context: { above_input_tokens: 200000, input: 4, output: 18, cached_input: 0.4 } }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20
+  - id: gemini-3.5-flash-lite
+    context_tokens: 1048576
+    max_output_tokens: 65536
+    price: { input: 0.3, output: 2.5, cached_input: 0.03 }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20
+  - id: gemini-3.1-flash-lite
+    context_tokens: 1048576
+    max_output_tokens: 65536
+    price: { input: 0.25, output: 1.5, cached_input: 0.025 }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20
+  - id: gemini-3-flash-preview
+    context_tokens: 1048576
+    max_output_tokens: 65536
+    price: { input: 0.5, output: 3, cached_input: 0.05 }
+    price_source: https://aistudio.google.com/docs/pricing
+    price_checked: 2026-12-20

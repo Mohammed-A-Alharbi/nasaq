@@ -175,7 +175,13 @@ impl<M: Model> Agent<M> {
             messages.push(Message::system(self.cfg.system.clone()));
             messages.extend(self.messages.iter().cloned());
             let tools = if self.cfg.tools_enabled { self.tools.specs(self.policy.mode == Mode::Plan) } else { vec![] };
-            let req = ChatRequest { model: self.cfg.model.clone(), messages, max_tokens: self.cfg.max_tokens, tools };
+            let req = ChatRequest {
+                model: self.cfg.model.clone(),
+                messages,
+                max_tokens: self.cfg.max_tokens,
+                tools,
+                force_tool: None,
+            };
 
             let mut rx = self.stream_with_retry(&req, io).await?;
             let mut text = String::new();

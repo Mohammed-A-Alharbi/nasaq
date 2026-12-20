@@ -33,6 +33,13 @@ pub struct Config {
     /// Folders the user said they trust (the session asks once per folder).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trusted_folders: Vec<String>,
+    /// Which model each role uses: `roles`, `routes` and `pool` (pipeline.md §15.1).
+    #[serde(flatten)]
+    pub bindings: nasaq_roles::Bindings,
+    /// Your own model prices (USD per million tokens), keyed `"<provider>:<model>"`; they win over
+    /// the provider's and the manifest's. `<provider>` is a connection name or provider ID.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub prices: nasaq_providers::PriceOverrides,
 }
 
 fn schema_version() -> u32 {

@@ -224,6 +224,7 @@ impl Engine<'_> {
         let saved = self.s.as_mut().map(|s| {
             s.transcript.messages = s.agent.messages.clone();
             s.transcript.usage = s.agent.usage;
+            s.transcript.cost = Some(s.cost);
             s.transcript.clone()
         });
         let mode = self.s.as_ref().map(|s| s.agent.mode()).unwrap_or(self.mode);
@@ -433,6 +434,7 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
     let Some(s) = eng.s.as_mut() else { return Flow::Go };
     let started = Instant::now();
     let before = s.agent.usage;
+    let cost_before = s.cost;
     emit(json!({ "type": "request_started", "conversation": s.transcript.id, "text": text }));
     emit(json!({ "type": "state", "provider": s.provider_name, "model": s.agent.cfg.model,
         "mode": s.agent.mode().name(), "conversation": s.transcript.id, "busy": true, "connected": true }));
@@ -480,10 +482,12 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
     }
     let ms = started.elapsed().as_millis() as u64;
     let after = s.agent.usage;
+    let cost = s.cost.since(&cost_before).total();
     let mut done = json!({
         "type": "request_finished",
         "input_tokens": after.input_tokens.saturating_sub(before.input_tokens),
         "output_tokens": after.output_tokens.saturating_sub(before.output_tokens),
+        "cost_usd": cost,
         "ms": ms,
     });
     match result {
@@ -502,7 +506,8 @@ async fn request(eng: &mut Engine<'_>, text: String, rx: &mut mpsc::UnboundedRec
         }
     }
     emit(done);
-    emit(json!({ "type": "usage", "input_tokens": after.input_tokens, "output_tokens": after.output_tokens }));
+    emit(json!({ "type": "usage", "input_tokens": after.input_tokens, "output_tokens": after.output_tokens,
+        "cost_usd": cost, "total_cost_usd": s.cost.total() }));
     if let Some(w) = s.persist() {
         emit_error(&Value::Null, "warning", w);
     }
@@ -551,7 +556,7 @@ pub async fn run(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
         queue: VecDeque::new(),
         pending: Arc::new(Mutex::new(HashMap::new())),
         next_id: Arc::new(AtomicU64::new(0)),
-        live: Arc::new(Live::new(cwd.clone(), emit)),
+        live: Arc::new(Live::new(cwd.clone(), emit, http.clone())),
     };
     emit(eng.ready());
     // Read commands only after `ready`, so every message (bad lines included) follows it; lines

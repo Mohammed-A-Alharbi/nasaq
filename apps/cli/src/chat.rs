@@ -9,12 +9,13 @@ use futures_util::future::BoxFuture;
 use nasaq_agent_runtime::{
     Agent, AgentConfig, AgentEvent, AgentIo, Approval, ApprovalRequest, GatewayModel, StopReason, system_prompt,
 };
-use nasaq_domain::Subject;
+use nasaq_domain::{Subject, Usage};
 use nasaq_policy::{Mode, Policy, RuleKind};
 use nasaq_secrets::redact;
 use nasaq_tools::{ToolContext, render_todos, shell_name, skills_prompt};
 
-use crate::config::Config;
+use crate::config::{Config, ProviderConnection};
+use crate::pricing::{CostTally, Costing, RequestCost};
 use crate::provider::connect;
 use crate::record::{Recorder, Recording};
 use crate::style::{p, paint};
@@ -100,6 +101,16 @@ pub(crate) struct Session {
     pub(crate) saved: bool,
     /// Writes this session's events to the folder's event log.
     rec: Recorder,
+    http: reqwest::Client,
+    /// The connection in use and a live handle to it, for the model list behind prices.
+    prov: ProviderConnection,
+    conn: nasaq_providers::Connection<'static>,
+    /// Limits and price of the current model, looked up before its first request.
+    model_info: Option<nasaq_providers::ModelInfo>,
+    /// What this conversation has cost so far.
+    pub(crate) cost: CostTally,
+    /// This session's requests, for `/usage`.
+    pub(crate) requests: Vec<RequestCost>,
 }
 
 impl Session {
@@ -107,6 +118,8 @@ impl Session {
     pub(crate) fn attach(&mut self, t: Transcript) {
         self.agent.messages = t.messages.clone();
         self.agent.usage = t.usage;
+        self.cost = CostTally::of_saved(t.cost, &t.usage);
+        self.requests.clear();
         self.transcript = t;
     }
 
@@ -114,6 +127,8 @@ impl Session {
     pub(crate) fn start_fresh(&mut self) {
         self.agent.clear();
         self.agent.usage = Default::default();
+        self.cost = CostTally::default();
+        self.requests.clear();
         let cwd = std::env::current_dir().unwrap_or_default();
         self.transcript = Transcript::new(&cwd, &self.provider_name, &self.agent.cfg.model);
     }
@@ -134,6 +149,7 @@ impl Session {
         let t = &mut self.transcript;
         t.messages = self.agent.messages.clone();
         t.usage = self.agent.usage;
+        t.cost = Some(self.cost);
         t.provider = self.provider_name.clone();
         t.model = self.agent.cfg.model.clone();
         let result = t.save();
@@ -229,6 +245,7 @@ pub(crate) fn open_with(
     }
     let system = build_system(&root, policy.mode, opts);
     let key = conn.api_key.clone();
+    let live = conn.clone();
     let cfg = AgentConfig {
         model,
         max_tokens: opts.max_tokens,
@@ -253,6 +270,12 @@ pub(crate) fn open_with(
         save_warned: false,
         saved: false,
         rec,
+        http: http.clone(),
+        prov: prov.clone(),
+        conn: live,
+        model_info: None,
+        cost: CostTally::default(),
+        requests: Vec::new(),
     })
 }
 
@@ -460,7 +483,11 @@ impl AgentIo for CliIo {
 }
 
 pub(crate) async fn run_turn(s: &mut Session, input: &str, io: &mut dyn AgentIo) -> Result<()> {
+    if s.model_info.as_ref().is_none_or(|i| i.id != s.agent.cfg.model) {
+        s.model_info = Some(crate::pricing::resolve(&s.http, &s.prov, &s.conn, &s.agent.cfg.model).await);
+    }
     let before = s.agent.usage;
+    let cost_before = s.cost;
     let started = std::time::Instant::now();
     s.record(
         "request.started",
@@ -472,18 +499,29 @@ pub(crate) async fn run_turn(s: &mut Session, input: &str, io: &mut dyn AgentIo)
         }),
     );
     let mut recording = Recording { inner: io, rec: &s.rec, conversation: s.transcript.id.clone() };
-    let result = s.agent.run(input, &mut recording).await.map_err(|e| match &s.key {
+    let mut costing = Costing { inner: &mut recording, info: s.model_info.as_ref(), tally: &mut s.cost };
+    let result = s.agent.run(input, &mut costing).await.map_err(|e| match &s.key {
         Some(k) => anyhow!(redact(&e.to_string(), k)),
         None => anyhow!(e.to_string()),
     });
     let after = s.agent.usage;
+    let turn = Usage {
+        input_tokens: after.input_tokens.saturating_sub(before.input_tokens),
+        output_tokens: after.output_tokens.saturating_sub(before.output_tokens),
+        cached_input_tokens: after.cached_input_tokens.saturating_sub(before.cached_input_tokens),
+    };
+    let cost = s.cost.since(&cost_before).total();
+    s.requests.push(RequestCost { model: s.agent.cfg.model.clone(), usage: turn, cost });
     let mut payload = serde_json::json!({
         "outcome": match &result {
             Ok(reason) => serde_json::to_value(reason).unwrap_or_default(),
             Err(_) => "failed".into(),
         },
-        "input_tokens": after.input_tokens.saturating_sub(before.input_tokens),
-        "output_tokens": after.output_tokens.saturating_sub(before.output_tokens),
+        "input_tokens": turn.input_tokens,
+        "output_tokens": turn.output_tokens,
+        "cached_input_tokens": turn.cached_input_tokens,
+        "cost_usd": cost,
+        "price_source": s.model_info.as_ref().and_then(|i| i.price_source).map(|p| p.name()),
         "ms": started.elapsed().as_millis() as u64,
     });
     if let Err(e) = &result {
@@ -511,6 +549,7 @@ pub async fn headless(http: &reqwest::Client, prompt: String, opts: ChatOpts) ->
             "permission_mode": s.agent.mode().name(),
             "session_id": opts.persist.then(|| s.transcript.id.clone()),
             "usage": s.agent.usage,
+            "cost_usd": s.cost.total(),
         });
         println!("{out}");
     }
@@ -523,7 +562,7 @@ const HELP: &str = "\
 /model [id]           show or change the model
 /resume [id]          continue an earlier conversation (list with `nasaq sessions`)
 /clear                start a new conversation (this one stays saved)
-/usage                tokens used in this conversation
+/usage                tokens and cost of this conversation
 /exit                 quit (also Ctrl+D on Linux, Ctrl+Z then Enter on Windows)";
 
 fn banner(s: &Session) -> Result<()> {
@@ -624,11 +663,9 @@ async fn lines(mut s: Session, first: Option<String>, opts: ChatOpts) -> Result<
                 None => note(format!("mode: {} (choose plan, ask, auto or bypass)", s.agent.mode().name())),
             },
             ("/usage", _) => {
-                let u = s.agent.usage;
-                note(format!(
-                    "tokens: {} in ({} cached), {} out",
-                    u.input_tokens, u.cached_input_tokens, u.output_tokens
-                ));
+                for line in crate::pricing::usage_report(&s.requests, &s.agent.usage, &s.cost) {
+                    note(line);
+                }
             }
             _ if cmd.starts_with('/') => note(format!("unknown command {cmd}; /help lists them")),
             _ => {

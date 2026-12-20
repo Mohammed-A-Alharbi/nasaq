@@ -84,6 +84,9 @@ pub fn body(req: &ChatRequest, quirks: &Quirks) -> Value {
             })
             .collect();
     }
+    if let Some(name) = &req.force_tool {
+        body["tool_choice"] = json!({ "type": "function", "function": { "name": name } });
+    }
     body
 }
 
@@ -179,6 +182,7 @@ mod tests {
     fn body_shapes_tool_round_trip() {
         let req = ChatRequest {
             model: "m".into(),
+            force_tool: None,
             max_tokens: 5,
             tools: vec![ToolSpec { name: "t".into(), description: "d".into(), input_schema: json!({}) }],
             messages: vec![
@@ -207,6 +211,7 @@ mod tests {
     fn pictures_follow_tool_results_as_a_user_message() {
         let req = ChatRequest {
             model: "m".into(),
+            force_tool: None,
             max_tokens: 5,
             tools: vec![],
             messages: vec![Message {
@@ -222,5 +227,25 @@ mod tests {
         assert_eq!(msgs[0]["role"], "tool");
         assert_eq!(msgs[1]["role"], "user");
         assert_eq!(msgs[1]["content"][1]["image_url"]["url"], "data:image/png;base64,AAAA");
+    }
+
+    #[test]
+    fn a_forced_tool_becomes_tool_choice() {
+        let req = ChatRequest {
+            model: "m".into(),
+            max_tokens: 5,
+            messages: vec![Message::user("hi")],
+            tools: vec![nasaq_domain::ToolSpec {
+                name: "answer".into(),
+                description: "Give the answer".into(),
+                input_schema: json!({ "type": "object" }),
+            }],
+            force_tool: Some("answer".into()),
+        };
+        let b = body(&req, &Quirks::default());
+        assert_eq!(b["tool_choice"], json!({ "type": "function", "function": { "name": "answer" } }));
+        assert!(
+            body(&ChatRequest { force_tool: None, ..req.clone() }, &Quirks::default()).get("tool_choice").is_none()
+        );
     }
 }

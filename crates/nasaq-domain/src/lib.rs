@@ -150,12 +150,15 @@ pub enum StreamEvent {
 }
 
 /// A request to a chat model.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<Message>,
     pub max_tokens: u32,
     pub tools: Vec<ToolSpec>,
+    /// Make the model answer by calling this tool (one of `tools`): how structured output is
+    /// requested, since every supported API can force a tool call.
+    pub force_tool: Option<String>,
 }
 
 pub mod event;

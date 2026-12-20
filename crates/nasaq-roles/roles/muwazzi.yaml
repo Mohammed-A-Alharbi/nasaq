@@ -1,0 +1,10 @@
+# Al-Muwazzi assigns models, tools and waves to the plan's bricks (M5), choosing models only from
+# the pool. Listed now so its model can be chosen.
+schema_version: 1
+id: muwazzi
+display: { en: "Al-Muwazzi", ar: "الموزِّع" }
+purpose: Assign each brick in the MIMAR plan a model, tools and a wave, within the pool and budget.
+model:
+  default: route:balanced
+  fallback: [route:smart]
+available: false

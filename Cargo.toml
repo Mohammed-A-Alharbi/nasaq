@@ -6,6 +6,7 @@ members = [
     "crates/nasaq-storage",
     "crates/nasaq-events",
     "crates/nasaq-pipeline",
+    "crates/nasaq-roles",
     "crates/nasaq-projects",
     "crates/nasaq-providers",
     "crates/nasaq-secrets",
@@ -30,6 +31,7 @@ nasaq-platform = { path = "crates/nasaq-platform" }
 nasaq-storage = { path = "crates/nasaq-storage" }
 nasaq-events = { path = "crates/nasaq-events" }
 nasaq-pipeline = { path = "crates/nasaq-pipeline" }
+nasaq-roles = { path = "crates/nasaq-roles" }
 nasaq-projects = { path = "crates/nasaq-projects" }
 nasaq-providers = { path = "crates/nasaq-providers" }
 nasaq-secrets = { path = "crates/nasaq-secrets" }
@@ -60,6 +62,7 @@ unicode-bidi = "0.3"
 keyring = { version = "3", features = ["windows-native", "apple-native", "async-secret-service", "async-io", "crypto-rust"] }
 rpassword = "7"
 dirs = "7"
+jsonschema = { version = "0.67", default-features = false }
 toml = "1"
 globset = "0.4"
 ignore = "0.4"

@@ -11,7 +11,9 @@
 // "slow" streams slowly; any other message streams text, asks one approval and runs a fake tool.
 // Rules are read and written in the project folder (with starters and a simple policy check), the
 // board layout in .nasaq/canvas/layout.json, and `run_stage dummy` reports four steps; set
-// FAKE_NASAQ_STAGE_OUTCOME (done, needs_input, send_back, failed) to pick how it ends.
+// FAKE_NASAQ_STAGE_OUTCOME (done, needs_input, send_back, failed) to pick how it ends. Roles and
+// routes resolve like the engine's (project bindings in memory, global ones in FAKE_NASAQ_HOME);
+// `run_role test` has one rejected attempt, then passes (input containing "fail" fails).
 
 import 'dart:async';
 import 'dart:convert';
@@ -258,7 +260,9 @@ class FakeServer {
           'type': 'models',
           'req': ?req,
           'provider': c['provider'] ?? provider ?? 'anthropic',
-          'items': ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5', 'claude-fable-1'],
+          'items': c['provider'] == 'openai'
+              ? ['gpt-5', 'gpt-5-mini']
+              : ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5', 'claude-fable-1'],
         });
       case 'add_provider':
         final key = '${c['key'] ?? ''}';
@@ -388,6 +392,69 @@ class FakeServer {
         stageRun = run;
         emit({'type': 'ok', 'req': ?req, 'run': run});
         _runStage(run, stage);
+      case 'list_roles':
+        emit({'type': 'roles', 'req': ?req, 'items': _roleItems()});
+      case 'list_routes':
+        emit({'type': 'routes', 'req': ?req, 'items': _routeItems()});
+      case 'set_role' || 'set_route':
+        final isRole = c['cmd'] == 'set_role';
+        final name = '${c[isRole ? 'role' : 'route'] ?? ''}';
+        final binding = c['binding'] as String?;
+        final scope = c['scope'] == 'project' ? 'project' : 'global';
+        if (isRole && !_roles.any((r) => r['id'] == name)) {
+          err('no role named `$name`');
+          break;
+        }
+        if (binding != null && (!binding.contains(':') || binding.endsWith(':'))) {
+          err('`$binding`: use provider:model or route:<name>');
+          break;
+        }
+        if (!isRole && binding != null && binding.startsWith('route:')) {
+          err('a route has to point at a model (provider:model), not another route');
+          break;
+        }
+        if (scope == 'project' && !_isProject) {
+          err("this folder isn't a project yet: `nasaq project add .` first, or leave out --project");
+          break;
+        }
+        final bindings = scope == 'project' ? projectBindings : _loadGlobal();
+        final map = bindings[isRole ? 'roles' : 'routes']!;
+        final from = map[name];
+        if (binding == null) {
+          map.remove(name);
+        } else {
+          map[name] = binding;
+        }
+        if (scope == 'global') _saveGlobal(bindings);
+        record('${isRole ? 'role' : 'route'}.binding_changed', {
+          isRole ? 'role' : 'route': name,
+          'scope': scope,
+          'from': from,
+          'to': binding,
+        });
+        emit({'type': 'ok', 'req': ?req, 'from': from});
+      case 'run_role':
+        final role = _roles.where((r) => r['id'] == c['role']).firstOrNull;
+        final input = '${c['input'] ?? ''}';
+        if (role == null) {
+          err('no role named `${c['role']}`');
+          break;
+        }
+        if (role['available'] != true) {
+          err("role `${c['role']}` can't run yet: its stage isn't built");
+          break;
+        }
+        if (input.trim().isEmpty) {
+          err('`run_role` needs `input` text');
+          break;
+        }
+        if (roleRunning) {
+          err('a role is already running', 'busy');
+          break;
+        }
+        roleRunning = true;
+        ok();
+        _runRole(role, input, c['model'] as String?);
       case 'get_layout':
         final f = File('$cwd/.nasaq/canvas/layout.json');
         Object? layout;
@@ -429,6 +496,163 @@ class FakeServer {
     f.parent.createSync(recursive: true);
     final tmp = File('$path.tmp')..writeAsStringSync(text, flush: true);
     tmp.renameSync(path);
+  }
+
+  /// Project role and route bindings (kept in memory); global ones live in FAKE_NASAQ_HOME.
+  final projectBindings = <String, Map<String, dynamic>>{'roles': {}, 'routes': {}};
+  bool roleRunning = false;
+
+  bool get _isProject =>
+      File('$cwd/.nasaq/project.toml').existsSync() ||
+      _loadProjects().any((p) => p['path'] == Directory(cwd).absolute.path);
+
+  File get _globalFile => File('${_home.path}/bindings.json');
+
+  Map<String, Map<String, dynamic>> _loadGlobal() {
+    final empty = <String, Map<String, dynamic>>{'roles': {}, 'routes': {}};
+    if (!_globalFile.existsSync()) return empty;
+    final j = (jsonDecode(_globalFile.readAsStringSync()) as Map).cast<String, dynamic>();
+    return {
+      for (final k in ['roles', 'routes']) k: ((j[k] as Map?) ?? {}).cast<String, dynamic>(),
+    };
+  }
+
+  void _saveGlobal(Map<String, Map<String, dynamic>> b) {
+    _home.createSync(recursive: true);
+    _writeAtomic(_globalFile.path, jsonEncode(b));
+  }
+
+  /// A binding and where it is set: the project, then the global config.
+  (String?, String) _lookup(String kind, String name) {
+    final p = projectBindings[kind]![name] as String?;
+    if (p != null) return (p, 'project');
+    final g = _loadGlobal()[kind]![name] as String?;
+    if (g != null) return (g, 'global');
+    return (null, kind == 'roles' ? 'default' : 'unset');
+  }
+
+  static const _connected = {'anthropic', 'openai'};
+
+  /// The model a role uses now, like the engine: its binding, then its fallbacks; routes that
+  /// aren't set and providers that aren't connected are skipped; last, the default provider.
+  Map<String, dynamic> _resolve(Map<String, dynamic> role, {String? request}) {
+    final (set, setSource) = _lookup('roles', role['id'] as String);
+    final first = request ?? set ?? role['default'] as String;
+    final chain = [first, ...(role['fallback'] as List).cast<String>()];
+    final skipped = <String>[];
+    for (final (i, b) in chain.indexed) {
+      var model = b;
+      String? route;
+      if (b.startsWith('route:')) {
+        route = b.substring(6);
+        final (m, _) = _lookup('routes', route);
+        if (m == null) {
+          skipped.add("$b: the route isn't set (`nasaq route set $route`)");
+          continue;
+        }
+        model = m;
+      }
+      final p = model.split(':').first;
+      if (!_connected.contains(p)) {
+        skipped.add("$b: $p isn't connected (`nasaq provider add $p`)");
+        continue;
+      }
+      return {
+        'provider': p,
+        'model': model.substring(p.length + 1),
+        'binding': b,
+        'source': i > 0 ? 'default' : (request != null ? 'request' : (set != null ? setSource : 'default')),
+        'route': route,
+        'skipped': skipped,
+      };
+    }
+    if (provider == null) return {'error': 'no provider is connected (`nasaq provider add`)'};
+    return {
+      'provider': provider,
+      'model': model,
+      'binding': '$provider:$model',
+      'source': 'fallback',
+      'route': null,
+      'skipped': skipped,
+    };
+  }
+
+  List<Map<String, dynamic>> _roleItems() => [
+    for (final r in _roles)
+      {
+        ...r,
+        'binding': _lookup('roles', r['id'] as String).$1 ?? r['default'],
+        'source': _lookup('roles', r['id'] as String).$2,
+        'resolved': _resolve(r),
+      },
+  ];
+
+  List<Map<String, dynamic>> _routeItems() {
+    final names = ['fast', 'balanced', 'smart'];
+    for (final m in [projectBindings['routes']!, _loadGlobal()['routes']!]) {
+      for (final k in m.keys) {
+        if (!names.contains(k)) names.add(k);
+      }
+    }
+    return [
+      for (final n in names) {'route': n, 'model': _lookup('routes', n).$1, 'source': _lookup('routes', n).$2},
+    ];
+  }
+
+  /// Streams a role run: the first answer misses fields and is rejected, the second passes. Input
+  /// containing "fail" is rejected three times and fails.
+  Future<void> _runRole(Map<String, dynamic> role, String input, String? model) async {
+    final id = role['id'] as String;
+    final r = _resolve(role, request: model);
+    emit({'type': 'role_started', 'role': id});
+    record('role.started', {'role': id, 'provider': r['provider'], 'model': r['model'], 'source': r['source']});
+    final finished = <String, dynamic>{
+      'type': 'role_finished',
+      'role': id,
+      'provider': r['provider'],
+      'model': r['model'],
+      'source': r['source'],
+      'skipped': r['skipped'] ?? [],
+    };
+    if (r['error'] != null) {
+      emit({'type': 'role_finished', 'role': id, 'outcome': 'failed', 'error': r['error']});
+      record('role.finished', {'role': id, 'outcome': 'failed'});
+      roleRunning = false;
+      return;
+    }
+    final fail = input.contains('fail');
+    const max = 3;
+    var attempt = 0;
+    for (attempt = 1; attempt <= max; attempt++) {
+      emit({'type': 'role_attempt', 'role': id, 'attempt': attempt, 'max': max});
+      await _pause(700);
+      if (!fail && attempt == 2) break;
+      emit({
+        'type': 'role_rejected',
+        'role': id,
+        'attempt': attempt,
+        'errors': ['"language" is a required property', '"words" is a required property'],
+      });
+    }
+    final words = RegExp(r'\S+').allMatches(input).length;
+    final arabic = RegExp('[\u0600-\u06FF]').hasMatch(input);
+    final used = fail ? max : attempt;
+    emit({
+      ...finished,
+      'outcome': fail ? 'failed' : 'done',
+      if (!fail)
+        'output': {
+          'summary': arabic ? 'نص قصير من $words كلمات.' : 'A short text of $words words.',
+          'language': arabic ? 'ar' : 'en',
+          'words': words,
+        },
+      if (!fail) 'attempts': used,
+      if (fail) 'error': "the answer didn't match the role's schema after $max attempts",
+      'input_tokens': 180 * used,
+      'output_tokens': 24 * used,
+    });
+    record('role.finished', {'role': id, 'outcome': fail ? 'failed' : 'done', 'attempts': used});
+    roleRunning = false;
   }
 
   Future<void> _runStage(String run, String stage) async {
@@ -715,6 +939,42 @@ const _stages = [
     'produces': ['env.toml', 'env.lock'],
     'gate': 'G3',
     'available': false,
+  },
+];
+
+/// The built-in roles, as `nasaq-roles` defines them (crates/nasaq-roles/roles/*.yaml).
+const _roles = <Map<String, dynamic>>[
+  {
+    'id': 'mukhattit',
+    'display': {'en': 'Al-Mukhattit', 'ar': 'المخطِّط'},
+    'purpose': 'Turn a task and its sources into a validated MIMAR plan.',
+    'available': false,
+    'default': 'route:smart',
+    'fallback': ['route:balanced'],
+  },
+  {
+    'id': 'muwazzi',
+    'display': {'en': 'Al-Muwazzi', 'ar': 'الموزِّع'},
+    'purpose': 'Assign each brick in the MIMAR plan a model, tools and a wave, within the pool and budget.',
+    'available': false,
+    'default': 'route:balanced',
+    'fallback': ['route:smart'],
+  },
+  {
+    'id': 'muassis',
+    'display': {'en': 'Al-Muassis', 'ar': 'المؤسِّس'},
+    'purpose': "Plan and set up the project's environment, diagnosing failures along the way.",
+    'available': false,
+    'default': 'route:balanced',
+    'fallback': ['route:fast'],
+  },
+  {
+    'id': 'test',
+    'display': {'en': 'Test role', 'ar': 'دور تجريبي'},
+    'purpose': 'Summarise any text in one sentence and say which language it is in.',
+    'available': true,
+    'default': 'route:fast',
+    'fallback': ['route:balanced'],
   },
 ];
 

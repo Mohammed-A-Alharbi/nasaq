@@ -235,7 +235,12 @@ void main() {
     });
   });
 
-  test('workspace tabs put Board between Chat and Activity', () {
-    expect(WorkspaceTab.values.take(3), [WorkspaceTab.chat, WorkspaceTab.board, WorkspaceTab.activity]);
+  test('workspace tabs put Board, then Roles, between Chat and Activity', () {
+    expect(WorkspaceTab.values.take(4), [
+      WorkspaceTab.chat,
+      WorkspaceTab.board,
+      WorkspaceTab.roles,
+      WorkspaceTab.activity,
+    ]);
   });
 }

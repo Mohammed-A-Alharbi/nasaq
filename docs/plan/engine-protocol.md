@@ -59,10 +59,10 @@ to the service is a later step.
 | `tool_start` | `id`, `tool`, `subject` | A tool step begins |
 | `tool_end` | `id`, `tool`, `ok` (bool), `output` (at most 4000 chars) | A tool step ends |
 | `todos` | `todos`: `[{"content","status"}]` (`pending`, `in_progress`, `completed`) | The task list changed |
-| `usage` | `input_tokens`, `output_tokens` (this conversation so far) | After each request |
+| `usage` | `input_tokens`, `output_tokens`, `total_cost_usd` (this conversation so far), `cost_usd` (the request that just ended); a cost is USD, `null` when a call had no known price | After each request |
 | `retry` | `attempt`, `wait_secs`, `error` | Rate limit or network retry |
 | `approval` | `id`, `tool`, `subject`, `reason` | The engine waits for an `approve` with this `id` |
-| `request_finished` | `outcome` (`completed`, `max_turns`, `repeated_failure`, `failed`, `stopped`), `error` (if failed), `input_tokens`, `output_tokens`, `ms` | A request ends |
+| `request_finished` | `outcome` (`completed`, `max_turns`, `repeated_failure`, `failed`, `stopped`), `error` (if failed), `input_tokens`, `output_tokens`, `cost_usd` (USD, `null` when unknown), `ms` | A request ends |
 | `conversations` | `req`, `items`: `[{"id","title","updated_unix","requests"}]` | Reply to `list_conversations` |
 | `history` | `conversation`, `messages`: `[{"role":"user"|"assistant","text","tools":[{"tool","subject","ok"}]}]` (an assistant message's tools ran after its text) | After `resume`, followed by `state` with the `req` |
 | `providers` | `req`, `items`: `[{"name","kind","default_model","is_default"}]` | Reply to `list_providers` |
@@ -73,6 +73,12 @@ to the service is a later step.
 | `stage_started` | `run`, `stage` | A stage run begins |
 | `stage_progress` | `run`, `stage`, `step`, `total`, `message` | A stage reports progress |
 | `stage_finished` | `run`, `stage`, `outcome` (`done`, `needs_input`, `send_back`, `failed`), `artifacts` (paths relative to the project), `questions` (for `needs_input`), `error` (for `failed`) | A stage run ends |
+| `roles` | `req`, `items`: `[{"id","display":{"en","ar"},"purpose","available","binding","source","default","fallback":[…],"resolved"}]`; `binding` is what's set (`provider:model` or `route:<name>`), `source` where (`project`, `global`, `default`); `resolved` is `{"provider","model","binding","source","route","skipped":[…]}` (the model used now, and each choice skipped with its reason) or `{"error"}` | Reply to `list_roles` |
+| `routes` | `req`, `items`: `[{"route","model","source"}]`; `model` is `null` when unset, `source` is `project`, `global` or `unset` | Reply to `list_routes` |
+| `role_started` | `role` | A role run begins |
+| `role_attempt` | `role`, `attempt`, `max` | An attempt begins |
+| `role_rejected` | `role`, `attempt`, `errors`: `[…]` | The answer didn't match the role's schema; the errors go back to the model |
+| `role_finished` | `role`, `outcome` (`done`, `failed`), `provider`, `model`, `source`, `skipped`, `output` (for `done`, valid against the role's schema), `attempts`, `input_tokens`, `output_tokens`, `cost_usd` (`null` when the price is unknown), `error` (for `failed`) | A role run ends; also recorded as `role.started` / `role.finished` events |
 | `rule` | `req`, `name`, `path`, `text` (empty when the file doesn't exist), `read_only` (true for `.nasaq/project.toml`) | Reply to `read_rule` |
 | `layout` | `req`, `layout`: `{"schema":1,"nodes":{"<id>":{"x","y"}},"viewport":{"x","y","zoom"}}` | Reply to `get_layout`: the canvas layout from `.nasaq/canvas/layout.json` (defaults when missing) |
 | `rules` | `req`, `items`: `[{"kind","name","path","exists","truncated","starter"}]`; `starter`: `write_rule` can create it from a starter; `kind` is `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, all read when present), `policy` (`.nasaq/policy.toml`) or `project` (`.nasaq/project.toml`); `truncated`: longer than the agent reads | Reply to `list_rules` |
@@ -104,6 +110,11 @@ to the service is a later step.
 | `unsubscribe_events` | | → `ok` |
 | `list_stages` | | → `stages` (also while busy) |
 | `run_stage` | `stage` (an available stage id; `dummy` for now), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
+| `list_roles` | | → `roles` (also while busy) |
+| `list_routes` | | → `routes` (also while busy) |
+| `set_role` | `role`, `binding` (`provider:model`, `route:<name>`, or `null` for the default), `scope` (`global`, default, or `project`) | → `ok` with `from` (the previous value); recorded as `role.binding_changed` |
+| `set_route` | `route`, `binding` (`provider:model` or `null`), `scope` | → `ok` with `from`; recorded as `route.binding_changed` |
+| `run_role` | `role` (an available role; `test` for now), `input` (text), `model` (optional binding for this run only) | → `ok`, then `role_started`, `role_attempt`, `role_rejected`…, `role_finished`. One role run at a time (`busy` otherwise) |
 | `get_layout` | | → `layout` (also while busy) |
 | `save_layout` | `layout` | → `ok`; written atomically to `.nasaq/canvas/layout.json` (also while busy) |
 | `events` | `after` (seq, default 0), `limit` (default 200) | → `events` |

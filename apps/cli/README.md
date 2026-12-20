@@ -51,7 +51,7 @@ any terminal; the bottom of the window is redrawn in place.
   `╌╌╌●╌╌╌╌ Weaving · 12s · ↓ 1.2k · running cargo test`.
 - **Around the input**: the rule above holds the permission mode and the model
   (`╶─ ask · approve changes · shift+tab ──── gpt-5 ─╴`); the rule below holds this conversation's tokens
-  and the key that matters now (`/ for commands`, or `ctrl+s to stop` while it works). Shift+Tab cycles
+  and cost (`↑ 12k ↓ 1.4k tokens · $0.0123`, or `$?` when a call's price is unknown) and the key that matters now (`/ for commands`, or `ctrl+s to stop` while it works). Shift+Tab cycles
   ask → auto → plan, plus bypass if the session started with `--skip-permissions` or you chose it in `/mode`.
 - **Messages**: yours start with a bar (`▌`), answers with the brand diamond (`◆`).
 - **Arabic**: most terminals (Windows Terminal, kitty, Alacritty, WezTerm, xterm) show Arabic reversed
@@ -127,7 +127,8 @@ and `sudo -n`, and gives you the command when a password is needed.
 | | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
-`nasaq project new | list | add | open | remove`, `nasaq stage list | run`, `nasaq sessions`,
+`nasaq project new | list | add | open | remove`, `nasaq stage list | run`, `nasaq role list | set | reset | run`,
+`nasaq route list | set | reset`, `nasaq sessions`,
 `nasaq skills`, `nasaq events`,
 `nasaq serve --stdio`, `nasaq doctor`.
 
@@ -155,6 +156,36 @@ available. The format is in [`hiraf/README.md`](../../hiraf/README.md).
 `image_view` lets the model look at a PNG, JPEG, GIF or WebP file in the project (up to 3.5 MB), for
 screenshots, photos, charts and rendered PDF pages. It needs a model that accepts images; the picture
 goes to the same provider as the rest of the conversation.
+
+## Roles and their models
+
+Each role (Al-Mukhattit, Al-Muwazzi, Al-Muassis, and a `test` role) has a model you choose
+(pipeline.md §15.1). A choice is a specific model, `provider:model`, or a route, `route:fast`,
+`route:balanced` or `route:smart`, and you say which model each route stands for:
+
+```text
+nasaq route set smart anthropic:claude-opus-5-5
+nasaq route set fast anthropic:claude-haiku-5-5
+nasaq role set muwazzi route:smart              # for all projects
+nasaq role set muassis openai:gpt-5 --project   # this project only (.nasaq/project.toml)
+nasaq role list                                 # what each role is set to and the model it uses now
+nasaq role reset muwazzi                        # back to the role's default
+```
+
+The narrowest setting wins: a one-off `--model` on `nasaq role run`, then the project, then all
+projects, then the role's default route. A model you can't reach (its provider isn't connected) is
+skipped along the role's fallbacks, ending at your default provider and model, and `nasaq role list`
+says what was skipped and why. Changes are recorded in the folder's events. In a session, `/role`
+picks a role and then its model.
+
+Only the `test` role runs for now; the others get their stages in later milestones. A run returns
+output checked against the role's JSON schema; if the model's answer doesn't match, the errors go
+back to it and it tries again (up to 3 times):
+
+```text
+nasaq role run test "NASAQ helps teams build apps with AI"
+nasaq role run test --model anthropic:claude-haiku-5-5 --json < notes.txt
+```
 
 ## Pipeline stages
 
@@ -185,14 +216,38 @@ Each project folder has one SQLite database, `%LOCALAPPDATA%\nasaq\db\projects\<
 - **Conversations**, saved after every request: the messages, model and token counts, never keys.
   Conversations saved as JSON files by NASAQ 0.1 are imported the first time (the files stay).
 - **Events**, an append-only record of what happened: each request with its model, mode, outcome,
-  tokens and time; each tool step; each approval and what you chose. `nasaq events` shows the last 20,
+  tokens, cost (`cost_usd`, `null` when the price is unknown, and `price_source`) and time; each tool step; each approval and what you chose. `nasaq events` shows the last 20,
   `-n 50` more, `-f` keeps watching (open it in a second terminal while NASAQ works), `--json` prints
   one JSON object per line. `--no-session-persistence` turns off both.
 
  `nasaq sessions` lists them for the current folder;
 `nasaq -c` continues the latest and `nasaq -r` lets you pick one. A resumed conversation keeps its own
 provider and model unless you pass `--provider` or `--model`. With `-p --output-format json`, the result
-includes `session_id`.
+includes `session_id` and `cost_usd` (`null` when a call had no known price).
+
+## Models and prices
+
+`nasaq provider models [name]` lists a provider's models with their context window, output cap,
+capabilities (`text`, `vision`, `embed`, `tools`) and price in USD per million tokens, input · output.
+`--json` prints the same as JSON; `--refresh` fetches the list again (it is cached for 24 hours in
+`<data folder>/cache/models/<connection>.json`).
+
+Each call's cost is worked out from the tokens the provider reports (cached input tokens at the cached
+price, never twice) and the model's price, taken from the first of:
+
+1. **`override`**: your own `prices` in the config file (`nasaq doctor` shows where it is), keyed
+   `"<connection or provider>:<model>"`; `*` matches any run of characters:
+   ```json
+   "prices": {
+     "ollama:*": { "input": 0, "output": 0 },
+     "custom:my-model": { "input": 0.5, "output": 1.5, "cached_input": 0.05 }
+   }
+   ```
+2. **`provider`**: what the provider's `/models` sends (OpenRouter sends prices).
+3. **`manifest`**: the `models:` list in [`providers/<id>.yaml`](../../providers/README.md), copied from
+   the provider's official pricing page with that page and the date it was checked.
+
+A model with none of these has an unknown price: its cost shows as `$?`, never a guess.
 
 ## Permissions
 
@@ -272,7 +327,7 @@ Type `/` to open the command list; ↑ ↓ and Enter (or Tab) to pick.
 | `/resume` | Choose an earlier conversation in this folder (`/resume <id>` opens one directly) |
 | `/clear` | Start a new conversation and clear the screen (the old one stays saved) |
 | `/copy` | Copy the last answer |
-| `/usage` | Tokens used in this conversation |
+| `/usage` | Tokens and cost of each request in this session, and the conversation's total |
 | `/help` | Commands and keys |
 | `/exit` | Quit (also Ctrl+Q) |
 
