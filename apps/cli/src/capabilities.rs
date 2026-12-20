@@ -308,17 +308,8 @@ impl Broker for AppBroker {
         timeout: Duration,
     ) -> BoxFuture<'a, Result<McpReply, String>> {
         Box::pin(async move {
-            let mcp = def.mcp.as_ref().ok_or_else(|| format!("`{}` isn't an MCP connection", def.id))?;
-            let server = match (&mcp.url, &mcp.command) {
-                (Some(url), _) => nasaq_mcp::Server::Http { url: url.clone(), headers: mcp.headers.clone() },
-                (None, Some(command)) => nasaq_mcp::Server::Stdio {
-                    command: command.clone(),
-                    args: mcp.args.clone(),
-                    env: mcp.env.clone(),
-                    cwd: Some(self.root.clone()),
-                },
-                (None, None) => return Err(format!("`{}` has neither a url nor a command", def.id)),
-            };
+            let server = mcp_server(def, &self.root)
+                .ok_or_else(|| format!("`{}` isn't an MCP connection with a url or a command", def.id))?;
             let server = server.expand(&values).map_err(|e| e.to_string())?;
             let connect = timeout.min(Duration::from_secs(60));
             let mut client =
@@ -334,6 +325,22 @@ impl Broker for AppBroker {
         if let Ok(log) = crate::store::events(&self.root) {
             let _ = log.append(NewEvent::new(kind).payload(payload));
         }
+    }
+}
+
+/// How to start or reach a connection's MCP server (placeholders not filled in yet); `None` when
+/// it isn't an MCP connection. Stdio servers run in the project folder.
+pub fn mcp_server(def: &ConnectionDef, root: &Path) -> Option<nasaq_mcp::Server> {
+    let mcp = def.mcp.as_ref()?;
+    match (&mcp.url, &mcp.command) {
+        (Some(url), _) => Some(nasaq_mcp::Server::Http { url: url.clone(), headers: mcp.headers.clone() }),
+        (None, Some(command)) => Some(nasaq_mcp::Server::Stdio {
+            command: command.clone(),
+            args: mcp.args.clone(),
+            env: mcp.env.clone(),
+            cwd: Some(root.to_path_buf()),
+        }),
+        (None, None) => None,
     }
 }
 

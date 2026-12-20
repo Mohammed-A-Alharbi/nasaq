@@ -214,6 +214,19 @@ mcp = { url = "https://mcp.tavily.com/mcp/", headers = { Authorization = "Bearer
 **Model methods** get the method's `prompt`, the input as JSON, and any `images` from the previous step
 (or an image file named in the input). `needs = "image"` writes the generated picture to `out_dir`.
 
+## Installing and importing
+
+`nasaq hirfa install <folder|.zip|Git URL>` copies a Hirfa into the library at `<id>/<version>/`, or
+with `--project` into `.nasaq/hiraf/<id>/`. A folder that has `SKILL.md` files but no `hirfa.toml` is
+wrapped: one skill keeps its own name, a folder of skills becomes a Hirfa named after the folder, and
+the version comes from the skills' `version` frontmatter when they agree (else 0.1.0). Projects pin
+versions in `.nasaq/hiraf.lock`; `nasaq hirfa verify` checks the pinned folders' hashes.
+
+`nasaq connect import <mcp.json>` turns each MCP server in a config into a Hirfa `mcp-<name>` with
+one connection and one capability, `mcp.<name>`, whose method is `kind = "mcp"`, `tool = "*"`: the
+model names the tool and passes its `arguments`. Values that look secret never reach the generated
+`hirfa.toml`; they become `secret = true` fields stored in the keychain and used as `${field}`.
+
 ## Adding a Hirfa
 
 1. Create `hiraf/<id>/hirfa.toml` and one folder per skill under `skills/`.

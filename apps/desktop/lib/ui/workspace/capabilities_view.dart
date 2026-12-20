@@ -160,7 +160,7 @@ class _CapabilitiesViewState extends State<CapabilitiesView> {
               ],
             ],
           ),
-          if (_errors['cloud'] != null) _Notice(_errors['cloud']!, danger: true, key: const ValueKey('error-cloud')),
+          if (_errors['cloud'] != null) NoticeLine(_errors['cloud']!, danger: true, key: const ValueKey('error-cloud')),
         ],
       ],
     );
@@ -172,7 +172,7 @@ class _CapabilitiesViewState extends State<CapabilitiesView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (session.capabilitiesError != null) _Notice(session.capabilitiesError!, danger: true),
+        if (session.capabilitiesError != null) NoticeLine(session.capabilitiesError!, danger: true),
         if (caps == null && session.capabilitiesError == null)
           const Center(child: NasaqMark(size: 36, loading: true))
         else if (caps != null && caps.isEmpty)
@@ -204,7 +204,7 @@ class _CapabilitiesViewState extends State<CapabilitiesView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (session.connectionsError != null) _Notice(session.connectionsError!, danger: true),
+        if (session.connectionsError != null) NoticeLine(session.connectionsError!, danger: true),
         if (list == null && session.connectionsError == null)
           const Center(child: NasaqMark(size: 36, loading: true))
         else if (list != null && list.isEmpty)
@@ -213,7 +213,7 @@ class _CapabilitiesViewState extends State<CapabilitiesView> {
           for (final c in list ?? const <ConnectionInfo>[])
             Padding(
               padding: const EdgeInsets.only(bottom: NasaqSpace.s3),
-              child: _ConnectionCard(key: ValueKey('connection-${c.id}'), info: c, session: session),
+              child: ConnectionCard(key: ValueKey('connection-${c.id}'), info: c, session: session),
             ),
       ],
     );
@@ -342,7 +342,7 @@ class _CapabilitiesViewState extends State<CapabilitiesView> {
               );
             },
           ),
-          if (error != null) _Notice(error, danger: true, key: ValueKey('error-$key')),
+          if (error != null) NoticeLine(error, danger: true, key: ValueKey('error-$key')),
         ],
       ),
     );
@@ -457,7 +457,7 @@ class _CapabilityCardState extends State<_CapabilityCard> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           MonoText(c.id, weight: FontWeight.w500),
-                          _Chip(
+                          TagChip(
                             s.effectLabel(c.effect),
                             key: ValueKey('effect-${c.id}'),
                             bg: c.effect == 'read' ? t.infoSoft : t.warningSoft,
@@ -522,9 +522,9 @@ class _CapabilityCardState extends State<_CapabilityCard> {
                   Text(s.cantRunHere, style: context.text.labelLarge?.copyWith(color: t.warning)),
                 ],
               ),
-              for (final k in c.skipped) _Notice('${k.method}: ${k.reason}', danger: false),
+              for (final k in c.skipped) NoticeLine('${k.method}: ${k.reason}', danger: false),
             ],
-            if (widget.error != null) _Notice(widget.error!, danger: true, key: ValueKey('pin-error-${c.id}')),
+            if (widget.error != null) NoticeLine(widget.error!, danger: true, key: ValueKey('pin-error-${c.id}')),
             if (_open) ...[
               const SizedBox(height: NasaqSpace.s3),
               Divider(height: 1, color: t.border),
@@ -541,7 +541,7 @@ class _CapabilityCardState extends State<_CapabilityCard> {
     for (final (i, step) in steps.indexed) ...[
       if (i > 0) NasaqIcon('arrow-right', size: 14, color: context.tokens.textSubtle),
       MonoText(step),
-      if (i < runs.length) _RunChip(runs[i]),
+      if (i < runs.length) RunChip(runs[i]),
     ],
   ];
 
@@ -585,8 +585,8 @@ class _CapabilityCardState extends State<_CapabilityCard> {
                   children: [
                     MonoText(m.id, weight: FontWeight.w500),
                     Text(s.methodKind(m.kind), style: context.text.bodySmall),
-                    _RunChip(m.run),
-                    if (m.chainOnly) _Chip(s.chainOnly, bg: t.raised, fg: t.textMuted),
+                    RunChip(m.run),
+                    if (m.chainOnly) TagChip(s.chainOnly, bg: t.raised, fg: t.textMuted),
                     if (c.picked?.method == m.id) NasaqIcon('check', size: 14, color: t.success),
                   ],
                 ),
@@ -599,7 +599,7 @@ class _CapabilityCardState extends State<_CapabilityCard> {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(s.usesConnection(connection?.name ?? m.connection!), style: context.text.bodySmall),
-                        if (connection != null) _StatusMark(connected: connection.connected),
+                        if (connection != null) ConnectionStatusMark(connected: connection.connected),
                       ],
                     ),
                   ),
@@ -624,7 +624,7 @@ class _CapabilityCardState extends State<_CapabilityCard> {
                       style: context.text.bodySmall?.copyWith(color: t.textSubtle),
                     ),
                   ),
-                if (skipped != null) _Notice(skipped, danger: false),
+                if (skipped != null) NoticeLine(skipped, danger: false),
               ],
             ),
           ),
@@ -637,16 +637,16 @@ class _CapabilityCardState extends State<_CapabilityCard> {
 
 /// A connection: its status, docs and form. Secret fields are never filled in from the engine
 /// (it never sends them); plain fields start with the saved value or the default.
-class _ConnectionCard extends StatefulWidget {
-  const _ConnectionCard({super.key, required this.info, required this.session});
+class ConnectionCard extends StatefulWidget {
+  const ConnectionCard({super.key, required this.info, required this.session});
   final ConnectionInfo info;
   final WorkspaceSession session;
 
   @override
-  State<_ConnectionCard> createState() => _ConnectionCardState();
+  State<ConnectionCard> createState() => _ConnectionCardState();
 }
 
-class _ConnectionCardState extends State<_ConnectionCard> {
+class _ConnectionCardState extends State<ConnectionCard> {
   final _fields = <String, TextEditingController>{};
   bool _busy = false;
   String? _error;
@@ -662,7 +662,7 @@ class _ConnectionCardState extends State<_ConnectionCard> {
   }
 
   @override
-  void didUpdateWidget(_ConnectionCard old) {
+  void didUpdateWidget(ConnectionCard old) {
     super.didUpdateWidget(old);
     final before = {for (final f in old.info.fields) f.name: f};
     for (final f in widget.info.fields) {
@@ -769,12 +769,12 @@ class _ConnectionCardState extends State<_ConnectionCard> {
                     children: [
                       Text(c.name, style: context.text.titleSmall),
                       MonoText(c.id, color: t.textSubtle, size: 12),
-                      _Chip(s.connectionKind(c.kind), bg: t.raised, fg: t.textMuted),
+                      TagChip(s.connectionKind(c.kind), bg: t.raised, fg: t.textMuted),
                     ],
                   ),
                 ),
                 const SizedBox(width: NasaqSpace.s3),
-                _StatusMark(key: ValueKey('status-${c.id}'), connected: c.connected),
+                ConnectionStatusMark(key: ValueKey('status-${c.id}'), connected: c.connected),
               ],
             ),
             if (c.docs.isNotEmpty)
@@ -810,7 +810,11 @@ class _ConnectionCardState extends State<_ConnectionCard> {
                   child: Text(s.secretSaved, style: context.text.bodySmall?.copyWith(color: t.textSubtle)),
                 ),
             ],
-            if (_error != null) _Notice(_error!, danger: true, key: ValueKey('connection-error-${c.id}')),
+            if (_error != null) NoticeLine(_error!, danger: true, key: ValueKey('connection-error-${c.id}')),
+            if (c.kind == 'mcp' && c.connected) ...[
+              const SizedBox(height: NasaqSpace.s3),
+              ConnectionTester(id: c.id, session: widget.session),
+            ],
             const SizedBox(height: NasaqSpace.s3),
             Wrap(
               alignment: WrapAlignment.end,
@@ -841,10 +845,123 @@ class _ConnectionCardState extends State<_ConnectionCard> {
   }
 }
 
+/// A *Test* button for a connected MCP server (`test_connection`) and what the test found: the
+/// server's name and version and its tools, or the error.
+class ConnectionTester extends StatefulWidget {
+  const ConnectionTester({super.key, required this.id, required this.session});
+  final String id;
+  final WorkspaceSession session;
+
+  @override
+  State<ConnectionTester> createState() => _ConnectionTesterState();
+}
+
+class _ConnectionTesterState extends State<ConnectionTester> {
+  bool _busy = false;
+  ConnectionTest? _result;
+  String? _error;
+
+  Future<void> _test() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final (r, err) = await widget.session.testConnection(widget.id);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _result = r;
+      _error = err;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final r = _result;
+    return Column(
+      key: ValueKey('tester-${widget.id}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: NasaqSpace.s2,
+          runSpacing: NasaqSpace.s1,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              key: ValueKey('test-${widget.id}'),
+              onPressed: _busy ? null : _test,
+              icon: const NasaqIcon('test', size: 14),
+              label: Text(_busy ? s.testingConnection : s.testConnection),
+            ),
+            if (_busy) const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+          ],
+        ),
+        if (_error != null) NoticeLine(_error!, danger: true, key: ValueKey('test-error-${widget.id}')),
+        if (r != null && _error == null)
+          Container(
+            key: ValueKey('test-result-${widget.id}'),
+            margin: const EdgeInsets.only(top: NasaqSpace.s2),
+            padding: const EdgeInsets.all(NasaqSpace.s3),
+            decoration: BoxDecoration(color: t.sunken, borderRadius: BorderRadius.circular(NasaqRadius.md)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: NasaqSpace.s2,
+                  runSpacing: NasaqSpace.s1,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    NasaqIcon('success', size: 14, color: t.success),
+                    if (r.serverName != null) Text(r.serverName!, style: context.text.labelLarge),
+                    if (r.serverVersion != null) MonoText(r.serverVersion!, color: t.textMuted, size: 12),
+                    if (r.kind == 'mcp') Text(s.toolCount(r.tools.length), style: context.text.bodySmall),
+                  ],
+                ),
+                if (r.detail != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: NasaqSpace.s1),
+                    child: Text(
+                      r.detail!,
+                      textDirection: directionOf(r.detail!, Directionality.of(context)),
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                for (final tool in r.tools)
+                  Padding(
+                    padding: const EdgeInsets.only(top: NasaqSpace.s1),
+                    child: Wrap(
+                      spacing: NasaqSpace.s2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        MonoText(tool.name, weight: FontWeight.w500, size: 12),
+                        if (tool.description.isNotEmpty)
+                          Text(
+                            tool.description,
+                            textDirection: directionOf(tool.description, Directionality.of(context)),
+                            style: context.text.bodySmall?.copyWith(color: t.textMuted),
+                          ),
+                      ],
+                    ),
+                  ),
+                if (r.summaryUpdated)
+                  Padding(
+                    padding: const EdgeInsets.only(top: NasaqSpace.s2),
+                    child: Text(s.toolsWrittenToSummary, style: context.text.bodySmall?.copyWith(color: t.textSubtle)),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// Connected or not, as a static mark: several connections can show at once, and only one live
 /// dot belongs in a region (DESIGN-GUIDE §3).
-class _StatusMark extends StatelessWidget {
-  const _StatusMark({super.key, required this.connected});
+class ConnectionStatusMark extends StatelessWidget {
+  const ConnectionStatusMark({super.key, required this.connected});
   final bool connected;
 
   @override
@@ -876,8 +993,8 @@ class _StatusMark extends StatelessWidget {
 }
 
 /// Where a method runs: local, self-hosted or cloud.
-class _RunChip extends StatelessWidget {
-  const _RunChip(this.run);
+class RunChip extends StatelessWidget {
+  const RunChip(this.run, {super.key});
   final String run;
 
   @override
@@ -890,13 +1007,13 @@ class _RunChip extends StatelessWidget {
       _ => (t.raised, t.textMuted),
     };
     if (run.isEmpty) return const SizedBox.shrink();
-    return _Chip(context.s.runLabel(run), bg: bg, fg: fg);
+    return TagChip(context.s.runLabel(run), bg: bg, fg: fg);
   }
 }
 
 /// A small rounded label.
-class _Chip extends StatelessWidget {
-  const _Chip(this.label, {super.key, required this.bg, required this.fg});
+class TagChip extends StatelessWidget {
+  const TagChip(this.label, {super.key, required this.bg, required this.fg});
   final String label;
   final Color bg, fg;
 
@@ -937,8 +1054,8 @@ class _Detail extends StatelessWidget {
 }
 
 /// A line with an icon in a feedback colour: why a method can't run, or an error.
-class _Notice extends StatelessWidget {
-  const _Notice(this.text, {required this.danger, super.key});
+class NoticeLine extends StatelessWidget {
+  const NoticeLine(this.text, {required this.danger, super.key});
   final String text;
   final bool danger;
 

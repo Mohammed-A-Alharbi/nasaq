@@ -101,7 +101,7 @@ void main() {
     expect(dir, TextDirection.rtl);
   });
 
-  testWidgets('not connected shows onboarding', (tester) async {
+  testWidgets('not connected: the provider form sits in the side panel and the tabs still work', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -118,6 +118,12 @@ void main() {
     await tester.pump();
     expect(find.text('Connect a model provider'), findsOneWidget);
     expect(find.text('Connect provider'), findsOneWidget);
+    // Skills, settings and files don't need a model: their tabs open while the form waits.
+    await tester.tap(find.byKey(const ValueKey('rail-toolchain')));
+    await tester.pumpAndSettle();
+    expect(find.text('Media'), findsOneWidget, reason: 'the Toolchain view lists the Hiraf');
+    expect(find.text('Connect a model provider'), findsOneWidget, reason: 'the form stays in the side panel');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('engine exit shows stderr and Restart engine', (tester) async {

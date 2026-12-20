@@ -9,7 +9,7 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [F Foundations](#f-foundations) | repo | 8/10 |
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 8/9 |
-| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 7/14 |
+| [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 1/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
@@ -92,20 +92,20 @@ Updated 2026-12-20. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| 🟡 in progress | hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions | nasaq-warsha loads skills from project, NASAQ_HIRAF and the library; skill_read; install copies hiraf/. Enable/disable/versions to do |
+| ✅ done | hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions | `nasaq hirfa` and engine commands; folder, .zip or Git URL; off for every project or one; signatures not built |
 | ✅ done | Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web | Scripts tested on Windows and WSL; hosted Supabase/Cloudflare/GitHub steps not run against real accounts |
 | ✅ done | image_view tool: pictures to vision-capable models |  |
-| ⚪ to do | Importers: SKILL.md folders, MCP JSON configs |  |
+| ✅ done | Importers: SKILL.md folders, MCP JSON configs | SKILL.md folders wrapped on install; `nasaq connect import` reads mcpServers and VS Code servers, secrets to the keychain; tested with a stdio server, not yet with real third-party servers |
 | ✅ done | Capabilities and methods in hirfa.toml; method picker (local first, privacy, cost), one typed tool per capability | pipeline.md §10.9, ADR 0014; `nasaq capabilities`; privacy `cloud` and pins in two layers; capability.used events |
 | ✅ done | Typed script tools in the tool host (Python/JS with a JSON-Schema input) | JSON over stdin/stdout, command guard, timeout, fall-through, secrets redacted |
 | ✅ done | Model capability `image` (image generation) in the registry and gateway | OpenAI, OpenRouter, Gemini Images APIs; Anthropic says it can't |
 | ✅ done | Built-in capabilities: document.read/write (pdf, docx), image.read/create, web.page.create, web.search (SearXNG, MCP, mainstream API), web.search.site (Stack Exchange, docs MCP), web.fetch | 41 script tests with fake servers; real search services not called yet; Linux not run |
 | ⚪ to do | Search index and capability summary |  |
-| ⚪ to do | Project pinning (hiraf.lock) |  |
+| ✅ done | Project pinning (hiraf.lock) | version + sha256 per Hirfa; `nasaq hirfa verify` catches a missing or edited version |
 | ⚪ to do | core-agents Hirfa with the three roles |  |
-| 🟡 in progress | Wasla: manifests, connect flow, connections.toml, test calls | Connections declared in hirfa.toml; `nasaq connect add\|list\|remove` and engine commands; plain values in config.json, secrets in the keychain. Test calls to do |
+| ✅ done | Wasla: manifests, connect flow, connections.toml, test calls | Connections declared in hirfa.toml; `nasaq connect add\|list\|remove\|import\|test`; plain values in config.json, secrets in the keychain; `test` lists an MCP server's tools, services are checked on first use |
 | ✅ done | MCP client: start from a definition, list tools, health | crates/nasaq-mcp: stdio and Streamable HTTP, MCP 2026-07-28 with fallback to older versions; capability mcp methods use it |
-| ⚪ to do | Toolchain screen in the desktop app |  |
+| ✅ done | Toolchain screen in the desktop app | Hiraf list, install with preview, on/off, pins, MCP import and test over the engine; checked in the running app on Windows, Linux not run |
 
 ## M3 Istilam (intake)
 

@@ -463,6 +463,64 @@ impl Live {
             "remove_connection" => {
                 crate::capabilities::remove_connection(root, cmd["id"].as_str().unwrap_or("")).map(|()| ok())
             }
+            "list_hiraf" => Ok(json!({ "type": "hiraf", "items": crate::hiraf::list(root) })),
+            "inspect_hirfa" => crate::hiraf::inspect(
+                cmd["source"].as_str().unwrap_or(""),
+                root,
+                (cmd["scope"] == "project").then_some(root.as_path()),
+            )
+            .map(|h| json!({ "type": "hirfa_preview", "hirfa": h })),
+            "install_hirfa" => crate::hiraf::install_from(
+                cmd["source"].as_str().unwrap_or(""),
+                root,
+                (cmd["scope"] == "project").then_some(root.as_path()),
+                cmd["replace"].as_bool() == Some(true),
+            )
+            .map(|h| json!({ "type": "hirfa_installed", "hirfa": h })),
+            "set_hirfa_enabled" => crate::hiraf::set_enabled(
+                root,
+                cmd["id"].as_str().unwrap_or(""),
+                cmd["enabled"].as_bool().unwrap_or(true),
+                cmd["scope"] == "project",
+            )
+            .map(|()| ok()),
+            "remove_hirfa" => crate::hiraf::remove(
+                root,
+                cmd["id"].as_str().unwrap_or(""),
+                cmd["version"].as_str(),
+                cmd["scope"] == "project",
+            )
+            .map(|gone| json!({ "type": "ok", "removed": gone })),
+            "pin_hirfa" => crate::hiraf::pin(root, cmd["id"].as_str().unwrap_or(""), cmd["version"].as_str())
+                .map(|p| json!({ "type": "ok", "pin": p })),
+            "unpin_hirfa" => crate::hiraf::unpin(root, cmd["id"].as_str().unwrap_or("")).map(|()| ok()),
+            "verify_hiraf" => {
+                crate::hiraf::verify(root).map(|items| json!({ "type": "hiraf_verified", "items": items }))
+            }
+            "import_mcp" => {
+                crate::hiraf::import_mcp(root, cmd["text"].as_str().unwrap_or(""), cmd["scope"] == "project")
+                    .map(|items| json!({ "type": "mcp_imported", "items": items }))
+            }
+            "test_connection" => {
+                let (root, http, emit, id, req) = (
+                    root.clone(),
+                    self.http.clone(),
+                    self.emit,
+                    cmd["id"].as_str().unwrap_or("").to_string(),
+                    cmd["req"].clone(),
+                );
+                tokio::spawn(async move {
+                    let mut v = match crate::hiraf::test_connection(&root, &http, &id).await {
+                        Ok(r) => json!({ "type": "connection_tested", "result": r }),
+                        Err(e) => json!({ "type": "error", "code": "failed", "message": format!("{e:#}") }),
+                    };
+                    if !req.is_null() {
+                        v["req"] = req;
+                    }
+                    emit(v);
+                });
+                Ok(Value::Null)
+            }
             "remove_provider" => {
                 crate::settings_api::remove_provider(cmd["name"].as_str().unwrap_or("")).map(|()| ok())
             }

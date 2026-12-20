@@ -15,6 +15,10 @@
 //! 3. the library: `<data dir>/nasaq/warsha/hiraf/` (`NASAQ_DATA` replaces `<data dir>/nasaq`),
 //!    which `scripts/install` fills from the repository's `hiraf/` folder.
 //!
+//! The library keeps versions side by side (`<id>/<version>/`); the newest is used unless the
+//! project's `.nasaq/hiraf.lock` pins another. A Hirfa can be turned off for every project or for one
+//! ([`install`]).
+//!
 //! Nothing is cached: every lookup reads the folders again, so an edited skill is used at once.
 
 use std::path::{Path, PathBuf};
@@ -22,6 +26,8 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 pub mod capability;
+pub mod install;
+pub mod mcp_import;
 
 pub use capability::{
     Capability, Choice, CloudPolicy, ConnectionDef, Cost, Effect, Facts, Field, McpDef, Method, MethodKind, Run, pick,
@@ -102,6 +108,23 @@ pub struct Hirfa {
     pub dir: PathBuf,
     pub source: Source,
     pub requires: Requires,
+    /// Off Hiraf are listed but provide nothing.
+    pub enabled: bool,
+    /// Every version installed in its folder, newest first (library and `NASAQ_HIRAF`).
+    pub versions: Vec<String>,
+    /// The version the project's lock pins, if any.
+    pub pinned: Option<String>,
+    /// Something the user should know, e.g. a pinned version that isn't installed.
+    pub note: Option<String>,
+}
+
+/// Which Hiraf are on and which versions are pinned, for one lookup.
+#[derive(Debug, Clone, Default)]
+pub struct Selection {
+    /// Turned off for every project.
+    pub disabled: std::collections::BTreeSet<String>,
+    /// The project's lock.
+    pub lock: install::Lock,
 }
 
 /// One skill: instructions (plus scripts) for a kind of job, loaded only when needed.
@@ -184,28 +207,101 @@ fn valid_name(s: &str) -> bool {
 }
 
 impl Catalog {
-    /// Everything available to the project at `project_root`.
+    /// Everything available to the project at `project_root`, with its lock and the library's
+    /// on/off settings applied.
     pub fn discover(project_root: &Path) -> Self {
-        Self::from_roots(&roots(project_root))
+        let mut problems = Vec::new();
+        let lock = install::Lock::read(project_root).unwrap_or_else(|e| {
+            problems.push(WarshaError::Bad { path: install::Lock::path(project_root), message: e.to_string() });
+            install::Lock::default()
+        });
+        let sel = Selection { disabled: install::State::read().disabled, lock };
+        let mut cat = Self::from_roots_with(&roots(project_root), &sel);
+        cat.problems.extend(problems);
+        cat
     }
 
-    /// Everything in the given folders, earlier folders winning on name clashes.
+    /// Everything in the given folders, earlier folders winning on name clashes; all on, no pins.
     pub fn from_roots(roots: &[(PathBuf, Source)]) -> Self {
+        Self::from_roots_with(roots, &Selection::default())
+    }
+
+    /// Everything in the given folders with `sel` applied.
+    pub fn from_roots_with(roots: &[(PathBuf, Source)], sel: &Selection) -> Self {
         let mut cat = Catalog::default();
         for (root, source) in roots {
             let Ok(rd) = std::fs::read_dir(root) else { continue };
-            let mut dirs: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()).collect();
+            let mut dirs: Vec<PathBuf> = rd
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.is_dir() && !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')))
+                .collect();
             dirs.sort();
             for dir in dirs {
-                if dir.join("hirfa.toml").is_file() {
-                    cat.add_hirfa(&dir, *source);
-                }
+                cat.add_folder(&dir, *source, sel);
             }
         }
         cat
     }
 
-    fn add_hirfa(&mut self, dir: &Path, source: Source) {
+    /// The Hiraf in the given folders (each holding a `hirfa.toml`), all on.
+    pub fn from_hirfa_dirs(dirs: &[(PathBuf, Source)]) -> Self {
+        let mut cat = Catalog::default();
+        for (dir, source) in dirs {
+            cat.add_hirfa(dir, *source, true, Vec::new(), None, None);
+        }
+        cat
+    }
+
+    /// A folder under a root: a Hirfa itself, or (library and `NASAQ_HIRAF`) versions of one.
+    fn add_folder(&mut self, dir: &Path, source: Source, sel: &Selection) {
+        let mut found: Vec<(String, PathBuf)> = Vec::new();
+        let id = match std::fs::read_to_string(dir.join("hirfa.toml")) {
+            Ok(t) => match toml::from_str::<Manifest>(&t) {
+                Ok(m) => m.hirfa.id,
+                Err(_) => return self.add_hirfa(dir, source, true, Vec::new(), None, None), // reports the error
+            },
+            Err(_) => dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        };
+        if source != Source::Project {
+            let parent = dir.parent().unwrap_or(dir);
+            if dir.file_name().is_some_and(|n| n.to_string_lossy() == id) {
+                found = install::versions(parent, &id);
+            }
+        }
+        if found.is_empty() {
+            if dir.join("hirfa.toml").is_file() {
+                return self.add_hirfa(dir, source, !self.off(&id, sel), Vec::new(), None, None);
+            }
+            return;
+        }
+        let versions: Vec<String> = found.iter().map(|(v, _)| v.clone()).collect();
+        let pin = sel.lock.get(&id).and_then(|p| p.version.clone());
+        let (chosen, note) = match &pin {
+            Some(want) => match found.iter().find(|(v, _)| v == want) {
+                Some((_, d)) => (d.clone(), None),
+                None => (found[0].1.clone(), Some(format!("pinned {want} isn't installed; using {}", found[0].0))),
+            },
+            None => (found[0].1.clone(), None),
+        };
+        self.add_hirfa(&chosen, source, !self.off(&id, sel), versions, pin, note);
+    }
+
+    fn off(&self, id: &str, sel: &Selection) -> bool {
+        match sel.lock.get(id).and_then(|p| p.enabled) {
+            Some(on) => !on,
+            None => sel.disabled.contains(id),
+        }
+    }
+
+    fn add_hirfa(
+        &mut self,
+        dir: &Path,
+        source: Source,
+        enabled: bool,
+        versions: Vec<String>,
+        pinned: Option<String>,
+        note: Option<String>,
+    ) {
         let path = dir.join("hirfa.toml");
         let manifest: Manifest = match std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
@@ -222,6 +318,22 @@ impl Catalog {
         }
         if self.hiraf.iter().any(|h| h.id == manifest.hirfa.id) {
             return; // An earlier folder already provides this Hirfa.
+        }
+        if !enabled {
+            let h = manifest.hirfa;
+            return self.hiraf.push(Hirfa {
+                name: if h.name.is_empty() { h.id.clone() } else { h.name },
+                id: h.id,
+                version: h.version,
+                description: h.description,
+                dir: dir.to_path_buf(),
+                source,
+                requires: manifest.requires,
+                enabled,
+                versions,
+                pinned,
+                note,
+            });
         }
         for rel in &manifest.provides.skills {
             let skill_dir = dir.join(rel);
@@ -269,6 +381,10 @@ impl Catalog {
             dir: dir.to_path_buf(),
             source,
             requires: manifest.requires,
+            enabled,
+            versions,
+            pinned,
+            note,
         });
     }
 
@@ -385,6 +501,59 @@ mod tests {
                 .expect("skill");
             std::fs::write(sd.join("scripts").join("run.py"), "print(1)").expect("script");
         }
+    }
+
+    #[test]
+    fn every_built_in_hirfa_loads_without_problems() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../hiraf");
+        let cat = Catalog::from_roots(&[(repo, Source::Library)]);
+        assert!(cat.problems.is_empty(), "{:#?}", cat.problems);
+        for id in ["documents", "web"] {
+            assert!(cat.hirfa(id).is_some(), "{id} is missing");
+        }
+        assert!(cat.capability("web.search.site").is_some_and(|c| c.methods.iter().any(|m| m.id == "stackexchange")));
+    }
+
+    /// A versioned library entry: `<root>/<id>/<version>/` with one skill whose body names the version.
+    fn versioned(root: &Path, id: &str, version: &str) {
+        let dir = root.join(id).join(version);
+        std::fs::create_dir_all(dir.join("skills/s")).expect("dir");
+        std::fs::write(
+            dir.join("hirfa.toml"),
+            format!("[hirfa]\nid = \"{id}\"\nversion = \"{version}\"\n[provides]\nskills = [\"skills/s\"]\n"),
+        )
+        .expect("manifest");
+        std::fs::write(dir.join("skills/s/SKILL.md"), format!("---\nname: {id}-s\ndescription: d\n---\nv{version}"))
+            .expect("skill");
+    }
+
+    #[test]
+    fn library_versions_sit_side_by_side_and_the_lock_picks_one() {
+        let lib = tempfile::tempdir().expect("lib");
+        versioned(lib.path(), "kit", "1.9.0");
+        versioned(lib.path(), "kit", "1.10.0");
+        let roots = [(lib.path().to_path_buf(), Source::Library)];
+        let cat = Catalog::from_roots(&roots);
+        let h = cat.hirfa("kit").expect("kit");
+        assert_eq!(h.version, "1.10.0", "newest by number, not by text");
+        assert_eq!(h.versions, ["1.10.0", "1.9.0"]);
+        assert!(cat.load("kit-s").unwrap().contains("v1.10.0"));
+
+        let mut sel = Selection::default();
+        sel.lock.entry("kit").version = Some("1.9.0".into());
+        let cat = Catalog::from_roots_with(&roots, &sel);
+        assert!(cat.load("kit-s").unwrap().contains("v1.9.0"), "the pin wins");
+        sel.lock.entry("kit").version = Some("3.0.0".into());
+        let cat = Catalog::from_roots_with(&roots, &sel);
+        assert!(cat.hirfa("kit").unwrap().note.as_deref().unwrap_or("").contains("isn't installed"));
+
+        sel.lock.entry("kit").version = None;
+        sel.disabled.insert("kit".into());
+        let cat = Catalog::from_roots_with(&roots, &sel);
+        assert!(!cat.hirfa("kit").unwrap().enabled && cat.skills.is_empty(), "off everywhere");
+        sel.lock.entry("kit").enabled = Some(true);
+        let cat = Catalog::from_roots_with(&roots, &sel);
+        assert_eq!(cat.skills.len(), 1, "the project turns it back on");
     }
 
     #[test]

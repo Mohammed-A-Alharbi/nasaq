@@ -912,8 +912,17 @@ The definition is shared and safe to publish. The values behind `${wasla…}` an
 | **Global** | Al-Warsha: `%LOCALAPPDATA%\NASAQ\warsha\hiraf\<id>\<version>\` (Linux: `~/.local/share/nasaq/warsha/hiraf/<id>/<version>/`) | All projects |
 | **Project** | `<project>/.nasaq/hiraf/<id>/` | That project; committed with the repo |
 
-- Several versions of a Hirfa can be installed side by side.
-- Each project **pins** exact versions and hashes in `.nasaq/hiraf.lock`. Updating a global Hirfa never changes an existing project until the user updates its lock.
+- Several versions of a Hirfa can be installed side by side. Without a pin a project uses the newest
+  (compared by number: 1.10.0 is newer than 1.9.0); a flat `<id>/hirfa.toml` (as `scripts/install`
+  writes) counts as one more version.
+- Each project **pins** exact versions and hashes in `.nasaq/hiraf.lock`. Updating a global Hirfa never changes an existing project until the user updates its lock. `nasaq hirfa verify` re-hashes each pinned version and reports a missing or edited one. A pinned version that isn't installed falls back to the newest and says so.
+- A Hirfa can be **turned off** for every project (`<data>/warsha/warsha.toml`) or for one (its lock
+  entry's `enabled`); the project's choice wins. An off Hirfa stays installed and listed but provides
+  no skills, capabilities or connections.
+
+**Status (M2):** built: `nasaq hirfa list|install|enable|disable|remove|pin|unpin|verify` and the
+same engine commands for the desktop app. Installs come from a folder, a `.zip` (entry paths checked,
+5000 files / 200 MB at most) or a Git URL (shallow clone). Not built yet: signatures (§10.8).
 - **Shared:** Hirfa code, MCP server *definitions*, role definitions, tool environments (through the package cache).
 - **Never shared:** secrets, connection bindings, project config values.
 
@@ -923,8 +932,8 @@ NASAQ can wrap existing formats in a generated `hirfa.toml`, so the existing eco
 
 | Existing format | Import result |
 |---|---|
-| A skill folder with `SKILL.md` | Hirfa providing one skill |
-| An MCP server config (JSON) | Hirfa providing one MCP definition, with secrets moved to Wasla |
+| A skill folder with `SKILL.md` | Hirfa providing one skill; a folder of skill folders (or a `skills/` folder) becomes one Hirfa providing each, named after the folder. Built: `nasaq hirfa install <folder>` |
+| An MCP server config (JSON) | Hirfa `mcp-<name>` per server, with secrets moved to Wasla. Built: `nasaq connect import <file>` reads `mcpServers` (Claude Desktop, Claude Code, Cursor) and `servers` (VS Code). Keys, tokens, `Authorization` headers and `${input:…}` become secret fields in the OS keychain. One capability `mcp.<name>` calls any of the server's tools by name (`tool = "*"`); `nasaq connect test <name>` lists the tools and writes them into its summary so any model knows what it can call |
 | A NASAQ tool pack (`nasaq-tool.toml`) | Hirfa providing tools |
 | `AGENTS.md` / `CLAUDE.md` | Rules in the project's Asas |
 

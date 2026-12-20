@@ -195,6 +195,27 @@ sealed class EngineMessage {
         req: _optStr(j, 'req'),
         items: [for (final c in _objects(j, 'items')) ConnectionInfo.fromJson(c)],
       ),
+      'hiraf' => HirafMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final h in _objects(j, 'items')) HirfaInfo.fromJson(h)],
+      ),
+      'hirfa_preview' || 'hirfa_installed' => HirfaPreviewMessage(
+        req: _optStr(j, 'req'),
+        hirfa: HirfaPreview.fromJson(j['hirfa'] is Map ? (j['hirfa'] as Map).cast<String, dynamic>() : const {}),
+        installed: type == 'hirfa_installed',
+      ),
+      'hiraf_verified' => HirafVerifiedMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final p in _objects(j, 'items')) PinCheck.fromJson(p)],
+      ),
+      'mcp_imported' => McpImportedMessage(
+        req: _optStr(j, 'req'),
+        items: [for (final m in _objects(j, 'items')) McpImport.fromJson(m)],
+      ),
+      'connection_tested' => ConnectionTestedMessage(
+        req: _optStr(j, 'req'),
+        result: ConnectionTest.fromJson(j['result'] is Map ? (j['result'] as Map).cast<String, dynamic>() : const {}),
+      ),
       'dir' => DirMessage(
         req: _optStr(j, 'req'),
         path: _str(j, 'path'),
@@ -206,7 +227,13 @@ sealed class EngineMessage {
         req: _optStr(j, 'req'),
         layout: CanvasLayout.fromJson(j['layout'] is Map ? (j['layout'] as Map).cast<String, dynamic>() : const {}),
       ),
-      'ok' => OkMessage(_optStr(j, 'req'), run: _optStr(j, 'run'), from: _optStr(j, 'from')),
+      'ok' => OkMessage(
+        _optStr(j, 'req'),
+        run: _optStr(j, 'run'),
+        from: _optStr(j, 'from'),
+        removed: _strings(j, 'removed'),
+        pin: j['pin'] is Map ? HirfaPin.fromJson((j['pin'] as Map).cast<String, dynamic>()) : null,
+      ),
       'error' => ErrorMessage(
         req: _optStr(j, 'req'),
         code: _str(j, 'code', 'failed'),
@@ -887,6 +914,304 @@ final class ConnectionsMessage extends EngineMessage {
   final List<ConnectionInfo> items;
 }
 
+/// Where a Hirfa command acts: this project (`.nasaq/hiraf/`, its lock) or the library (every project).
+const hirfaScopeProject = 'project', hirfaScopeLibrary = 'library';
+
+/// One installed Hirfa (`list_hiraf`), on or off, with its versions and pin.
+final class HirfaInfo {
+  const HirfaInfo({
+    required this.id,
+    this.name = '',
+    this.version = '',
+    this.description = '',
+    this.source = 'library',
+    this.dir = '',
+    this.folder = '',
+    this.canPin = false,
+    this.canRemove = false,
+    this.enabled = true,
+    this.disabledEverywhere = false,
+    this.projectEnabled,
+    this.versions = const [],
+    this.pinned,
+    this.note,
+    this.skills = const [],
+    this.capabilities = const [],
+    this.connections = const [],
+  });
+  factory HirfaInfo.fromJson(Map<String, dynamic> j) => HirfaInfo(
+    id: _str(j, 'id'),
+    name: _str(j, 'name', _str(j, 'id')),
+    version: _str(j, 'version'),
+    description: _str(j, 'description'),
+    source: _str(j, 'source', 'library'),
+    dir: _str(j, 'dir'),
+    folder: _str(j, 'folder', _str(j, 'dir')),
+    canPin: _bool(j, 'can_pin'),
+    canRemove: _bool(j, 'can_remove'),
+    enabled: j['enabled'] != false,
+    disabledEverywhere: _bool(j, 'disabled_everywhere'),
+    projectEnabled: j['project_enabled'] is bool ? j['project_enabled'] as bool : null,
+    versions: _strings(j, 'versions'),
+    pinned: _optStr(j, 'pinned'),
+    note: _optStr(j, 'note'),
+    skills: _strings(j, 'skills'),
+    capabilities: _strings(j, 'capabilities'),
+    connections: _strings(j, 'connections'),
+  );
+  final String id, name, version, description;
+
+  /// `project` (`.nasaq/hiraf/`), `env` (`NASAQ_HIRAF`) or `library`.
+  final String source;
+
+  /// The folder of the version in use.
+  final String dir;
+
+  /// The folder of every installed version: what removing all of them deletes.
+  final String folder;
+
+  /// Whether the engine allows pinning it (library Hiraf) and removing it (not `NASAQ_HIRAF` ones).
+  final bool canPin, canRemove;
+
+  /// Whether it is on here; an off Hirfa provides nothing.
+  final bool enabled;
+
+  /// Turned off for every project.
+  final bool disabledEverywhere;
+
+  /// This project's own choice, which wins over [disabledEverywhere]; null when it has none.
+  final bool? projectEnabled;
+
+  /// Every installed version, newest first.
+  final List<String> versions;
+
+  /// The version this project's lock pins, if any.
+  final String? pinned;
+
+  /// Something to know, such as a pinned version that isn't installed.
+  final String? note;
+
+  /// What it provides (empty while it is off).
+  final List<String> skills, capabilities, connections;
+}
+
+/// Reply to `list_hiraf`.
+final class HirafMessage extends EngineMessage {
+  const HirafMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<HirfaInfo> items;
+}
+
+/// A capability a Hirfa would add, and where each of its methods runs (`local`, `self`, `cloud`).
+final class HirfaCapability {
+  const HirfaCapability(this.id, this.runs);
+  final String id;
+  final List<String> runs;
+}
+
+/// What a source would install (`inspect_hirfa`), or what was installed (`install_hirfa`).
+final class HirfaPreview {
+  const HirfaPreview({
+    required this.id,
+    this.name = '',
+    this.version = '',
+    this.description = '',
+    this.skills = const [],
+    this.capabilities = const [],
+    this.connections = const [],
+    this.needs = const [],
+    this.imported = false,
+    this.usesCloud = false,
+    this.destination,
+    this.exists = false,
+  });
+  factory HirfaPreview.fromJson(Map<String, dynamic> j) => HirfaPreview(
+    id: _str(j, 'id'),
+    name: _str(j, 'name', _str(j, 'id')),
+    version: _str(j, 'version'),
+    description: _str(j, 'description'),
+    skills: _strings(j, 'skills'),
+    capabilities: [for (final c in _objects(j, 'capabilities')) HirfaCapability(_str(c, 'id'), _strings(c, 'runs'))],
+    connections: _strings(j, 'connections'),
+    needs: _strings(j, 'needs'),
+    imported: _bool(j, 'imported'),
+    usesCloud: _bool(j, 'uses_cloud'),
+    destination: _optStr(j, 'destination'),
+    exists: _bool(j, 'exists'),
+  );
+  final String id, name, version, description;
+  final List<String> skills;
+  final List<HirfaCapability> capabilities;
+
+  /// The connections its skills use.
+  final List<String> connections;
+
+  /// Runtimes, packages and tools it needs.
+  final List<String> needs;
+
+  /// Its manifest was made from `SKILL.md` folders.
+  final bool imported;
+
+  /// A method of one of its capabilities runs in the cloud.
+  final bool usesCloud;
+
+  /// The folder it goes to (null when the engine couldn't work it out).
+  final String? destination;
+
+  /// That version is already installed there; installing needs `replace`.
+  final bool exists;
+}
+
+/// Reply to `inspect_hirfa` (`hirfa_preview`) and `install_hirfa` ([installed]).
+final class HirfaPreviewMessage extends EngineMessage {
+  const HirfaPreviewMessage({this.req, required this.hirfa, this.installed = false});
+  @override
+  final String? req;
+  final HirfaPreview hirfa;
+
+  /// Sent after `install_hirfa`: [hirfa]'s destination is where it was installed.
+  final bool installed;
+}
+
+/// One pin of the project's lock checked (`verify_hiraf`).
+final class PinCheck {
+  const PinCheck({required this.id, required this.version, required this.state, this.detail = ''});
+  factory PinCheck.fromJson(Map<String, dynamic> j) => PinCheck(
+    id: _str(j, 'id'),
+    version: _str(j, 'version'),
+    state: _str(j, 'state', 'missing'),
+    detail: _str(j, 'detail'),
+  );
+  final String id, version;
+
+  /// `ok`, `missing`, `changed` or `unreadable`.
+  final String state;
+  final String detail;
+  bool get ok => state == 'ok';
+}
+
+/// Reply to `verify_hiraf`.
+final class HirafVerifiedMessage extends EngineMessage {
+  const HirafVerifiedMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<PinCheck> items;
+}
+
+/// One server from an imported MCP config (`import_mcp`).
+final class McpImport {
+  const McpImport({
+    required this.id,
+    this.name = '',
+    this.hirfa = '',
+    this.capability = '',
+    this.transport = 'stdio',
+    this.connected = false,
+    this.missing = const [],
+    this.secrets = const [],
+    this.notes = const [],
+  });
+  factory McpImport.fromJson(Map<String, dynamic> j) => McpImport(
+    id: _str(j, 'id'),
+    name: _str(j, 'name', _str(j, 'id')),
+    hirfa: _str(j, 'hirfa'),
+    capability: _str(j, 'capability'),
+    transport: _str(j, 'transport', 'stdio'),
+    connected: _bool(j, 'connected'),
+    missing: _strings(j, 'missing'),
+    secrets: _strings(j, 'secrets'),
+    notes: _strings(j, 'notes'),
+  );
+
+  /// The connection id; [hirfa] is `mcp-<id>`, [capability] `mcp.<id>`.
+  final String id, name, hirfa, capability;
+
+  /// `stdio` or `http`.
+  final String transport;
+  final bool connected;
+
+  /// Fields the config refers to but doesn't hold; `add_connection` fills them.
+  final List<String> missing;
+
+  /// Fields whose values went to the OS keychain.
+  final List<String> secrets;
+  final List<String> notes;
+}
+
+/// Reply to `import_mcp`.
+final class McpImportedMessage extends EngineMessage {
+  const McpImportedMessage({this.req, required this.items});
+  @override
+  final String? req;
+  final List<McpImport> items;
+}
+
+/// A tool an MCP server offers.
+final class McpTool {
+  const McpTool(this.name, this.description);
+  final String name, description;
+}
+
+/// What `test_connection` found: an MCP server's name, version and tools, or a service's [detail].
+final class ConnectionTest {
+  const ConnectionTest({
+    required this.id,
+    this.ok = false,
+    this.kind = 'mcp',
+    this.serverName,
+    this.serverVersion,
+    this.protocol,
+    this.tools = const [],
+    this.summaryUpdated = false,
+    this.detail,
+  });
+  factory ConnectionTest.fromJson(Map<String, dynamic> j) {
+    final server = j['server'] is Map ? (j['server'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+    return ConnectionTest(
+      id: _str(j, 'id'),
+      ok: _bool(j, 'ok'),
+      kind: _str(j, 'kind', 'mcp'),
+      serverName: _optStr(server, 'name'),
+      serverVersion: _optStr(server, 'version'),
+      protocol: _optStr(server, 'protocol'),
+      tools: [for (final t in _objects(j, 'tools')) McpTool(_str(t, 'name'), _str(t, 'description'))],
+      summaryUpdated: _bool(j, 'summary_updated'),
+      detail: _optStr(j, 'detail'),
+    );
+  }
+  final String id;
+  final bool ok;
+
+  /// `mcp` or `service`.
+  final String kind;
+  final String? serverName, serverVersion, protocol;
+  final List<McpTool> tools;
+
+  /// The tools were written into the imported server's capability summary.
+  final bool summaryUpdated;
+
+  /// For a service: what was checked.
+  final String? detail;
+}
+
+/// Reply to `test_connection`, sent when the test is done.
+final class ConnectionTestedMessage extends EngineMessage {
+  const ConnectionTestedMessage({this.req, required this.result});
+  @override
+  final String? req;
+  final ConnectionTest result;
+}
+
+/// The pin `pin_hirfa` wrote to `.nasaq/hiraf.lock`.
+final class HirfaPin {
+  const HirfaPin({required this.id, required this.version, this.sha256});
+  factory HirfaPin.fromJson(Map<String, dynamic> j) =>
+      HirfaPin(id: _str(j, 'id'), version: _str(j, 'version'), sha256: _optStr(j, 'sha256'));
+  final String id, version;
+  final String? sha256;
+}
+
 /// One entry of a project folder (`list_dir`).
 final class DirEntry {
   const DirEntry({
@@ -1258,7 +1583,7 @@ final class RoleFinished extends EngineMessage {
 
 /// A command without a list reply succeeded.
 final class OkMessage extends EngineMessage {
-  const OkMessage(this.req, {this.run, this.from});
+  const OkMessage(this.req, {this.run, this.from, this.removed = const [], this.pin});
   @override
   final String? req;
 
@@ -1267,6 +1592,12 @@ final class OkMessage extends EngineMessage {
 
   /// The previous value, in the reply to `set_role` and `set_route`.
   final String? from;
+
+  /// The folders `remove_hirfa` deleted.
+  final List<String> removed;
+
+  /// The pin `pin_hirfa` wrote.
+  final HirfaPin? pin;
 }
 
 /// A command failed; the engine keeps running.
@@ -1396,6 +1727,43 @@ final class EngineCommand {
 
   /// Remove a connection and its secrets → `ok`.
   factory EngineCommand.removeConnection(String id) => EngineCommand('remove_connection', {'id': id});
+
+  /// Check a connection works (an MCP server: connect and list its tools) → `connection_tested`,
+  /// sent when the test is done.
+  factory EngineCommand.testConnection(String id) => EngineCommand('test_connection', {'id': id});
+
+  /// Ask for every installed Hirfa, on or off → `hiraf`.
+  factory EngineCommand.listHiraf() => const EngineCommand('list_hiraf');
+
+  /// Read what [source] (a folder, a `.zip` or a Git URL) would install in [scope] → `hirfa_preview`.
+  factory EngineCommand.inspectHirfa(String source, {required String scope}) =>
+      EngineCommand('inspect_hirfa', {'source': source, 'scope': scope});
+
+  /// Install [source] in [scope]; an installed version needs [replace] → `hirfa_installed`.
+  factory EngineCommand.installHirfa(String source, {required String scope, bool replace = false}) =>
+      EngineCommand('install_hirfa', {'source': source, 'scope': scope, 'replace': replace});
+
+  /// Turn a Hirfa on or off for this project or (library scope) every project → `ok`.
+  factory EngineCommand.setHirfaEnabled(String id, bool enabled, {required String scope}) =>
+      EngineCommand('set_hirfa_enabled', {'id': id, 'enabled': enabled, 'scope': scope});
+
+  /// Delete [version] of a Hirfa (every version when null) from [scope] → `ok` with `removed`.
+  factory EngineCommand.removeHirfa(String id, {String? version, required String scope}) =>
+      EngineCommand('remove_hirfa', {'id': id, 'version': ?version, 'scope': scope});
+
+  /// Pin this project to [version] of a library Hirfa (the newest when null) → `ok` with `pin`.
+  factory EngineCommand.pinHirfa(String id, {String? version}) =>
+      EngineCommand('pin_hirfa', {'id': id, 'version': ?version});
+
+  /// Remove this project's pin on a Hirfa → `ok`.
+  factory EngineCommand.unpinHirfa(String id) => EngineCommand('unpin_hirfa', {'id': id});
+
+  /// Check the project's pins → `hiraf_verified`.
+  factory EngineCommand.verifyHiraf() => const EngineCommand('verify_hiraf');
+
+  /// Import every server in an MCP config's JSON [text] into [scope] → `mcp_imported`.
+  factory EngineCommand.importMcp(String text, {required String scope}) =>
+      EngineCommand('import_mcp', {'text': text, 'scope': scope});
 
   /// List one project folder ([path] relative; empty for the project) → `dir`.
   factory EngineCommand.listDir(String path) => EngineCommand('list_dir', {'path': path});

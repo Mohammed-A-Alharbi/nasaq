@@ -85,24 +85,37 @@ class _AddProviderFormState extends State<AddProviderForm> {
           ),
         ),
         const SizedBox(height: NasaqSpace.s2),
-        Row(
-          children: [
-            SizedBox(
-              width: 220,
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: TextField(
-                  controller: _provider,
-                  autocorrect: false,
-                  style: context.mono(),
-                  decoration: InputDecoration(hintText: s.providerIdHint),
-                  onSubmitted: (_) => _submit(),
-                ),
+        // Side by side when there's room; stacked in a narrow side panel.
+        LayoutBuilder(
+          builder: (context, box) {
+            final field = Directionality(
+              textDirection: TextDirection.ltr,
+              child: TextField(
+                controller: _provider,
+                autocorrect: false,
+                style: context.mono(),
+                decoration: InputDecoration(hintText: s.providerIdHint),
+                onSubmitted: (_) => _submit(),
               ),
-            ),
-            const Spacer(),
-            button,
-          ],
+            );
+            if (box.maxWidth < 440) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  field,
+                  const SizedBox(height: NasaqSpace.s2),
+                  button,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                SizedBox(width: 220, child: field),
+                const Spacer(),
+                button,
+              ],
+            );
+          },
         ),
         const SizedBox(height: NasaqSpace.s2),
         InlineCodeText(s.apiKeyHint, style: context.text.bodySmall),

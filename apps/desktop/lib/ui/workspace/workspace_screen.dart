@@ -33,6 +33,7 @@ import 'roles_view.dart';
 import 'rules_view.dart';
 import 'settings_view.dart';
 import 'skills_view.dart';
+import 'toolchain_view.dart';
 import 'top_bar.dart';
 
 /// Below this width the left sidebar shows icons only.
@@ -50,6 +51,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
     WorkspaceView.activity => ('runs', s.activity),
     WorkspaceView.skills => ('sparkle', s.skills),
     WorkspaceView.capabilities => ('link', s.capabilities),
+    WorkspaceView.toolchain => ('sandbox', s.toolchain),
     WorkspaceView.rules => ('shield', s.rules),
     WorkspaceView.settings => ('settings', s.settings),
   };
@@ -209,6 +211,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.refreshCapabilities();
         session.refreshConnections();
         session.loadReachableModels();
+      case WorkspaceView.toolchain:
+        session.refreshHiraf();
+        session.refreshConnections();
       case WorkspaceView.rules:
         session.refreshRules();
       case WorkspaceView.settings:
@@ -425,6 +430,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     WorkspaceView.activity => ActivityView(session: session),
     WorkspaceView.skills => SkillsView(session: session),
     WorkspaceView.capabilities => CapabilitiesView(session: session),
+    WorkspaceView.toolchain => ToolchainView(session: session),
     WorkspaceView.rules => RulesView(session: session),
     WorkspaceView.settings => SettingsView(session: session),
   };
@@ -455,30 +461,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final railW = railCollapsed ? AppSettings.collapsedRailWidth : _layout.railWidth;
     const handle = 6.0;
     final room = width - railW - (railCollapsed ? 0 : handle);
-    final wantChat = _layout.chatOpen && !onboarding;
+    // Until a model is connected the side panel holds the provider form and stays open; every
+    // tab (Toolchain, Settings, Roles, files…) works meanwhile.
+    final wantChat = _layout.chatOpen || onboarding;
     var chatW = _layout.chatWidth.clamp(0.0, room - minEditorWidth - handle);
     final chatOnly = wantChat && chatW < AppSettings.minChatWidth;
     if (chatOnly) chatW = room;
     _chatShown = wantChat;
 
-    final editor = onboarding
-        ? ColoredBox(
-            color: t.bg,
-            child: Onboarding(session: session),
-          )
-        : EditorArea(
-            tabs: tabs,
-            viewLabel: (v) => viewLabel(context, v),
-            buildView: _view,
-            buildFile: (tab) => FilePreview(
-              tab: tab,
-              tabs: tabs,
-              pdfViewer: widget.pdfViewer,
-              onOpenPath: (p, {reveal = false}) => session.openPath(p, reveal: reveal),
-              onOpenFile: (p) => tabs.openFile(p),
-            ),
-            onMenu: _tabMenu,
-          );
+    final editor = EditorArea(
+      tabs: tabs,
+      viewLabel: (v) => viewLabel(context, v),
+      buildView: _view,
+      buildFile: (tab) => FilePreview(
+        tab: tab,
+        tabs: tabs,
+        pdfViewer: widget.pdfViewer,
+        onOpenPath: (p, {reveal = false}) => session.openPath(p, reveal: reveal),
+        onOpenFile: (p) => tabs.openFile(p),
+      ),
+      onMenu: _tabMenu,
+    );
     final row = Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -512,16 +515,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ),
           _sized(
             chatOnly ? null : chatW,
-            ChatPanel(
-              session: session,
-              draft: draft,
-              composerFocus: composerFocus,
-              clipboard: widget.clipboard,
-              panel: panel,
-              onPanel: (p) => setState(() => panel = p),
-              onClose: () => _layout.chatOpen = false,
-              stageInspector: _inspectStage && tabs.activeView == WorkspaceView.board,
-            ),
+            onboarding
+                ? ColoredBox(
+                    color: t.bg,
+                    child: Onboarding(session: session),
+                  )
+                : ChatPanel(
+                    session: session,
+                    draft: draft,
+                    composerFocus: composerFocus,
+                    clipboard: widget.clipboard,
+                    panel: panel,
+                    onPanel: (p) => setState(() => panel = p),
+                    onClose: () => _layout.chatOpen = false,
+                    stageInspector: _inspectStage && tabs.activeView == WorkspaceView.board,
+                  ),
           ),
         ],
       ],

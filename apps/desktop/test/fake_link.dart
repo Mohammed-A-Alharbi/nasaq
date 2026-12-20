@@ -140,6 +140,65 @@ const fakeConnectionDefs = [
   },
 ];
 
+/// Where a [FakeLink]'s library keeps Hiraf.
+const fakeLibrary = '/home/me/.local/share/nasaq/hiraf';
+
+/// The Hiraf a [FakeLink] starts with, as `list_hiraf` shapes them (before on/off is applied):
+/// a library Hirfa with two versions, one in the project, and one from `NASAQ_HIRAF`.
+List<Map<String, dynamic>> fakeHiraf() => [
+  {
+    'id': 'media',
+    'name': 'Media',
+    'version': '1.2.0',
+    'description': 'Read documents, search the web and make images.',
+    'source': 'library',
+    'dir': '$fakeLibrary/media/1.2.0',
+    'folder': '$fakeLibrary/media',
+    'can_pin': true,
+    'can_remove': true,
+    'versions': ['1.2.0', '1.1.0'],
+    'pinned': null,
+    'note': null,
+    'skills': ['pdf-reading'],
+    'capabilities': ['document.read', 'web.search', 'image.create'],
+    'connections': ['searxng', 'brave-search'],
+  },
+  {
+    'id': 'shop-style',
+    'name': 'Shop style',
+    'version': '0.1.0',
+    'description': 'How this shop writes copy.',
+    'source': 'project',
+    'dir': '/tmp/shop/.nasaq/hiraf/shop-style',
+    'folder': '/tmp/shop/.nasaq/hiraf/shop-style',
+    'can_pin': false,
+    'can_remove': true,
+    'versions': <String>[],
+    'pinned': null,
+    'note': null,
+    'skills': ['shop-copy'],
+    'capabilities': <String>[],
+    'connections': <String>[],
+  },
+  {
+    'id': 'dev-kit',
+    'name': 'Dev kit',
+    'version': '0.0.1',
+    'description': '',
+    'source': 'env',
+    'dir': '/work/hiraf/dev-kit',
+    'folder': '/work/hiraf/dev-kit',
+    'can_pin': false,
+    'can_remove': false,
+    'versions': ['0.0.1'],
+    'pinned': null,
+    'note': null,
+    'skills': <String>[],
+    'capabilities': <String>[],
+    'connections': <String>[],
+  },
+];
+
 /// The project folder a [FakeLink] lists and previews: text files by path, and a few others.
 Map<String, Object> fakeProjectTree() => {
   'src/main.rs': 'fn main() {\n    println!("hi");\n}\n',
@@ -251,6 +310,297 @@ class FakeLink implements EngineLink {
 
   /// What the OS keychain holds: `<connection>/<field>` → secret.
   final keychain = <String, String>{};
+
+  /// The installed Hiraf (see [fakeHiraf]); [hirafItems] applies on/off.
+  List<Map<String, dynamic>> hiraf = fakeHiraf();
+
+  /// Hiraf turned off for every project, and this project's own choices.
+  final hirafOffEverywhere = <String>{};
+  final hirafProject = <String, bool>{};
+
+  /// What `inspect_hirfa` finds at each source: `id`, `name`, `version`, `description`, `skills`,
+  /// `capabilities` (`[{id, runs}]`), `connections`, `needs`, `imported`.
+  final hirfaSources = <String, Map<String, dynamic>>{};
+
+  /// A pin's state for `verify_hiraf` other than the one worked out (`changed`, `unreadable`).
+  final pinStates = <String, String>{};
+
+  /// What `test_connection` finds for an MCP connection: `server` and `tools`, or `error`.
+  final mcpServers = <String, Map<String, dynamic>>{};
+
+  /// Whether [id] is on here: this project's choice, else the one for every project.
+  bool hirfaOn(String id) => hirafProject[id] ?? !hirafOffEverywhere.contains(id);
+
+  /// The `hiraf` items: an off Hirfa lists no skills, capabilities or connections.
+  List<Map<String, dynamic>> get hirafItems => [
+    for (final h in hiraf)
+      {
+        ...h,
+        'enabled': hirfaOn(h['id'] as String),
+        'disabled_everywhere': hirafOffEverywhere.contains(h['id']),
+        'project_enabled': hirafProject[h['id']],
+        if (!hirfaOn(h['id'] as String)) ...{
+          'skills': <String>[],
+          'capabilities': <String>[],
+          'connections': <String>[],
+        },
+      },
+  ];
+
+  Map<String, dynamic>? _hirfa(String id, {String? source}) =>
+      hiraf.where((h) => h['id'] == id && (source == null || h['source'] == source)).firstOrNull;
+
+  /// `inspect_hirfa`'s answer for [source] in [scope], or why it can't be read.
+  (Map<String, dynamic>?, String?) inspect(String source, String scope) {
+    final m = hirfaSources[source];
+    if (m == null) return (null, "`$source` isn't a folder, a .zip file or a Git URL (https://, ssh:// or git@)");
+    final id = m['id'] as String, version = m['version'] as String;
+    final project = scope == 'project';
+    final dest = project ? '/tmp/shop/.nasaq/hiraf/$id' : '$fakeLibrary/$id/$version';
+    final have = _hirfa(id, source: project ? 'project' : 'library');
+    final caps = (m['capabilities'] as List? ?? const []).cast<Map<String, dynamic>>();
+    return (
+      {
+        'skills': <String>[],
+        'connections': <String>[],
+        'needs': <String>[],
+        'imported': false,
+        'description': '',
+        ...m,
+        'capabilities': caps,
+        'uses_cloud': caps.any((c) => (c['runs'] as List).contains('cloud')),
+        'destination': dest,
+        'exists': have != null && (project || (have['versions'] as List).contains(version)),
+      },
+      null,
+    );
+  }
+
+  /// `install_hirfa`: an installed version fails unless `replace`.
+  EngineMessage install(Map<String, Object?> f, String? req) {
+    final (p, err) = inspect(f['source'] as String, f['scope'] as String);
+    if (p == null) return ErrorMessage(req: req, message: err!);
+    final id = p['id'] as String, version = p['version'] as String;
+    if (p['exists'] == true && f['replace'] != true) {
+      return ErrorMessage(
+        req: req,
+        message: '$id $version is already installed at ${p['destination']} (replace it to overwrite)',
+      );
+    }
+    final project = f['scope'] == 'project';
+    final item = {
+      'id': id,
+      'name': p['name'],
+      'version': version,
+      'description': p['description'],
+      'source': project ? 'project' : 'library',
+      'dir': p['destination'],
+      'versions': project ? <String>[] : [version],
+      'pinned': null,
+      'note': null,
+      'skills': p['skills'],
+      'capabilities': [for (final c in p['capabilities'] as List) (c as Map)['id']],
+      'connections': p['connections'],
+    };
+    final have = _hirfa(id, source: item['source'] as String);
+    if (have == null) {
+      hiraf = [...hiraf, item];
+    } else if (!project) {
+      final versions = {...(have['versions'] as List).cast<String>(), version}.toList()..sort((a, b) => b.compareTo(a));
+      have
+        ..['versions'] = versions
+        ..['version'] = have['pinned'] ?? versions.first
+        ..['dir'] = '$fakeLibrary/$id/${have['pinned'] ?? versions.first}';
+    } else {
+      hiraf = [for (final h in hiraf) h == have ? item : h];
+    }
+    record('hirfa.installed', {'id': id, 'version': version, 'project': project});
+    return EngineMessage.fromJson({'type': 'hirfa_installed', 'req': req, 'hirfa': p});
+  }
+
+  /// `remove_hirfa`: one version or all from the library, or the project's copy.
+  EngineMessage removeHirfa(Map<String, Object?> f, String? req) {
+    final id = f['id'] as String, version = f['version'] as String?;
+    if (f['scope'] == 'project') {
+      final h = _hirfa(id, source: 'project');
+      if (h == null) return ErrorMessage(req: req, message: '$id isn\'t installed');
+      hiraf = [...hiraf]..remove(h);
+      return EngineMessage.fromJson({
+        'type': 'ok',
+        'req': req,
+        'removed': [h['dir']],
+      });
+    }
+    final h = _hirfa(id, source: 'library');
+    final versions = (h?['versions'] as List? ?? const []).cast<String>();
+    final gone = versions.where((v) => version == null || v == version).toList();
+    if (h == null || gone.isEmpty) {
+      return ErrorMessage(req: req, message: '$id ${version ?? ''} isn\'t installed'.trim());
+    }
+    final left = versions.where((v) => !gone.contains(v)).toList();
+    if (left.isEmpty) {
+      hiraf = [...hiraf]..remove(h);
+    } else {
+      h
+        ..['versions'] = left
+        ..['version'] = left.first
+        ..['dir'] = '$fakeLibrary/$id/${left.first}';
+    }
+    return EngineMessage.fromJson({
+      'type': 'ok',
+      'req': req,
+      'removed': [for (final v in gone) '$fakeLibrary/$id/$v'],
+    });
+  }
+
+  /// `pin_hirfa`: a library Hirfa's version (the newest when none is given).
+  EngineMessage pinHirfa(Map<String, Object?> f, String? req) {
+    final id = f['id'] as String;
+    final h = _hirfa(id, source: 'library');
+    final versions = (h?['versions'] as List? ?? const []).cast<String>();
+    final v = f['version'] as String? ?? versions.firstOrNull;
+    if (h == null || v == null || !versions.contains(v)) {
+      return ErrorMessage(req: req, message: '$id ${f['version'] ?? ''} isn\'t installed'.trim());
+    }
+    h
+      ..['pinned'] = v
+      ..['version'] = v
+      ..['dir'] = '$fakeLibrary/$id/$v';
+    record('hirfa.pinned', {'id': id, 'version': v});
+    return EngineMessage.fromJson({
+      'type': 'ok',
+      'req': req,
+      'pin': {'id': id, 'version': v, 'sha256': 'ab12cd34'},
+    });
+  }
+
+  /// `verify_hiraf`: each pin, installed and unchanged or not.
+  List<Map<String, dynamic>> get pinCheckItems => [
+    for (final h in hiraf)
+      if (h['pinned'] != null)
+        () {
+          final id = h['id'], v = h['pinned'];
+          final state = pinStates[id] ?? ((h['versions'] as List).contains(v) ? 'ok' : 'missing');
+          return {
+            'id': id,
+            'version': v,
+            'state': state,
+            'detail': switch (state) {
+              'ok' => '$id $v',
+              'missing' => "$id $v isn't installed",
+              'changed' => '$id $v differs from when it was pinned',
+              _ => 'permission denied',
+            },
+          };
+        }(),
+  ];
+
+  /// `import_mcp`, parsed the way the engine does it (enough of it for tests): `mcpServers`,
+  /// `servers` or `mcp.servers`; `${input:…}` values are missing fields, keys and tokens secrets.
+  EngineMessage importMcp(Map<String, Object?> f, String? req) {
+    Object? j;
+    try {
+      j = jsonDecode(f['text'] as String);
+    } on FormatException catch (e) {
+      return ErrorMessage(req: req, message: 'not an MCP config: ${e.message}');
+    }
+    if (j is! Map) return ErrorMessage(req: req, message: 'not an MCP config: expected an object');
+    final servers = (j['mcpServers'] ?? j['servers'] ?? (j['mcp'] is Map ? j['mcp']['servers'] : null)) as Map?;
+    if (servers == null) return ErrorMessage(req: req, message: 'no `mcpServers` or `servers` in this config');
+    final items = <Map<String, dynamic>>[];
+    for (final e in servers.entries) {
+      final id = e.key as String;
+      final def = (e.value as Map).cast<String, dynamic>();
+      final values = <String, dynamic>{...?def['env'] as Map?, ...?def['headers'] as Map?};
+      final missing = <String>[], secrets = <String>[];
+      final fields = <Map<String, dynamic>>[];
+      for (final v in values.entries) {
+        final name = v.key.toLowerCase();
+        final secret = RegExp('key|token|secret|authorization', caseSensitive: false).hasMatch(v.key);
+        final absent = '${v.value}'.contains(r'${input:');
+        if (absent) missing.add(name);
+        if (secret && !absent) secrets.add(name);
+        fields.add({'name': name, 'label': v.key, 'secret': secret || absent, 'default': null});
+      }
+      connectionDefs = [
+        ...connectionDefs.where((c) => c['id'] != id),
+        {'id': id, 'name': '$id (MCP)', 'docs': '', 'hirfa': 'mcp-$id', 'kind': 'mcp', 'fields': fields},
+      ];
+      final connected = missing.isEmpty;
+      if (connected) {
+        connectionValues[id] = {};
+        for (final name in secrets) {
+          keychain['$id/$name'] = '${values.entries.firstWhere((v) => v.key.toLowerCase() == name).value}';
+        }
+      }
+      hiraf = [
+        ...hiraf.where((h) => h['id'] != 'mcp-$id'),
+        {
+          'id': 'mcp-$id',
+          'name': '$id (MCP)',
+          'version': '0.1.0',
+          'description': 'Imported MCP server',
+          'source': f['scope'] == 'project' ? 'project' : 'library',
+          'dir': '$fakeLibrary/mcp-$id/0.1.0',
+          'folder': f['scope'] == 'project' ? '$fakeLibrary/mcp-$id/0.1.0' : '$fakeLibrary/mcp-$id',
+          'can_pin': f['scope'] != 'project',
+          'can_remove': true,
+          'versions': ['0.1.0'],
+          'pinned': null,
+          'note': null,
+          'skills': <String>[],
+          'capabilities': ['mcp.$id'],
+          'connections': [id],
+        },
+      ];
+      items.add({
+        'id': id,
+        'name': id,
+        'hirfa': 'mcp-$id',
+        'capability': 'mcp.$id',
+        'transport': def['url'] != null ? 'http' : 'stdio',
+        'connected': connected,
+        'missing': missing,
+        'secrets': secrets,
+        'notes': [if (def['disabled'] == true) 'marked disabled in the config; imported anyway'],
+      });
+    }
+    return EngineMessage.fromJson({'type': 'mcp_imported', 'req': req, 'items': items});
+  }
+
+  /// `test_connection`: the server in [mcpServers], once the connection is set up.
+  EngineMessage testConnection(String id, String? req) {
+    final def = connectionDefs.where((c) => c['id'] == id).firstOrNull;
+    if (def == null) return ErrorMessage(req: req, message: 'no installed Hirfa defines the connection `$id`');
+    if (!connectionValues.containsKey(id)) {
+      return ErrorMessage(req: req, message: '`$id` isn\'t set up: run `nasaq connect add $id`');
+    }
+    if (def['kind'] != 'mcp') {
+      return EngineMessage.fromJson({
+        'type': 'connection_tested',
+        'req': req,
+        'result': {
+          'id': id,
+          'ok': true,
+          'kind': 'service',
+          'detail': 'set up; a service is checked the first time a capability uses it',
+        },
+      });
+    }
+    final server =
+        mcpServers[id] ??
+        {
+          'server': {'name': id, 'version': '1.0.0', 'protocol': '2026-07-28'},
+          'tools': [],
+        };
+    if (server['error'] != null) return ErrorMessage(req: req, message: server['error'] as String);
+    record('connection.tested', {'id': id, 'ok': true});
+    return EngineMessage.fromJson({
+      'type': 'connection_tested',
+      'req': req,
+      'result': {'id': id, 'ok': true, 'kind': 'mcp', 'summary_updated': def['hirfa'] == 'mcp-$id', ...server},
+    });
+  }
 
   /// The privacy in force: the project's, else your default, else `ask`.
   String get cloud => capabilityProject['cloud'] ?? capabilityDefaults['cloud'] ?? 'ask';
@@ -589,6 +939,46 @@ class FakeLink implements EngineLink {
         return addConnection(f, req);
       case 'remove_connection':
         return removeConnection(f['id'] as String, req);
+      case 'test_connection':
+        return testConnection(f['id'] as String, req);
+      case 'list_hiraf':
+        return EngineMessage.fromJson({'type': 'hiraf', 'req': req, 'items': hirafItems});
+      case 'inspect_hirfa':
+        final (p, err) = inspect(f['source'] as String, f['scope'] as String);
+        if (p == null) return ErrorMessage(req: req, message: err!);
+        return EngineMessage.fromJson({'type': 'hirfa_preview', 'req': req, 'hirfa': p});
+      case 'install_hirfa':
+        return install(f, req);
+      case 'set_hirfa_enabled':
+        final id = f['id'] as String;
+        if (_hirfa(id) == null) return ErrorMessage(req: req, message: 'no Hirfa `$id` here (see `nasaq hirfa list`)');
+        final on = f['enabled'] as bool;
+        if (f['scope'] == 'project') {
+          hirafProject[id] = on;
+        } else if (on) {
+          hirafOffEverywhere.remove(id);
+        } else {
+          hirafOffEverywhere.add(id);
+        }
+        return OkMessage(req);
+      case 'remove_hirfa':
+        return removeHirfa(f, req);
+      case 'pin_hirfa':
+        return pinHirfa(f, req);
+      case 'unpin_hirfa':
+        final h = _hirfa(f['id'] as String, source: 'library');
+        if (h != null) {
+          final versions = (h['versions'] as List).cast<String>();
+          h
+            ..['pinned'] = null
+            ..['version'] = versions.first
+            ..['dir'] = '$fakeLibrary/${h['id']}/${versions.first}';
+        }
+        return OkMessage(req);
+      case 'verify_hiraf':
+        return EngineMessage.fromJson({'type': 'hiraf_verified', 'req': req, 'items': pinCheckItems});
+      case 'import_mcp':
+        return importMcp(f, req);
       case 'remove_provider':
         final name = f['name'] as String;
         if (providerModels.remove(name) == null) return ErrorMessage(req: req, message: 'no provider named `$name`');

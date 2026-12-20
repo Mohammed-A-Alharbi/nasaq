@@ -174,6 +174,25 @@ nasaq settings set pin.image.create draw   # always use this method when it can 
 nasaq settings set model.vision openrouter:qwen/qwen3-vl --project
 ```
 
+### Installing Hiraf and importing MCP servers
+
+```bash
+nasaq hirfa list                           # every Hirfa here: version, on/off, pinned, what it provides
+nasaq hirfa install ./my-skills            # a folder (SKILL.md folders are wrapped), a .zip, or a Git URL
+nasaq hirfa install https://github.com/me/kit.git --project   # into .nasaq/hiraf/ (commit it)
+nasaq hirfa disable web-search             # off for every project; --project for this one only
+nasaq hirfa pin documents 1.2.0            # this project keeps 1.2.0 (.nasaq/hiraf.lock, with a hash)
+nasaq hirfa verify                         # pinned versions installed and unchanged?
+nasaq hirfa remove documents --version 1.1.0
+
+nasaq connect import ~/.cursor/mcp.json    # each server becomes a Hirfa; secrets go to the keychain
+nasaq connect test github                  # connect, list its tools, note them for the model
+```
+
+Installing shows what the Hirfa provides, what it needs, which services it connects to and whether
+it sends data to the cloud, and asks first (`--yes` skips the question). Versions sit side by side in
+the library; a project uses the newest unless its lock pins one.
+
 Model steps ask for an ability (`vision`, `image`, `text`, `embed`), never a model name: the model set
 for it with `model.<ability>`, else the session's model when it can, else a connected model that
 can (local first).

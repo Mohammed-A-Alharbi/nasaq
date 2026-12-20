@@ -170,6 +170,10 @@ class WorkspaceSession extends ChangeNotifier {
   String? capabilitiesError;
   List<ConnectionInfo>? connections;
   String? connectionsError;
+
+  /// The installed Hiraf from `list_hiraf`, and why the list couldn't be read.
+  List<HirfaInfo>? hiraf;
+  String? hirafError;
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -488,7 +492,12 @@ class WorkspaceSession extends ChangeNotifier {
       case ConnectionsMessage():
         connections = m.items;
         connectionsError = null;
+      case HirafMessage():
+        hiraf = m.items;
+        hirafError = null;
       case RuleMessage() || DirMessage() || FileMessage():
+        break;
+      case HirfaPreviewMessage() || HirafVerifiedMessage() || McpImportedMessage() || ConnectionTestedMessage():
         break;
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
@@ -581,10 +590,14 @@ class WorkspaceSession extends ChangeNotifier {
   void refreshRules() => _link?.send(EngineCommand.listRules());
 
   /// Sends [c] and completes with its reply of type [T], or with the error.
-  Future<(T?, String?)> _ask<T extends EngineMessage>(EngineCommand c, String what) async {
+  Future<(T?, String?)> _ask<T extends EngineMessage>(
+    EngineCommand c,
+    String what, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
     final link = _link;
     if (link == null) return (null, 'The engine is not running.');
-    final reply = await link.request(c);
+    final reply = await link.request(c, timeout: timeout);
     return switch (reply) {
       T() => (reply, null),
       ErrorMessage(:final message) => (null, message),
@@ -676,6 +689,105 @@ class WorkspaceSession extends ChangeNotifier {
     final err = await _command(EngineCommand.removeConnection(id), toast: false);
     await Future.wait([refreshConnections(), refreshCapabilities()]);
     return err;
+  }
+
+  /// How long `test_connection` may take: the engine gives an MCP server 60 s to start and answer.
+  static const connectionTestTimeout = Duration(seconds: 90);
+
+  /// Tests a connection (an MCP server: connects and lists its tools); completes with what the
+  /// engine found, or with the error. The reply comes when the test is done, matched by `req`.
+  /// An imported server's capability summary may change, so the capabilities are read again.
+  Future<(ConnectionTest?, String?)> testConnection(String id) async {
+    final (m, err) = await _ask<ConnectionTestedMessage>(
+      EngineCommand.testConnection(id),
+      'the test result',
+      timeout: connectionTestTimeout,
+    );
+    if (m?.result.summaryUpdated == true && capabilities != null) await refreshCapabilities();
+    return (m?.result, err);
+  }
+
+  // ---- Hiraf ----
+
+  /// Asks for the installed Hiraf.
+  Future<void> refreshHiraf() async {
+    final (m, err) = await _ask<HirafMessage>(EngineCommand.listHiraf(), 'the Hiraf');
+    if (m != null) hiraf = m.items;
+    hirafError = err;
+    _notify();
+  }
+
+  /// What a Hirfa provides depends on which are installed and on: lists them all again.
+  Future<void> _afterHirafChange() async {
+    if (skills != null) refreshSkills();
+    await Future.wait([refreshHiraf(), refreshConnections(), if (capabilities != null) refreshCapabilities()]);
+  }
+
+  /// Reads what [source] (a folder, a `.zip` or a Git URL) would install in [scope]; nothing is
+  /// installed. Completes with the preview, or with the error.
+  Future<(HirfaPreview?, String?)> inspectHirfa(String source, {required String scope}) async {
+    final (m, err) = await _ask<HirfaPreviewMessage>(
+      EngineCommand.inspectHirfa(source, scope: scope),
+      'the preview',
+      timeout: const Duration(minutes: 2),
+    );
+    return (m?.hirfa, err);
+  }
+
+  /// Installs [source] in [scope] ([replace] an installed version), then lists everything again;
+  /// completes with what was installed, or with the error.
+  Future<(HirfaPreview?, String?)> installHirfa(String source, {required String scope, bool replace = false}) async {
+    final (m, err) = await _ask<HirfaPreviewMessage>(
+      EngineCommand.installHirfa(source, scope: scope, replace: replace),
+      'the installed Hirfa',
+      timeout: const Duration(minutes: 2),
+    );
+    if (m != null) await _afterHirafChange();
+    return (m?.hirfa, err);
+  }
+
+  /// Turns a Hirfa on or off for this project or every project ([hirfaScopeLibrary]); completes
+  /// with the engine's error, or null.
+  Future<String?> setHirfaEnabled(String id, bool enabled, {required String scope}) async {
+    final err = await _command(EngineCommand.setHirfaEnabled(id, enabled, scope: scope), toast: false);
+    await _afterHirafChange();
+    return err;
+  }
+
+  /// Deletes [version] of a Hirfa (every version when null); completes with the folders removed,
+  /// or with the error.
+  Future<(List<String>?, String?)> removeHirfa(String id, {String? version, required String scope}) async {
+    final (m, err) = await _ask<OkMessage>(EngineCommand.removeHirfa(id, version: version, scope: scope), 'ok');
+    await _afterHirafChange();
+    return (m?.removed, err);
+  }
+
+  /// Pins this project to [version] of a Hirfa (the newest when null); completes with the error, or null.
+  Future<String?> pinHirfa(String id, {String? version}) async {
+    final err = await _command(EngineCommand.pinHirfa(id, version: version), toast: false);
+    await _afterHirafChange();
+    return err;
+  }
+
+  /// Removes this project's pin on a Hirfa; completes with the error, or null.
+  Future<String?> unpinHirfa(String id) async {
+    final err = await _command(EngineCommand.unpinHirfa(id), toast: false);
+    await _afterHirafChange();
+    return err;
+  }
+
+  /// Checks the project's pins; completes with each one, or with the error.
+  Future<(List<PinCheck>?, String?)> verifyHiraf() async {
+    final (m, err) = await _ask<HirafVerifiedMessage>(EngineCommand.verifyHiraf(), 'the pins');
+    return (m?.items, err);
+  }
+
+  /// Imports every server in an MCP config (its JSON [text]; the engine parses it) into [scope],
+  /// then lists everything again; completes with each server, or with the error.
+  Future<(List<McpImport>?, String?)> importMcp(String text, {required String scope}) async {
+    final (m, err) = await _ask<McpImportedMessage>(EngineCommand.importMcp(text, scope: scope), 'the servers');
+    if (m != null) await _afterHirafChange();
+    return (m?.items, err);
   }
 
   /// Removes a provider and its key; completes with the engine's error, or null.

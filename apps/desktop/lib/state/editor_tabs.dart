@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../engine/protocol.dart';
 
 /// The workspace views that open as tabs in the editor area, beside files.
-enum WorkspaceView { board, roles, activity, skills, capabilities, rules, settings }
+enum WorkspaceView { board, roles, activity, skills, capabilities, toolchain, rules, settings }
 
 /// Reads a project file for preview: the `file` reply, or the engine's error.
 typedef FileReader = Future<(FileMessage?, String?)> Function(String path, {int? maxBytes});

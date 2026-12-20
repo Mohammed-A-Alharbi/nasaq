@@ -512,6 +512,120 @@ class S {
     'محفوظ في سلسلة مفاتيح النظام. اكتبه مجددًا لحفظ التغييرات.',
   );
   String connectionSaved(String name) => _('$name connected.', 'تم الاتصال بـ $name.');
+  String get testConnection => _('Test', 'اختبار');
+  String get testingConnection => _('Testing…', 'جارٍ الاختبار…');
+  String toolCount(int n) => _(n == 1 ? '1 tool' : '$n tools', n == 1 ? 'أداة واحدة' : 'الأدوات: $n');
+  String get toolsWrittenToSummary => _(
+    'Its tools are now in the capability\'s summary, so the model knows what it can call.',
+    'صارت أدواته في وصف القدرة، فيعرف النموذج ما يستطيع استدعاءه.',
+  );
+
+  // Toolchain: Hiraf, installs, pins and MCP imports
+  String get toolchain => _('Toolchain', 'العُدّة');
+  String get toolchainLead => _(
+    'The Hiraf NASAQ can use here: install them, turn them on or off, pin versions and import MCP servers.',
+    'الحِرَف التي يستطيع نسق استخدامها هنا: ثبّتها، وشغّلها أو أوقفها، وثبّت إصداراتها، واستورد خوادم MCP.',
+  );
+  String get installedHiraf => _('Installed Hiraf', 'الحِرَف المثبّتة');
+  String get installedHirafLead => _(
+    'An off Hirfa stays installed but gives NASAQ nothing. This project\'s choice wins over the one for all projects.',
+    'تبقى الحِرفة المتوقفة مثبّتة لكنها لا تقدّم لنسق شيئًا. يغلب اختيار هذا المشروع على اختيار كل المشاريع.',
+  );
+  String get noHiraf => _(
+    'No Hiraf installed. Install one below, or run `scripts/install` for the built-in ones.',
+    'لا حِرَف مثبّتة. ثبّت واحدة أدناه، أو شغّل `scripts/install` للحِرَف المدمجة.',
+  );
+  String hirfaSource(String source) => switch (source) {
+    'project' => _('This project', 'هذا المشروع'),
+    'env' => _('NASAQ_HIRAF', 'NASAQ_HIRAF'),
+    _ => _('Library', 'المكتبة'),
+  };
+  String get onOffAppliesTo => _('On and off apply to', 'التشغيل والإيقاف ينطبقان على');
+  String get scopeAllProjects => _('All projects', 'كل المشاريع');
+  String get scopeLibrary => _('Library (all projects)', 'المكتبة (كل المشاريع)');
+  String hirfaSwitch(String name) => _('$name on or off', 'تشغيل $name أو إيقافها');
+  String get hirfaOffHere => _('Off in this project', 'متوقفة في هذا المشروع');
+  String get hirfaOffEverywhere => _('Off for all projects', 'متوقفة في كل المشاريع');
+  String get hirfaOnHere =>
+      _('On in this project, though off for all projects', 'تعمل في هذا المشروع رغم توقفها في كل المشاريع');
+  String get hirfaOffProvidesNothing => _(
+    'Off: its skills, capabilities and connections aren\'t used.',
+    'متوقفة: لا تُستخدم مهاراتها وقدراتها واتصالاتها.',
+  );
+  String pinnedBadge(String version) => _('Pinned $version', 'مثبّتة على $version');
+  String get otherVersions => _('Also installed:', 'مثبّت أيضًا:');
+  String get hirfaActions => _('Versions and removal', 'الإصدارات والإزالة');
+  String pinVersion(String version) => _('Pin $version', 'تثبيت $version');
+  String get pinNewest => _('Pin newest', 'تثبيت الأحدث');
+  String get unpinHirfa => _('Unpin', 'إلغاء التثبيت');
+  String removeVersion(String version) => _('Remove $version', 'إزالة $version');
+  String get removeAllVersions => _('Remove all versions', 'إزالة كل الإصدارات');
+  String get removeFromProject => _('Remove from this project', 'إزالة من هذا المشروع');
+  String removeHirfaTitle(String name) => _('Remove $name?', 'إزالة $name؟');
+  String get removeHirfaBody => _('NASAQ deletes this folder and everything in it:', 'يحذف نسق هذا المجلد وكل ما فيه:');
+  String get deleteFolder => _('Delete folder', 'حذف المجلد');
+  String removedFolders(int n) => _(n == 1 ? 'Deleted 1 folder.' : 'Deleted $n folders.', 'حُذفت المجلدات: $n.');
+  String get installHirfa => _('Install a Hirfa', 'تثبيت حِرفة');
+  String get installHirfaLead => _(
+    'From a folder, a `.zip` file or a Git URL. NASAQ shows what it provides and needs before anything is installed.',
+    'من مجلد أو ملف `.zip` أو رابط Git. يعرض نسق ما تقدّمه وما تحتاجه قبل تثبيت أي شيء.',
+  );
+  String get hirfaSourceLabel => _('Folder, .zip or Git URL', 'مجلد أو ملف .zip أو رابط Git');
+  String get chooseFolderButton => _('Choose folder…', 'اختيار مجلد…');
+  String get chooseZip => _('Choose .zip…', 'اختيار ملف .zip…');
+  String get chooseJson => _('Choose .json…', 'اختيار ملف .json…');
+  String get installTo => _('Install to', 'التثبيت في');
+  String get sourceRequired =>
+      _('Write a folder path, a .zip file or a Git URL.', 'اكتب مسار مجلد أو ملف .zip أو رابط Git.');
+  String get showWhatItInstalls => _('Show what it installs', 'عرض ما ستثبّته');
+  String get readingSource => _('Reading…', 'جارٍ القراءة…');
+  String get providesLabel => _('Provides', 'تقدّم');
+  String get needsLabel => _('Needs', 'تحتاج');
+  String get usesConnectionsLabel => _('Connects to', 'تتصل بـ');
+  String get destinationLabel => _('Installs to', 'تُثبَّت في');
+  String get providesNothing => _('Nothing NASAQ can use yet.', 'لا شيء يستطيع نسق استخدامه بعد.');
+  String get importedManifest => _(
+    'Made from SKILL.md folders: it has no hirfa.toml of its own.',
+    'مصنوعة من مجلدات SKILL.md: ليس لها ملف hirfa.toml خاص بها.',
+  );
+  String get usesCloudWarning => _(
+    'Some of its methods run in the cloud. When they run, data from this project leaves this computer, as Privacy allows.',
+    'تعمل بعض طرقها في السحابة. حين تعمل تغادر بيانات من هذا المشروع هذا الجهاز، بحسب ما تسمح به الخصوصية.',
+  );
+  String alreadyInstalled(String id, String version) =>
+      _('$id $version is already installed there.', '$id $version مثبّتة هناك بالفعل.');
+  String get replaceInstalled => _('Replace installed version', 'استبدال الإصدار المثبّت');
+  String installAction(String id, String version) => _('Install $id $version', 'تثبيت $id $version');
+  String installedSnack(String id, String version) => _('Installed $id $version.', 'ثُبّتت $id $version.');
+  String get pinnedVersions => _('Pinned versions', 'الإصدارات المثبّتة');
+  String get pinnedVersionsLead => _(
+    'Check that every version this project pins in `.nasaq/hiraf.lock` is installed and unchanged.',
+    'تحقّق من أن كل إصدار يثبّته هذا المشروع في `.nasaq/hiraf.lock` مثبّت ولم يتغيّر.',
+  );
+  String get checkPins => _('Check pins', 'التحقق من التثبيت');
+  String get noPins => _('This project pins no versions.', 'لا يثبّت هذا المشروع أي إصدار.');
+  String pinState(String state) => switch (state) {
+    'ok' => _('Unchanged', 'لم يتغيّر'),
+    'missing' => _('Not installed', 'غير مثبّت'),
+    'changed' => _('Changed since pinned', 'تغيّر منذ التثبيت'),
+    _ => _('Can\'t be read', 'تتعذّر قراءته'),
+  };
+  String get importMcp => _('Import MCP servers', 'استيراد خوادم MCP');
+  String get importMcpLead => _(
+    'Paste the JSON from Claude Desktop, Claude Code, Cursor or VS Code, or choose the file. Each server becomes a Hirfa; secret values go to the OS keychain, never into a file.',
+    'الصق JSON من Claude Desktop أو Claude Code أو Cursor أو VS Code، أو اختر الملف. يصير كل خادم حِرفة، وتذهب القيم السرية إلى سلسلة مفاتيح النظام لا إلى ملف.',
+  );
+  String get importTo => _('Import to', 'الاستيراد إلى');
+  String get importServers => _('Import servers', 'استيراد الخوادم');
+  String get pasteConfigFirst => _('Paste a config or choose a .json file.', 'الصق إعدادًا أو اختر ملف .json.');
+  String readFileFailed(String why) => _('Couldn\'t read that file: $why', 'تعذّرت قراءة الملف: $why');
+  String get noServersImported => _('That config has no servers.', 'لا خوادم في هذا الإعداد.');
+  String transportLabel(String t) => t == 'http' ? _('HTTP', 'HTTP') : _('Local process', 'عملية محلية');
+  String needsFields(String fields) => _('Needs: $fields', 'يحتاج: $fields');
+  String keptInKeychain(String fields) =>
+      _('Kept in the OS keychain: $fields', 'محفوظ في سلسلة مفاتيح النظام: $fields');
+  String get setUpConnection => _('Set up', 'إعداد');
+  String setUpTitle(String name) => _('Set up $name', 'إعداد $name');
   String get abilityModels => _('Models for abilities', 'نماذج القدرات');
   String get abilityModelsLead => _(
     'Model steps ask for an ability, never a model name. Unset: the session\'s model when it can, else a connected model that can (local first).',

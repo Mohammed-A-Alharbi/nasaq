@@ -529,7 +529,17 @@ async fn run_method(
             let Some(def) = cat.connection(conn_id) else {
                 return Step::fail(format!("no Hirfa defines the connection `{conn_id}`"), true);
             };
-            match b.call_mcp(def, values, m.tool.as_deref().unwrap_or(""), map_args(input, &m.map), timeout).await {
+            // `tool = "*"` (imported servers): the input names the tool and holds its arguments.
+            let (tool, args) = match m.tool.as_deref() {
+                Some("*") => match input["tool"].as_str().filter(|t| !t.is_empty()) {
+                    Some(t) => {
+                        (t.to_string(), input.get("arguments").cloned().unwrap_or_else(|| serde_json::json!({})))
+                    }
+                    None => return Step::fail("name the MCP tool to call in `tool`", false),
+                },
+                t => (t.unwrap_or("").to_string(), map_args(input, &m.map)),
+            };
+            match b.call_mcp(def, values, &tool, args, timeout).await {
                 Ok(r) if !r.is_error => {
                     let mut images = Vec::new();
                     for (i, (media, bytes)) in r.images.iter().enumerate() {
@@ -786,13 +796,21 @@ mod tests {
         }
         fn call_mcp<'a>(
             &'a self,
-            _: &'a ConnectionDef,
+            def: &'a ConnectionDef,
             _: BTreeMap<String, String>,
-            _: &'a str,
-            _: Value,
+            tool: &'a str,
+            args: Value,
             _: Duration,
         ) -> BoxFuture<'a, Result<McpReply, String>> {
-            Box::pin(async { Err("no MCP in tests".to_string()) })
+            // Echoes what it was asked, so tests can check the tool and arguments.
+            Box::pin(async move {
+                Ok(McpReply {
+                    text: format!("{} called {tool} with {args}", def.id),
+                    images: Vec::new(),
+                    structured: None,
+                    is_error: false,
+                })
+            })
         }
         fn record(&self, kind: &str, payload: Value) {
             self.events.lock().unwrap().push(json!({ "kind": kind, "payload": payload }));
@@ -937,6 +955,26 @@ print(json.dumps({"ok": True, "text": "results for " + req["input"]["query"] + "
         let ctx = ToolContext::new(d.path()).unwrap().with_broker(never);
         let out = search.execute(json!({ "query": "x" }), &ctx).await;
         assert!(out.is_error && out.content.contains("cloud: never"), "{}", out.content);
+    }
+
+    #[tokio::test]
+    async fn an_imported_mcp_server_takes_the_tool_name_from_the_input() {
+        let d = tempfile::tempdir().unwrap();
+        let imp = &nasaq_warsha::mcp_import::parse(r#"{"mcpServers": {"svc": {"command": "svc-mcp"}}}"#).unwrap()[0];
+        let dir = d.path().join(".nasaq/hiraf").join(imp.hirfa_id());
+        for (rel, text) in &imp.files {
+            std::fs::create_dir_all(dir.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(rel), text).unwrap();
+        }
+        let ctx = ToolContext::new(d.path()).unwrap().with_broker(Arc::new(FakeBroker::default()));
+        let reg = crate::ToolRegistry::for_project(d.path());
+        let tool = reg.get("mcp_svc").expect("one tool for the server");
+        assert_eq!(tool.capability(), Cap::Write, "MCP tools can change things, so they're approved like writes");
+        let out = tool.execute(json!({ "tool": "read_file", "arguments": { "path": "a.txt" } }), &ctx).await;
+        assert!(!out.is_error, "{}", out.content);
+        assert!(out.content.contains(r#"svc called read_file with {"path":"a.txt"}"#), "{}", out.content);
+        let out = tool.execute(json!({ "arguments": {} }), &ctx).await;
+        assert!(out.is_error, "the tool name is required: {}", out.content);
     }
 
     #[test]

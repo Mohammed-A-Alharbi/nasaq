@@ -1,5 +1,21 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
+  - date: 2026-12-21
+    title: Hirfa install, versions, pins, on/off; MCP config import and connection tests
+    branch: feat/m2-hiraf-install
+    areas: [L2, L7, L8, desktop, hiraf, docs]
+    summary: >-
+      nasaq-warsha keeps library versions side by side and uses the newest by number unless the
+      project's .nasaq/hiraf.lock pins one (with a content hash; `nasaq hirfa verify` catches edits).
+      A Hirfa can be turned off for every project or one. `nasaq hirfa install` takes a folder, a
+      .zip (paths checked, size limits) or a Git URL, wraps SKILL.md folders, shows what it provides
+      and asks first. `nasaq connect import` turns Claude Desktop/Code, Cursor and VS Code MCP configs
+      into a Hirfa per server, moving secrets to the keychain; one capability `mcp.<name>` calls any
+      of its tools, and `nasaq connect test` lists them into the capability summary for the model.
+      Engine commands for all of it, and the desktop Toolchain screen. Found and fixed on the way:
+      the built-in web Hirfa was skipped by the loader (a keyless method declared as a service), so
+      web.search, web.fetch and web.search.site weren't available; a test now loads every built-in
+      Hirfa. The desktop provider form no longer blocks every tab before a key is added.
   - date: 2026-12-20
     title: Capabilities and methods, connections, MCP client, image generation, benchmarks
     branch: feat/m2-capabilities

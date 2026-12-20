@@ -6,6 +6,7 @@ mod chat;
 mod config;
 mod daemon;
 mod files_api;
+mod hiraf;
 mod pricing;
 mod project_api;
 mod provider;
@@ -170,6 +171,9 @@ enum Command {
     /// Connect the services skills use (search APIs, MCP servers); secrets go in the OS keychain.
     #[command(subcommand)]
     Connect(ConnectCmd),
+    /// Install, turn on or off, pin and remove Hiraf (skill packages), from a folder, .zip or Git URL.
+    #[command(subcommand)]
+    Hirfa(HirfaCmd),
     /// Choose which model each role uses (Al-Mukhattit, Al-Muwazzi, Al-Muassis…) and run a role.
     #[command(subcommand)]
     Role(RoleCmd),
@@ -329,6 +333,76 @@ enum ConnectCmd {
     },
     /// Remove a connection and delete its secrets from the keychain.
     Remove { id: String },
+    /// Import the servers in an MCP config (Claude Desktop, Claude Code, Cursor, VS Code `mcp.json`):
+    /// each becomes a Hirfa `mcp-<name>`; its secrets go to the keychain, never into a file.
+    Import {
+        /// The config file.
+        file: PathBuf,
+        /// Install into this project's .nasaq/hiraf/ instead of the library.
+        #[arg(long)]
+        project: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check a connection works; for an MCP server, list its tools (and note them for the model).
+    Test {
+        id: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum HirfaCmd {
+    /// Every Hirfa NASAQ can see here: version, on or off, pinned, and what it provides.
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show what a folder, .zip or Git URL holds, then install it (into the library by default).
+    /// A folder with a SKILL.md, or a folder of skill folders, is wrapped into a Hirfa.
+    Install {
+        source: String,
+        /// Install into this project's .nasaq/hiraf/ (commit it to share with the team).
+        #[arg(long)]
+        project: bool,
+        /// Replace the same version if it's already installed.
+        #[arg(long)]
+        replace: bool,
+        /// Don't ask first.
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Turn a Hirfa on, for every project or (--project) for this one.
+    Enable {
+        id: String,
+        #[arg(long)]
+        project: bool,
+    },
+    /// Turn a Hirfa off: it stays installed but provides nothing.
+    Disable {
+        id: String,
+        #[arg(long)]
+        project: bool,
+    },
+    /// Delete a Hirfa from the library (all versions, or --version), or from the project.
+    Remove {
+        id: String,
+        #[arg(long)]
+        version: Option<String>,
+        #[arg(long)]
+        project: bool,
+    },
+    /// Pin this project to a version of a library Hirfa (the newest if none is given), in
+    /// .nasaq/hiraf.lock with its hash.
+    Pin { id: String, version: Option<String> },
+    /// Stop pinning: use the newest installed version again.
+    Unpin { id: String },
+    /// Check this project's pins: installed, and unchanged since they were pinned.
+    Verify {
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -492,7 +566,8 @@ async fn run() -> Result<()> {
         Some(Command::Sessions) => sessions(),
         Some(Command::Skills) => skills(),
         Some(Command::Capabilities { json }) => capabilities(&http, json),
-        Some(Command::Connect(cmd)) => connect(cmd),
+        Some(Command::Connect(cmd)) => connect(cmd, &http).await,
+        Some(Command::Hirfa(cmd)) => hirfa_cmd(cmd),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
         None if cli.print => chat::headless(&http, headless_prompt(cli.prompt)?, opts).await,
@@ -1137,7 +1212,7 @@ fn capabilities(http: &reqwest::Client, as_json: bool) -> Result<()> {
     Ok(())
 }
 
-fn connect(cmd: ConnectCmd) -> Result<()> {
+async fn connect(cmd: ConnectCmd, http: &reqwest::Client) -> Result<()> {
     use anstream::println;
     use style::{p, paint};
     let root = std::env::current_dir()?;
@@ -1206,6 +1281,240 @@ fn connect(cmd: ConnectCmd) -> Result<()> {
         ConnectCmd::Remove { id } => {
             capabilities::remove_connection(&root, &id)?;
             println!("Removed {id} and its secrets");
+        }
+        ConnectCmd::Import { file, project, json } => {
+            let text = std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
+            let items = hiraf::import_mcp(&root, &text, project)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&items)?);
+                return Ok(());
+            }
+            for i in &items {
+                let id = i["id"].as_str().unwrap_or("");
+                let state = if i["connected"] == true {
+                    paint(p().success, "connected".to_string())
+                } else {
+                    let missing: Vec<&str> =
+                        i["missing"].as_array().into_iter().flatten().filter_map(|m| m.as_str()).collect();
+                    paint(p().warning, format!("needs {}: nasaq connect add {id}", missing.join(", ")))
+                };
+                println!(
+                    "{}  {}  {}",
+                    paint(p().primary, format!("{:<16}", id)),
+                    paint(
+                        p().subtle,
+                        format!(
+                            "{} · {}",
+                            i["transport"].as_str().unwrap_or(""),
+                            i["capability"].as_str().unwrap_or("")
+                        )
+                    ),
+                    state
+                );
+                let secrets: Vec<&str> =
+                    i["secrets"].as_array().into_iter().flatten().filter_map(|m| m.as_str()).collect();
+                if !secrets.is_empty() {
+                    println!(
+                        "  {}",
+                        paint(p().muted, format!("in the keychain, not in files: {}", secrets.join(", ")))
+                    );
+                }
+                for n in i["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str()) {
+                    println!("  {}", paint(p().muted, n));
+                }
+            }
+            println!(
+                "{}",
+                paint(p().subtle, "Next: `nasaq connect test <id>` lists each server's tools for the model.")
+            );
+        }
+        ConnectCmd::Test { id, json } => {
+            let r = hiraf::test_connection(&root, http, &id).await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&r)?);
+                return Ok(());
+            }
+            if r["kind"] == "service" {
+                println!("{} {id}: {}", paint(p().success, "✓"), r["detail"].as_str().unwrap_or(""));
+                return Ok(());
+            }
+            let tools = r["tools"].as_array().cloned().unwrap_or_default();
+            println!(
+                "{} {id}: {} {} · {} tools",
+                paint(p().success, "✓"),
+                r["server"]["name"].as_str().unwrap_or("?"),
+                r["server"]["version"].as_str().unwrap_or(""),
+                tools.len()
+            );
+            for t in &tools {
+                let d: String =
+                    t["description"].as_str().unwrap_or("").lines().next().unwrap_or("").chars().take(90).collect();
+                println!(
+                    "  {}  {}",
+                    paint(p().primary, format!("{:<24}", t["name"].as_str().unwrap_or(""))),
+                    paint(p().muted, d)
+                );
+            }
+            if r["summary_updated"] == true {
+                println!("{}", paint(p().subtle, "The model now sees these tools in the capability's description."));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn hirfa_cmd(cmd: HirfaCmd) -> Result<()> {
+    use anstream::println;
+    use style::{p, paint};
+    let root = std::env::current_dir()?;
+    let list = |v: &serde_json::Value| -> String {
+        v.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>().join(", ")
+    };
+    match cmd {
+        HirfaCmd::List { json } => {
+            let items = hiraf::list(&root);
+            if json {
+                println!("{}", serde_json::to_string_pretty(&items)?);
+                return Ok(());
+            }
+            if items.is_empty() {
+                println!(
+                    "{}",
+                    paint(p().muted, "No Hiraf here. `nasaq hirfa install <folder|.zip|git URL>` adds one.")
+                );
+            }
+            for h in &items {
+                let state = if h["enabled"] == true { paint(p().success, "on ") } else { paint(p().muted, "off") };
+                let mut extra = Vec::new();
+                if let Some(v) = h["pinned"].as_str() {
+                    extra.push(format!("pinned {v}"));
+                }
+                let versions = h["versions"].as_array().map(Vec::len).unwrap_or(0);
+                if versions > 1 {
+                    extra.push(format!("{versions} versions: {}", list(&h["versions"])));
+                }
+                println!(
+                    "{} {}  {}  {}",
+                    state,
+                    paint(p().primary, format!("{:<18}", h["id"].as_str().unwrap_or(""))),
+                    paint(
+                        p().subtle,
+                        format!("{} · {}", h["version"].as_str().unwrap_or(""), h["source"].as_str().unwrap_or(""))
+                    ),
+                    paint(p().muted, extra.join(" · "))
+                );
+                for (label, key) in
+                    [("skills", "skills"), ("capabilities", "capabilities"), ("connections", "connections")]
+                {
+                    let v = list(&h[key]);
+                    if !v.is_empty() {
+                        println!("    {}", paint(p().muted, format!("{label}: {v}")));
+                    }
+                }
+                if let Some(n) = h["note"].as_str() {
+                    println!("    {} {n}", paint(p().warning, "!"));
+                }
+            }
+        }
+        HirfaCmd::Install { source, project, replace, yes } => {
+            let proj = project.then_some(root.as_path());
+            let h = hiraf::inspect(&source, &root, proj)?;
+            println!(
+                "{} {} {}",
+                paint(p().primary, h["id"].as_str().unwrap_or("")),
+                h["version"].as_str().unwrap_or(""),
+                paint(p().muted, h["description"].as_str().unwrap_or(""))
+            );
+            if h["imported"] == true {
+                println!("  {}", paint(p().muted, "wrapped from SKILL.md files into a Hirfa"));
+            }
+            for (label, v) in
+                [("skills", list(&h["skills"])), ("connects to", list(&h["connections"])), ("needs", list(&h["needs"]))]
+            {
+                if !v.is_empty() {
+                    println!("  {label}: {v}");
+                }
+            }
+            for c in h["capabilities"].as_array().into_iter().flatten() {
+                println!("  capability {} ({})", c["id"].as_str().unwrap_or(""), list(&c["runs"]));
+            }
+            if h["uses_cloud"] == true {
+                println!(
+                    "  {}",
+                    paint(
+                        p().warning,
+                        "sends data to online services when those methods run (your `cloud` setting decides)"
+                    )
+                );
+            }
+            println!("  into {}", h["destination"].as_str().unwrap_or(""));
+            if h["exists"] == true && !replace {
+                bail!("this version is already installed; add --replace to install it again");
+            }
+            if !yes {
+                if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+                    bail!("run with --yes to install without a terminal");
+                }
+                print!("Install it? [y/N] ");
+                std::io::Write::flush(&mut std::io::stdout())?;
+                let mut line = String::new();
+                std::io::stdin().read_line(&mut line)?;
+                if !matches!(line.trim(), "y" | "Y" | "yes") {
+                    println!("Not installed.");
+                    return Ok(());
+                }
+            }
+            let done = hiraf::install_from(&source, &root, proj, replace)?;
+            println!(
+                "{} {} {}",
+                paint(p().success, "Installed"),
+                done["id"].as_str().unwrap_or(""),
+                done["version"].as_str().unwrap_or("")
+            );
+        }
+        HirfaCmd::Enable { id, project } => {
+            hiraf::set_enabled(&root, &id, true, project)?;
+            println!("{id} is on{}", if project { " in this project" } else { "" });
+        }
+        HirfaCmd::Disable { id, project } => {
+            hiraf::set_enabled(&root, &id, false, project)?;
+            println!(
+                "{id} is off{}",
+                if project { " in this project" } else { " everywhere (a project can turn it back on)" }
+            );
+        }
+        HirfaCmd::Remove { id, version, project } => {
+            for g in hiraf::remove(&root, &id, version.as_deref(), project)? {
+                println!("Removed {g}");
+            }
+        }
+        HirfaCmd::Pin { id, version } => {
+            let p_ = hiraf::pin(&root, &id, version.as_deref())?;
+            println!("Pinned {id} {} in .nasaq/hiraf.lock", p_["version"].as_str().unwrap_or(""));
+        }
+        HirfaCmd::Unpin { id } => {
+            hiraf::unpin(&root, &id)?;
+            println!("{id} follows the newest installed version again");
+        }
+        HirfaCmd::Verify { json } => {
+            let items = hiraf::verify(&root)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&items)?);
+                return Ok(());
+            }
+            if items.is_empty() {
+                println!("{}", paint(p().muted, "This project pins no Hiraf."));
+            }
+            let mut bad = 0;
+            for i in &items {
+                let ok = i["state"] == "ok";
+                bad += usize::from(!ok);
+                let mark = if ok { paint(p().success, "✓") } else { paint(p().warning, "✗") };
+                println!("{mark} {}", i["detail"].as_str().unwrap_or(""));
+            }
+            if bad > 0 {
+                bail!("{bad} pin(s) don't match what's installed");
+            }
         }
     }
     Ok(())

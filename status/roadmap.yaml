@@ -70,20 +70,20 @@ milestones:
     goal: One package format for skills, tools and MCP servers; connections with secrets in the keychain.
     exit: Install a Hirfa with a skill and an MCP server, connect a service, start the server with the secret injected; no secret in any file.
     items:
-      - { title: "hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions", status: in_progress, note: "nasaq-warsha loads skills from project, NASAQ_HIRAF and the library; skill_read; install copies hiraf/. Enable/disable/versions to do" }
+      - { title: "hirfa.toml schema and loader; install, enable, disable, remove; side-by-side versions", status: done, note: "`nasaq hirfa` and engine commands; folder, .zip or Git URL; off for every project or one; signatures not built" }
       - { title: "Built-in Hiraf in hiraf/: documents (PDF, images, Word), github, supabase, cloudflare, fullstack-web", status: done, note: "Scripts tested on Windows and WSL; hosted Supabase/Cloudflare/GitHub steps not run against real accounts" }
       - { title: "image_view tool: pictures to vision-capable models", status: done }
-      - { title: "Importers: SKILL.md folders, MCP JSON configs", status: todo }
+      - { title: "Importers: SKILL.md folders, MCP JSON configs", status: done, note: "SKILL.md folders wrapped on install; `nasaq connect import` reads mcpServers and VS Code servers, secrets to the keychain; tested with a stdio server, not yet with real third-party servers" }
       - { title: "Capabilities and methods in hirfa.toml; method picker (local first, privacy, cost), one typed tool per capability", status: done, note: "pipeline.md §10.9, ADR 0014; `nasaq capabilities`; privacy `cloud` and pins in two layers; capability.used events" }
       - { title: "Typed script tools in the tool host (Python/JS with a JSON-Schema input)", status: done, note: "JSON over stdin/stdout, command guard, timeout, fall-through, secrets redacted" }
       - { title: "Model capability `image` (image generation) in the registry and gateway", status: done, note: "OpenAI, OpenRouter, Gemini Images APIs; Anthropic says it can't" }
       - { title: "Built-in capabilities: document.read/write (pdf, docx), image.read/create, web.page.create, web.search (SearXNG, MCP, mainstream API), web.search.site (Stack Exchange, docs MCP), web.fetch", status: done, note: "41 script tests with fake servers; real search services not called yet; Linux not run" }
       - { title: "Search index and capability summary", status: todo }
-      - { title: "Project pinning (hiraf.lock)", status: todo }
+      - { title: "Project pinning (hiraf.lock)", status: done, note: "version + sha256 per Hirfa; `nasaq hirfa verify` catches a missing or edited version" }
       - { title: "core-agents Hirfa with the three roles", status: todo }
-      - { title: "Wasla: manifests, connect flow, connections.toml, test calls", status: in_progress, note: "Connections declared in hirfa.toml; `nasaq connect add|list|remove` and engine commands; plain values in config.json, secrets in the keychain. Test calls to do" }
+      - { title: "Wasla: manifests, connect flow, connections.toml, test calls", status: done, note: "Connections declared in hirfa.toml; `nasaq connect add|list|remove|import|test`; plain values in config.json, secrets in the keychain; `test` lists an MCP server's tools, services are checked on first use" }
       - { title: "MCP client: start from a definition, list tools, health", status: done, note: "crates/nasaq-mcp: stdio and Streamable HTTP, MCP 2026-07-28 with fallback to older versions; capability mcp methods use it" }
-      - { title: "Toolchain screen in the desktop app", status: todo }
+      - { title: "Toolchain screen in the desktop app", status: done, note: "Hiraf list, install with preview, on/off, pins, MCP import and test over the engine; checked in the running app on Windows, Linux not run" }
 
   - id: M3
     title: Istilam (intake)

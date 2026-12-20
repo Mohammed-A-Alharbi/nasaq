@@ -87,8 +87,9 @@ input = "capabilities/web-search-site.json"
   timeout_secs = 30
 
   [[provides.capability.method]]
+  # No connection: a `tool` that still runs in the cloud, so the privacy setting applies.
   id = "stackexchange"
-  kind = "service"
+  kind = "tool"
   run = "cloud"
   entry = "tools/stackexchange.py"
   good_for = ["stackoverflow", "stackexchange"]
