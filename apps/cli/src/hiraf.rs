@@ -202,6 +202,11 @@ fn env_state(r: &nasaq_warsha::Requires) -> Value {
     })
 }
 
+/// Whether a Hirfa's packages (if it has any) are prepared.
+pub fn env_ready(r: &nasaq_warsha::Requires) -> bool {
+    env_state(r)["state"] != "missing"
+}
+
 /// Prepare the package environments of the given Hiraf (all when `ids` is empty): each package set
 /// is installed once per user and shared by every project. Blocking; minutes the first time.
 pub fn prepare_envs(root: &Path, ids: &[String]) -> Result<Vec<Value>> {

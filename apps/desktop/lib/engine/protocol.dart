@@ -6,6 +6,7 @@
 import 'dart:convert';
 
 part 'protocol_assign.dart';
+part 'protocol_env.dart';
 part 'protocol_intake.dart';
 part 'protocol_plan.dart';
 
@@ -81,6 +82,8 @@ sealed class EngineMessage {
     if (plan != null) return plan;
     final assign = _assignMessage(type, j);
     if (assign != null) return assign;
+    final env = _envMessage(type, j);
+    if (env != null) return env;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -1977,6 +1980,59 @@ final class EngineCommand {
         if (edits != null) 'edits': edits.toJson(),
         'replan': ?replan,
       });
+
+  /// Detect what is installed (nothing is changed) → `env_detection` (also while busy).
+  factory EngineCommand.envDetect() => const EngineCommand('env_detect');
+
+  /// Detect and plan the environment → `env_plan`, then `env_gate`; [dryRun]: nothing saved, no
+  /// gate. `error` (`failed`) when G2 hasn't approved MIMAR+.
+  factory EngineCommand.envPlan({bool? dryRun}) => EngineCommand('env_plan', {'dry_run': ?dryRun});
+
+  /// Ask for environment plan [id] (default the current one) with each step's journal state → `env_plan`.
+  factory EngineCommand.getEnvPlan({int? id}) => EngineCommand('get_env_plan', {'id': ?id});
+
+  /// Ask for gate G3 → `env_gate`.
+  factory EngineCommand.getEnvGate() => const EngineCommand('get_env_gate');
+
+  /// Decide gate G3: [decision] `approve`, `approve_with_edits` (with [edits]: steps left out),
+  /// `send_back` (with [comment]) or `cancel` → `env_gate`; `error` with code `not_allowed` while the
+  /// plan is blocked or when an agent decides on its own request, `conflict` when [plan] isn't current.
+  factory EngineCommand.decideEnvGate(String decision, {String? comment, EnvGateEdits? edits, int? plan}) =>
+      EngineCommand('decide_env_gate', {
+        'decision': decision,
+        if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+        if (edits != null) 'edits': edits.toJson(),
+        'plan': ?plan,
+      });
+
+  /// Run the stage `init` → `ok` with `run`, then `stage_*`, `env_step` for each step, `env_applied`
+  /// (and `readiness` once done). [diagnose]: ask the `muassis` role about a failure (default on).
+  factory EngineCommand.envApply({bool? diagnose}) => EngineCommand('env_apply', {'diagnose': ?diagnose});
+
+  /// Asks a running apply to stop after the step it is on → `ok` with `stopping`.
+  factory EngineCommand.envStop() => const EngineCommand('env_stop');
+
+  /// Set [step] back to `pending` and apply again from there (same messages as `env_apply`).
+  factory EngineCommand.retryEnvStep(String step, {bool? diagnose}) =>
+      EngineCommand('retry_env_step', {'step': step, 'diagnose': ?diagnose});
+
+  /// Mark [step] `skipped` with [reason] → `env_plan`; `not_allowed` for a done step, `readiness` and `lock`.
+  factory EngineCommand.skipEnvStep(String step, String reason) =>
+      EngineCommand('skip_env_step', {'step': step, 'reason': reason.trim()});
+
+  /// Ask for readiness report [n] (default the newest) → `readiness`.
+  factory EngineCommand.getReadiness({int? n}) => EngineCommand('get_readiness', {'n': ?n});
+
+  /// Ask for `env.toml`, `env.lock` and the container definition → `env_files`.
+  factory EngineCommand.getEnv() => const EngineCommand('get_env');
+
+  /// Set the project's isolation [tier] (`host`, `container`) → `ok` with `from`. Lowering below
+  /// what MIMAR+ requires needs [confirm], else `not_allowed`: NASAQ never lowers it on its own.
+  factory EngineCommand.setIsolation(String tier, {bool? confirm}) =>
+      EngineCommand('set_isolation', {'tier': tier, 'confirm': ?confirm});
+
+  /// Compare `env.lock` with what is found now → `env_drift`.
+  factory EngineCommand.envDrift() => const EngineCommand('env_drift');
 
   /// Stop the running request.
   factory EngineCommand.stop() => const EngineCommand('stop');

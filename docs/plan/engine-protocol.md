@@ -95,6 +95,7 @@ to the service is a later step.
 | `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events`; a finished request's events are in the log before its `request_finished` is sent |
 | Planning messages | see [Planning](#planning-al-mukhattit) | `plan`, `plan_questions`, `plan_validation`, `plan_revisions`, `plan_diff`, `plan_edited`, `plan_proposal`, `plan_proposals`, `plan_gate`, `planning_modes` |
 | Assignment messages | see [Assignment](#assignment-al-muwazzi) | `assignment`, `brick_assignment`, `assign_revisions`, `assign_diff`, `assign_edited`, `assign_stale`, `assign_gate` |
+| Environment messages | see [Environment](#environment-al-muassis) | `env_detection`, `env_plan`, `env_gate`, `env_step`, `env_applied`, `readiness`, `env_files`, `env_drift` |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch or an assignment edit was made against a revision that is no longer current |
 
@@ -143,7 +144,7 @@ to the service is a later step.
 | `subscribe_events` | `after` (optional `seq`; default: only new events) | → `ok`, then `event` messages until `unsubscribe_events` (also while busy) |
 | `unsubscribe_events` | | → `ok` |
 | `list_stages` | | → `stages` (also while busy) |
-| `run_stage` | `stage` (an available stage id: `istilam`, `plan`, `assign` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
+| `run_stage` | `stage` (an available stage id: `istilam`, `plan`, `assign`, `init` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
 | `list_roles` | | → `roles` (also while busy) |
 | `list_routes` | | → `routes` (also while busy) |
 | `set_role` | `role`, `binding` (`provider:model`, `route:<name>`, or `null` for the default), `scope` (`global`, default, or `project`) | → `ok` with `from` (the previous value); recorded as `role.binding_changed` |
@@ -162,6 +163,7 @@ to the service is a later step.
 | `events` | `after` (seq, default 0), `limit` (default 200) | → `events` |
 | Planning commands | see [Planning](#planning-al-mukhattit) | `plan_request`, `answer_plan_questions`, `get_plan`, `validate_plan`, `list_plan_revisions`, `diff_plan`, `edit_plan`, `propose_plan_edit`, `list_plan_proposals`, `accept_plan_proposal`, `reject_plan_proposal`, `get_plan_gate`, `decide_plan_gate`, `list_planning_modes` |
 | Assignment commands | see [Assignment](#assignment-al-muwazzi) | `assign_plan`, `get_assignment`, `list_assign_revisions`, `diff_assignment`, `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`, `list_assign_stale`, `get_assign_gate`, `decide_assign_gate` |
+| Environment commands | see [Environment](#environment-al-muassis) | `env_detect`, `env_plan`, `get_env_plan`, `get_env_gate`, `decide_env_gate`, `env_apply`, `env_stop`, `retry_env_step`, `skip_env_step`, `get_readiness`, `get_env`, `set_isolation`, `env_drift` |
 | `shutdown` | | Saves and exits |
 
 ## Intake (Istilam)
@@ -574,6 +576,260 @@ outside the bounds, `error` when the call failed and the computed scores stand),
 (`items`), `assign.send_back` (`reason`), `gate.opened` and `gate.decided` (`gate: "G2"`, `request`,
 `assign_rev`, `plan_rev`, `decision`, `by`, `comment`), besides the stage's `stage.*` and the role's
 `role.*` events.
+
+## Environment (Al-Muassis)
+
+The stage `init` (pipeline.md §8; title "Initialize · Al-Muassis", gate G3) turns the requirements of
+an approved MIMAR+ into a ready project folder. It works like an infrastructure tool: **detect**
+what is there, **plan** the difference between what is wanted and what is there (nothing changes
+yet), gate **G3**, **apply** the plan step by step, then **verify** (the readiness report) and
+**lock** (`env.lock` and a baseline commit). Every step is idempotent and has its own check, so a
+failed step can be retried alone and a run that stopped (a crash, a reboot, `needs_input`) resumes
+where it was. Storage and rules: ADR 0022.
+
+What is wanted comes from `requirements` in `.nasaq/plans/mimar-plus.yaml` (G2 must have approved
+that revision) plus `.nasaq/env/env.toml`. When `env.toml` is missing it is written from the
+requirements; later runs add new requirements to it and never remove what is there. A project with
+no MIMAR+ yet can still be set up from `env.toml` alone. **Only the difference is planned**
+(pipeline.md §9.5): a requirement that is already met becomes an `unchanged` line, not a step.
+
+| File | What | Committed |
+|---|---|---|
+| `.nasaq/env/env.toml` | The desired environment (`[isolation]`, `[runtimes]`, `[tools]`, `[hiraf]`, `[connections]`, `[mcp]`, `[services.<name>]`, `[ports]`) | yes |
+| `.nasaq/env/env.lock` | What the last apply found and set up: versions (`source = "system"\|"managed"`, no paths), Hirfa pins and hashes, connection and MCP health, services, readiness | yes |
+| `.nasaq/env/plans/plan-NNNN.yaml` | Every environment plan; written once, never changed (no paths, no secrets) | yes |
+| `.nasaq/env/reports/readiness-NNNN.md`, `.json` | Every readiness report | yes |
+| `.nasaq/env/container/devcontainer.json` | The container tier's definition, in the `devcontainer.json` format (pipeline.md §8.4) | yes |
+| `.nasaq/mcp.toml` | The MCP servers enabled for this project | yes |
+| `.nasaq/connections.toml` | The connections this project uses: ids and status only, never a secret | yes |
+| `.nasaq/plans/gates.yaml` | G3 decisions, beside G1 and G2 (`gate: "G3"`, `rev`: the plan id) | yes |
+| `.nasaq/local/env/detection.json` | The last detection, with paths | no |
+| `.nasaq/local/env/journal-NNNN.json` | The apply journal of plan NNNN: each step's state, attempts, output tail and diagnosis | no |
+| `.nasaq/local/env/env.local.toml` | Machine-specific facts: runtime paths, managed `PATH` folders, container ids, the baseline commit | no |
+
+### Detection
+
+```jsonc
+{
+  "detection": 1,
+  "os": { "family": "windows", "version": "10.0.26300", "arch": "x86_64" },   // family: windows | linux | macos
+  "tools": [
+    { "id": "git", "found": true, "version": "2.47.1", "source": "system",       // source: system | managed | missing
+      "path": "C:\\Program Files\\Git\\cmd\\git.exe", "raw": "git version 2.47.1.windows.1" },
+    { "id": "node", "found": true, "version": "22.11.0", "source": "managed", "path": "…", "raw": "v22.11.0" },
+    { "id": "uv", "found": false, "version": null, "source": "missing", "path": null, "raw": null }
+  ],
+  "containers": {
+    "docker": { "found": true, "version": "29.1.0", "running": true, "detail": "server 29.1.0" },
+    "podman": { "found": false, "version": null, "running": false, "detail": "not installed" },
+    "wsl": { "applicable": true, "available": true, "version": 2, "distros": ["Ubuntu"] },   // applicable: false off Windows
+    "preferred": "docker"                                                                     // docker | podman | null
+  },
+  "sandbox": "not_on_this_os",       // the host tier's OS sandbox: enforced | unavailable | not_on_this_os
+  "detected_unix": 1766300000
+}
+```
+
+Tools: `git`, `uv`, `python`, `node`, `npm`, `rustc`, `cargo`, `flutter`, `go`, `docker`, `podman`.
+Each is found on `PATH` (or in NASAQ's managed runtimes folder, which wins: `source: managed`) and
+asked for its version with a time limit. Detection never installs, starts or changes anything;
+Docker is asked with `docker info` and never started.
+
+### The environment plan
+
+```jsonc
+{
+  "env_plan": 1,
+  "id": 3, "parent": 2,                       // parent: the plan before it, null for the first
+  "request": "REQ-0007", "assign_rev": 2, "plan_rev": 4,   // the MIMAR+ it was made from (null without one)
+  "isolation": { "tier": "host", "source": "project", "reason": "the project's setting" },
+             // source: default | project | plan (MIMAR+ raised it) | user (set_isolation)
+  "steps": [ /* below, in the order they run */ ],
+  "unchanged": ["git 2.47.1 (system)", "node 22.11.0 (system) meets 22", "Hirfa core-agents 1.0.0 pinned"],
+  "blocked": [],                              // why G3 can't approve it now (e.g. container tier without Docker or Podman)
+  "options": [],                              // what to do instead when blocked (below)
+  "needs_gate": true,                         // false: policy approves it (nothing installed, connected, started or secret)
+  "summary": { "add": 4, "fix": 1, "check": 3, "needs_approval": 3, "guided": 1, "secrets": ["supabase"] },
+  "cause": { "kind": "plan", "by": "user:local", "summary": "4 to add, 1 to fix" },   // kind: plan | gate_edit | isolation
+  "warnings": [],
+  "created_unix": 1766300000
+}
+```
+
+**A step**:
+
+```jsonc
+{
+  "id": "runtime:node",          // unique in the plan; also the canvas node id
+  "kind": "runtime",             // workspace | git | scaffold | isolation | runtime | tool | hirfa | connection | mcp | service | asas | readiness | lock
+  "change": "add",               // add (+): new; fix (~): drift from env.lock; check (=): always run, changes nothing it doesn't own
+  "title": "Install Node 22 (managed, for this user)",
+  "detail": "Node isn't installed. NASAQ downloads the official build into its runtimes folder and checks its SHA-256; nothing needs admin rights and the system PATH isn't changed.",
+  "needs_approval": true,        // installs, connects, starts a program or container, or uses the network
+  "risk": "low",                 // low | medium | high
+  "can_auto": true,              // false: NASAQ can't do it itself (a system tool to install, a secret to enter)
+  "needs": ["network"],          // network | docker | secret:<connection>
+  "guide": null,                 // for can_auto false, below
+  "target": { "name": "node", "want": "22", "have": null },  // what the step is about (kind-specific)
+  "requirement": "Runtime node 22 in MIMAR+ rev 2, through .nasaq/env/env.toml",  // why it is in the plan
+  "check": "`node --version` reports a version that satisfies 22."                 // how it proves it worked
+}
+```
+
+`guide`, for a step a person has to do (a system tool such as Rust, Flutter, Docker, uv; NASAQ
+never installs these):
+
+```jsonc
+{ "summary": "Install Rust with rustup (for this user; no admin rights)",
+  "windows": "winget install --id Rustlang.Rustup -e",
+  "linux": "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y",
+  "docs": "https://rustup.rs", "then": "retry_env_step" }
+```
+
+Steps, in order (pipeline.md §8.2): `workspace` (the folder exists, is writable, and isn't your home
+folder or a drive root); `git` (`git init` with branch `main`, `.gitignore` with `.nasaq/local/`,
+`.gitattributes` for line endings; existing files are only added to, never rewritten); `scaffold`
+(the `.nasaq/` folders of pipeline.md §12.2); `isolation` (host: the OS sandbox is checked; container:
+the definition in `.nasaq/env/container/` and the volumes); `runtime:<name>` (Python through `uv`,
+Node from its official build, both per user; Rust, Flutter and Go are guided); `tool:<name>`
+(system tools: guided); `hirfa:<id>` (install if missing, pin in `.nasaq/hiraf.lock`, build its
+package environment from the shared cache); `connection:<id>` (set up: tested; not set up:
+`needs_input`); `mcp:<id>` (written to `.nasaq/mcp.toml`, started once, its tools listed, health
+recorded); `service:<name>` (a container from `[services.<name>]`, only with Docker or Podman);
+`asas` (`NASAQ.md` and the placeholders Wave 0 fills, only when missing); `readiness`; `lock`
+(`env.lock`, then a baseline commit of the files NASAQ wrote).
+
+**Blocked plans and options.** The container tier with neither Docker nor Podman running, a
+requirement NASAQ doesn't know how to meet, or a service without Docker block approval. `options`
+says what to do instead; NASAQ never lowers isolation on its own:
+
+```jsonc
+[ { "id": "guide", "label": "Install Docker Desktop or Podman, then plan again",
+    "guide": { "summary": "…", "windows": "winget install -e --id Docker.DockerDesktop", "linux": "…", "docs": "…" } },
+  { "id": "switch_to_host", "label": "Use the host tier for this project",
+    "cmd": { "cmd": "set_isolation", "tier": "host", "confirm": true } },
+  { "id": "cancel", "label": "Cancel the environment setup", "cmd": { "cmd": "decide_env_gate", "decision": "cancel" } } ]
+```
+
+### Applying
+
+`env_apply` (and `run_stage` with `stage: "init"`) runs the stage: detect, plan (the current plan is
+reused while nothing changed), then G3. While G3 waits, the stage finishes `needs_input` with the
+question `G3`. Once G3 is approved it runs the steps in order. Each step first runs its own check;
+a step whose check already passes is `done` without doing anything. A step ends in one of:
+
+| `state` | Meaning |
+|---|---|
+| `pending` | Not run yet |
+| `running` | Started (after a crash, the next apply checks it again and goes on) |
+| `done` | Its check passes; `evidence` says how it knows (a version line, a test result, a commit) |
+| `failed` | It ran and its check still fails; `error`, `output_tail` and, when a model is connected, `diagnosis` |
+| `needs_input` | A person must act first (`ask`: what to do; a guided install, a secret to enter) |
+| `skipped` | A person skipped it with a reason (`skip_env_step`); readiness counts its requirement as waived |
+
+A step that fails or needs input stops the run: the stage finishes `failed` or `needs_input`, and
+the next `env_apply` (or `retry_env_step`) starts again at that step; steps that are `done` stay
+done. `env_stop` (or `nasaq env stop`) asks a running apply to stop: the step it is on finishes,
+nothing after it starts, and the stage finishes `needs_input` with the next step as its question;
+`env_apply` goes on from there. A stop asked for while nothing runs is cleared by the next apply.
+When every step is done or skipped the stage finishes `done` with the artifacts `env.toml`,
+`env.lock` and the readiness report, and the project is **ready**.
+
+**Diagnosis.** When a step fails, the `muassis` role (structured output) is asked once for that
+failure: what went wrong and how to fix it. Its suggestion is shown, never run:
+
+```jsonc
+{ "cause": "uv can't reach the Python download server", "fix": "Check the proxy, or install Python 3.12 yourself",
+  "commands": [ { "os": "windows", "command": "winget install -e --id Python.Python.3.12" },
+                { "os": "linux", "command": "sudo apt install python3.12" } ],
+  "retry": true, "confidence": "medium", "model": "anthropic:claude-sonnet-5-5", "cost_usd": 0.004 }
+```
+
+`diagnose: false` on `env_apply` turns it off. It is also off when no model is connected, and
+when the privacy setting is `cloud = never` without `local_only = true` (step output can name folders
+and hosts, so it isn't sent to a cloud model).
+
+### Readiness report
+
+```jsonc
+{
+  "readiness": 1, "n": 3, "plan": 3, "request": "REQ-0007", "ready": true,
+  "items": [
+    { "requirement": "runtime:node", "want": "22", "status": "ok", "evidence": "v22.11.0 (managed)" },
+    { "requirement": "connection:supabase", "status": "ok", "evidence": "tested 2026-12-21T08:10:00Z: 14 tools" },
+    { "requirement": "tool:flutter", "status": "waived", "evidence": "skipped: \"desktop only, later\" (user:local)" }
+  ],      // status: ok | missing | failed | waived
+  "path": ".nasaq/env/reports/readiness-0003.md", "created_unix": 1766300000
+}
+```
+
+`ready` is true when every item is `ok` or `waived`.
+
+### Commands
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `env_detect` | | → `env_detection`; also written to `.nasaq/local/env/detection.json` (also while busy) |
+| `env_plan` | `dry_run?` (bool) | Detects and plans → `env_plan`, then `env_gate`. A plan with the same steps as the current one isn't saved again. `dry_run`: nothing saved, no gate. `error` (`failed`) when there is a MIMAR+ that G2 hasn't approved; with no MIMAR+ the plan comes from `env.toml` or the defaults (also while busy) |
+| `get_env_plan` | `id?` (default the current plan) | → `env_plan` with each step's `state` from the journal |
+| `get_env_gate` | | → `env_gate` |
+| `decide_env_gate` | `decision` (`approve`, `approve_with_edits`, `send_back`, `cancel`), `comment?` (required for `send_back`), `edits?` (required for `approve_with_edits`: `{"remove": ["service:testdb"]}`: steps left out of this plan), `by?` (default `user:local`), `plan?` (the plan id the decision is for: refused with `conflict` when a newer plan has replaced it) | → `env_gate`. `approve_with_edits` saves a new plan without those steps (`cause.kind: gate_edit`) and approves it. `approve` is refused (`not_allowed`) while the plan is `blocked`. `send_back` asks for the requirements to change (the stage finishes `send_back` to `assign` with the comment). An agent can never decide G3 on a request it submitted (`not_allowed`) |
+| `env_apply` | `diagnose?` (bool, default true) | Runs the stage `init` → `ok` with `run`, then `stage_started`, `stage_progress`…, `env_step` for each step that runs, `stage_finished`, then `env_applied` (and `readiness` when it is done). Takes the one-stage-at-a-time slot (`busy`) |
+| `env_stop` | — | → `ok` with `stopping` (true when an apply is running). The running apply stops after its current step (`env_applied` with `outcome: "stopped"`) |
+| `retry_env_step` | `step`, `diagnose?` | Sets a `failed`, `needs_input` or `skipped` step back to `pending` and applies again from there (same messages as `env_apply`) |
+| `skip_env_step` | `step`, `reason` (required), `by?` | Marks the step `skipped` → `env_plan`. A `done` step can't be skipped, nor `workspace`, `readiness` or `lock` (`not_allowed`) |
+| `get_readiness` | `n?` (default the newest report) | → `readiness` (`report: null` when there's none yet) |
+| `get_env` | | → `env_files` |
+| `set_isolation` | `tier` (`host`, `container`), `confirm?` (bool), `by?` | Writes the project's tier (`.nasaq/project.toml` `isolation` and `env.toml` `[isolation]`) → `ok` with `from`. Raising is always allowed. Lowering below what the MIMAR+ requires (it raised the tier) needs `confirm: true`, else `not_allowed`: NASAQ never lowers isolation on its own. Recorded as `env.isolation_changed`. Plan again afterwards |
+| `env_drift` | | Compares `env.lock` with what is found now → `env_drift` (also while busy) |
+
+`env_detect`, `env_plan`, `get_*`, `skip_env_step`, `set_isolation` and `env_drift` work while a chat
+request runs; `env_apply` and `retry_env_step` take the stage slot.
+
+### Messages
+
+| `type` | Fields | When |
+|---|---|---|
+| `env_detection` | `req`, `detection` (above) | Reply to `env_detect` |
+| `env_plan` | `req?`, `plan` (above, or `null` when there's none yet), `dry_run`, `gate` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `steps`: `[{"id","state","attempts","evidence","error","output_tail","ask","diagnosis","reason","updated_unix"}]` (the journal, for the plan's steps; `null` fields left out) | Reply to `env_plan`, `get_env_plan`, `skip_env_step` |
+| `env_gate` | `req?`, `gate` (`G3`), `request`, `plan` (id), `status`, `auto` (true when policy approved it), `blocked`, `options`, `needs_approval` (step ids), `secrets` (connections that need a secret), `isolation`, `decisions`: `[{"decision","rev","by","comment","unix"}]` | Reply to `get_env_gate` and `decide_env_gate`; also after `env_plan` |
+| `env_step` | `run`, `plan`, `step`, `kind`, `state` (`running`, `done`, `failed`, `needs_input`, `skipped`), `attempt`, `message`, `evidence?`, `error?`, `output_tail?` (at most 4000 chars, secrets hidden), `ask?` (`{"text","guide"?,"cmd"?}`: for `needs_input`), `diagnosis?` | While `env_apply` runs: `running` when a step starts, then its end state. Long steps may send `running` again with a new `message` and `output_tail` (progress) |
+| `env_applied` | `req?`, `run`, `plan`, `outcome` (`done`, `needs_input`, `failed`, `send_back`, `cancelled`, `stopped`), `steps` (as in `env_plan`), `ready` (bool) | After the stage run of `env_apply` / `retry_env_step` ends |
+| `readiness` | `req?`, `report` (above, or `null`), `markdown?` | Reply to `get_readiness`; also after an apply that finished |
+| `env_files` | `req`, `env_toml` (`{"path","text","exists"}`), `env_lock` (same), `desired` (env.toml parsed), `lock` (env.lock parsed, or `null`), `container` (`{"path","text","exists"}` for `devcontainer.json`) | Reply to `get_env` |
+| `env_drift` | `req`, `ok` (bool), `locked` (bool: there is an `env.lock`), `items`: `[{"what","kind","lock","now"}]` (`kind`: `changed`, `missing`, `stopped`, `unpinned`) | Reply to `env_drift` |
+
+Errors use the usual codes: `failed`, `not_allowed` (an agent deciding its own G3, approving a
+blocked plan, lowering isolation without `confirm`, skipping a step that can't be skipped),
+`conflict` (deciding G3 on a plan that is no longer current), `busy`.
+
+**G3 policy** (pipeline.md §4.4, §9.5). It approves on its own (`by: policy:auto`) only when no
+step needs approval: nothing to install, connect, start or download, no secret needed, no container
+change, and nothing blocked. `[env] auto_approve = false` in `.nasaq/project.toml` turns that off.
+Otherwise G3 waits for a person. A plan of only `check` steps applies in seconds with no question.
+
+**Isolation** (pipeline.md §8.4). `host` (the default): commands run on this computer in the OS
+sandbox (the write guard on Linux, the process tree everywhere). `container`: the code is
+bind-mounted into a container (`workspace`), with named volumes `nasaq-<project>-data` (survives
+rebuilds) and `nasaq-<project>-cache` (package caches); the definition in
+`.nasaq/env/container/devcontainer.json` opens in other tools too. Secrets are passed as
+environment variables when a process starts (`docker exec -e`), never baked into an image or written
+to a volume. The tier in force is the highest of the project's setting and the MIMAR+ requirement,
+unless you lowered it yourself with `set_isolation … confirm`.
+
+Events in the folder's log: `env.detected`, `env.plan_created` (`plan`, `parent`, `steps`, `cause`),
+`env.step.started`, `env.step.done`, `env.step.failed`, `env.step.needs_input`, `env.step.skipped`
+(`plan`, `step`, `kind`, `attempt`, `evidence`/`error`/`reason`), `env.diagnosed` (`step`, `model`,
+`cost_usd`, or `error`), `env.stopped` (`plan`, `before`), `env.isolation_changed` (`from`, `to`, `by`), `env.lock_written`,
+`env.readiness` (`n`, `ready`), `env.drift` (`items`), `gate.opened` and `gate.decided` (`gate:
+"G3"`, `request`, `env_plan`, `decision`, `by`, `comment`), besides the stage's `stage.*` and the
+role's `role.*` events.
+
+In a terminal: `nasaq env detect`, `nasaq env plan [--dry-run]`, `nasaq env show [N]`,
+`nasaq env gate`, `nasaq env approve [--remove <step>…]`, `nasaq env decide send_back|cancel --comment …`,
+`nasaq env apply [--no-diagnose]`, `nasaq env retry <step>`, `nasaq env skip <step> --reason …`,
+`nasaq env status`, `nasaq env readiness [N]`, `nasaq env isolation [host|container] [--confirm]`,
+`nasaq env drift`, `nasaq env files`. Most take `--json`.
 
 ## Defaults and projects
 

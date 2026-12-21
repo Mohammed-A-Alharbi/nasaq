@@ -28,7 +28,7 @@ const _sideBySide = 900.0;
 /// brick's side panel (pin, unpin, re-assign). Everything is the engine's: this view sends commands
 /// and draws replies.
 class AssignView extends StatefulWidget {
-  const AssignView({super.key, required this.session, this.onOpenPlan, this.onOpenView});
+  const AssignView({super.key, required this.session, this.onOpenPlan, this.onOpenView, this.onOpenEnv});
   final WorkspaceSession session;
 
   /// Opens the Plan view, at a brick when given.
@@ -36,6 +36,9 @@ class AssignView extends StatefulWidget {
 
   /// Opens a workspace view (an unassignable item's fix: Hiraf, providers, connections).
   final ValueChanged<WorkspaceView>? onOpenView;
+
+  /// Opens the Environment view (after G2 is approved).
+  final VoidCallback? onOpenEnv;
 
   @override
   State<AssignView> createState() => _AssignViewState();
@@ -163,7 +166,7 @@ class _AssignViewState extends State<AssignView> {
           ],
           if (plus != null && !readOnly && _cardsOpen) ...[
             const SizedBox(height: NasaqSpace.s4),
-            AssignGateCard(model: model, plus: plus),
+            AssignGateCard(model: model, plus: plus, onOpenEnv: widget.onOpenEnv),
             if (stale.isNotEmpty) ...[
               const SizedBox(height: NasaqSpace.s3),
               StaleCard(model: model, plan: session.plan.plan, codes: stale, onSelect: _select),

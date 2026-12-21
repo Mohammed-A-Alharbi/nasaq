@@ -5,6 +5,7 @@ import 'package:nasaq_desktop/engine/engine_link.dart';
 import 'package:nasaq_desktop/engine/protocol.dart';
 
 import 'fake_assign.dart';
+import 'fake_env.dart';
 import 'fake_intake.dart';
 import 'fake_plan.dart';
 
@@ -44,6 +45,14 @@ const fakeStages = [
     'gate': 'G2',
     'available': false,
   },
+  {
+    'id': 'init',
+    'title': 'Initialize',
+    'consumes': ['mimar-plus.yaml'],
+    'produces': ['env.toml', 'env.lock'],
+    'gate': 'G3',
+    'available': false,
+  },
 ];
 
 /// The roles a [FakeLink] knows, as `nasaq-roles` defines them: `id`, names, purpose, whether
@@ -61,7 +70,7 @@ const fakeRoleDefs = [
     'id': 'muassis',
     'display': {'en': 'Al-Muassis', 'ar': 'المؤسِّس'},
     'purpose': 'Plan and set up the project\'s environment, diagnosing failures along the way.',
-    'available': false,
+    'available': true,
     'default': 'route:balanced',
     'fallback': ['route:fast'],
   },
@@ -428,6 +437,9 @@ class FakeLink implements EngineLink {
 
   /// MIMAR+ over that plan, its revisions, pins, options and G2 (Al-Muwazzi).
   late final assign = FakeAssign(this);
+
+  /// The environment over that MIMAR+: plans, G3, apply runs and readiness (Al-Muassis).
+  late final env = FakeEnv(this);
 
   /// Why preparing a Hirfa's packages fails, by id.
   final prepareFailures = <String, String>{};
@@ -1240,7 +1252,11 @@ class FakeLink implements EngineLink {
         roleRunning = true;
         return OkMessage(req);
       default:
-        return intake.reply(c, req) ?? assign.reply(c, req) ?? plan.reply(c, req) ?? OkMessage(req);
+        return intake.reply(c, req) ??
+            env.reply(c, req) ??
+            assign.reply(c, req) ??
+            plan.reply(c, req) ??
+            OkMessage(req);
     }
   }
 

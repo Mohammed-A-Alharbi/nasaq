@@ -270,3 +270,30 @@ items:
       G2 on the canvas (C6) is the desktop's part. Say if any of this should change.
     resolution: >-
       Accepted as built 2026-12-21 (ADR 0020). Calibrating the cost formula against real runs is planned for M7; until then no default cap auto-approves G2 (A18).
+  - id: A20
+    kind: review
+    priority: medium
+    status: open
+    title: "Al-Muassis: what M6 does differently from pipeline.md §8, and what it leaves out"
+    detail: >-
+      NASAQ installs only Node (the official build, SHA-256 checked) and Python through uv, per
+      user. Rust, Flutter, Go, uv, Docker, Podman and WSL are guided: G3 shows the exact Windows and
+      Linux command, and the step waits for you. Policy approves G3 without you when no step
+      installs, connects, starts a container or needs a secret, so git init, the .nasaq/ folders
+      and the NASAQ.md seed in a new folder happen without a question; `[env] auto_approve = false`
+      turns that off. MIMAR+ is read from .nasaq/plans/ (not .nasaq/mimar/). mcp.toml uses
+      `enabled = [...]`. A skipped step is skipped for that plan only, so the next plan asks again
+      while the requirement is unmet. Step output goes to the diagnosis model unless `cloud = never`
+      (then only with local_only). The real-container test runs in CI wherever Docker runs (it pulls
+      alpine:3.20). Running agents inside the container is defined but first used by execution.
+      Not done: the branch-per-task model, reconcile, macOS guides. Say if any of this should change.
+  - id: A21
+    kind: action
+    priority: medium
+    status: open
+    title: "M6 exit check: one task to a green readiness report on clean Windows 11 and Ubuntu"
+    detail: >-
+      The M6 exit is three approvals (G1, G2, G3) to a green readiness report on clean machines.
+      It worked on this PC in a scratch folder: `nasaq task`, `nasaq plan`, `nasaq assign`, `nasaq
+      assign gate approve`, `nasaq env plan`, `nasaq env approve`, `nasaq env apply`. Run the same in
+      a fresh Windows 11 VM and an Ubuntu LTS VM (or the CI runners) to close the milestone.

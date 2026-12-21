@@ -1,0 +1,32 @@
+[package]
+name = "nasaq-muassis"
+description = "Al-Muassis, the init stage: detection, the environment plan, gate G3, step-by-step apply with a journal, isolation, readiness and env.lock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nasaq-assign.workspace = true
+nasaq-domain.workspace = true
+nasaq-intake.workspace = true
+nasaq-mimar.workspace = true
+nasaq-pipeline.workspace = true
+nasaq-platform.workspace = true
+nasaq-storage.workspace = true
+nasaq-warsha.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["process", "time", "io-util", "rt"] }
+toml.workspace = true
+toml_edit.workspace = true
+
+[dev-dependencies]
+nasaq-events.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

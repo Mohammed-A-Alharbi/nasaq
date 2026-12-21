@@ -41,8 +41,10 @@ try {
             Push-Location apps\desktop
             try {
                 Invoke-Step 'desktop: pub get' { flutter pub get }
-                $files = Get-ChildItem lib, test, tool -Recurse -Filter *.dart -ErrorAction SilentlyContinue |
-                    Where-Object { $_.FullName -notmatch '[\\/]lib[\\/]brand[\\/]' } | ForEach-Object FullName
+                # Folders, not every file: the list of files outgrew the Windows command line. lib/brand is
+                # a copy of brand/flutter and keeps its own formatting.
+                $files = @(Get-ChildItem lib -Directory | Where-Object Name -ne 'brand' | ForEach-Object { "lib/$($_.Name)" }) +
+                    @(Get-ChildItem lib -File -Filter *.dart | ForEach-Object { "lib/$($_.Name)" }) + @('test', 'tool')
                 Invoke-Step 'desktop: format' { dart format --set-exit-if-changed @files }
                 $a = Get-FileHash lib\brand\nasaq_theme.dart; $b = Get-FileHash ..\..\brand\flutter\nasaq_theme.dart
                 if ($a.Hash -ne $b.Hash) { throw 'desktop: lib/brand/nasaq_theme.dart differs from brand/flutter' }

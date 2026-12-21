@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -14,6 +15,7 @@ import '../../state/draft.dart';
 import '../../state/editor_tabs.dart';
 import '../../state/file_tree.dart';
 import '../../state/assign_model.dart' show assignStageId;
+import '../../state/env_model.dart' show envStageId;
 import '../../state/plan_model.dart' show planStageId;
 import '../../state/settings.dart';
 import '../../state/workspace_session.dart';
@@ -30,6 +32,7 @@ import 'chat_panel.dart';
 import 'composer.dart';
 import 'editor_area.dart';
 import 'engine_down.dart';
+import 'env_view.dart';
 import 'file_explorer.dart';
 import 'onboarding.dart';
 import 'plan_view.dart';
@@ -57,6 +60,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
     WorkspaceView.requests => ('tasks', s.requests),
     WorkspaceView.plan => ('branch', s.plan),
     WorkspaceView.assign => ('agent', s.assignment),
+    WorkspaceView.env => ('terminal', s.environment),
     WorkspaceView.roles => ('users', s.roles),
     WorkspaceView.activity => ('runs', s.activity),
     WorkspaceView.skills => ('sparkle', s.skills),
@@ -84,7 +88,7 @@ String absolutePath(String root, String rel) {
 }
 
 /// Where an alert's action goes.
-enum _AlertTarget { chat, board, request, plan, assign }
+enum _AlertTarget { chat, board, request, plan, assign, env }
 
 /// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session. Laid out like
 /// an editor: the sidebar (views and the project's files) at the start, tabs of files and views
@@ -241,6 +245,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.intake.refreshSources();
         session.plan.load();
         session.assign.load();
+        session.env
+          ..load()
+          ..loadGate()
+          ..loadReadiness();
         session.watchEvents(who: 'board');
       case WorkspaceView.requests:
         session.intake.refreshTasks();
@@ -260,6 +268,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.plan.load();
         session.loadLayout();
         session.watchEvents(who: 'assign');
+      case WorkspaceView.env:
+        session.env.loadAll();
+        session.assign.load();
+        session.refreshStages();
+        session.refreshConnections();
+        session.loadLayout();
+        session.watchEvents(who: 'env');
       case WorkspaceView.roles:
         session.refreshRoles();
         session.loadReachableModels();
@@ -290,6 +305,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (to.view == WorkspaceView.board && _alertTarget == _AlertTarget.board) _closeAlertToast();
       if (to.view == WorkspaceView.plan && _alertTarget == _AlertTarget.plan) _closeAlertToast();
       if (to.view == WorkspaceView.assign && _alertTarget == _AlertTarget.assign) _closeAlertToast();
+      if (to.view == WorkspaceView.env && _alertTarget == _AlertTarget.env) _closeAlertToast();
       // Live events keep coming while the Activity tab is open, so it isn't asked again.
       if (to.view != WorkspaceView.activity || !session.eventsLive) _load(to.view);
     }
@@ -312,6 +328,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       case WorkspaceView.assign:
         session.saveLayoutNow();
         session.unwatchEvents(who: 'assign');
+      case WorkspaceView.env:
+        session.saveLayoutNow();
+        session.unwatchEvents(who: 'env');
       default:
     }
   }
@@ -351,6 +370,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ? _AlertTarget.plan
             : stage == assignStageId
             ? _AlertTarget.assign
+            : stage == envStageId
+            ? _AlertTarget.env
             : _AlertTarget.board,
         s.alertStage(title, stageStatusLabel(s, status)),
         status != StageStatus.done,
@@ -368,6 +389,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       ),
       PlanGateAlert(:final gate) => (_AlertTarget.plan, s.alertPlanGate(gate.request, gate.rev), true, t.warning),
       AssignGateAlert(:final gate) => (_AlertTarget.assign, s.alertAssignGate(gate.request, gate.rev), true, t.warning),
+      EnvGateAlert(:final gate) => (_AlertTarget.env, s.alertEnvGate(gate.request, gate.plan), true, t.warning),
     };
     final gate = a is GateAlert ? a.gate : null;
     final active = tabs.active;
@@ -377,6 +399,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _AlertTarget.request => active is RequestTab && active.request == gate?.request,
       _AlertTarget.plan => tabs.activeView == WorkspaceView.plan,
       _AlertTarget.assign => tabs.activeView == WorkspaceView.assign,
+      _AlertTarget.env => tabs.activeView == WorkspaceView.env,
     };
     if (showing || session.needsOnboarding) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -405,6 +428,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.chat => s.openChat,
             _AlertTarget.plan => s.reviewPlan,
             _AlertTarget.assign => s.reviewAssignment,
+            _AlertTarget.env => s.reviewEnvironment,
           },
           onPressed: () => switch (target) {
             _AlertTarget.board => tabs.openView(WorkspaceView.board),
@@ -412,6 +436,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.chat => _showChat(),
             _AlertTarget.plan => _openPlan(),
             _AlertTarget.assign => _openAssign(),
+            _AlertTarget.env => _openEnv(),
           },
         ),
       ),
@@ -443,6 +468,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _openAssign() {
     tabs.openView(WorkspaceView.assign);
     if (_alertTarget == _AlertTarget.assign) _closeAlertToast();
+  }
+
+  /// Opens the Environment view.
+  void _openEnv() {
+    tabs.openView(WorkspaceView.env);
+    if (_alertTarget == _AlertTarget.env) _closeAlertToast();
   }
 
   /// Opens the request a G0 gate belongs to, at its source (the request list when the gate names none).
@@ -572,6 +603,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onOpenRequest: (id, {focus}) => tabs.openRequest(id, focus: focus),
       onOpenPlan: _openPlan,
       onOpenAssign: _openAssign,
+      onOpenEnv: _openEnv,
     ),
     WorkspaceView.requests => RequestsView(
       session: session,
@@ -586,7 +618,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onOpenRequest: (id) => tabs.openRequest(id),
       onOpenAssign: _openAssign,
     ),
-    WorkspaceView.assign => AssignView(session: session, onOpenPlan: _openPlanAt, onOpenView: tabs.openView),
+    WorkspaceView.assign => AssignView(
+      session: session,
+      onOpenPlan: _openPlanAt,
+      onOpenView: tabs.openView,
+      onOpenEnv: _openEnv,
+    ),
+    WorkspaceView.env => EnvView(session: session, onOpenView: tabs.openView, onOpenAssign: _openAssign),
     WorkspaceView.roles => RolesView(session: session),
     WorkspaceView.activity => ActivityView(session: session),
     WorkspaceView.skills => SkillsView(session: session),
@@ -792,100 +830,125 @@ class _Sidebar extends StatelessWidget {
         border: BorderDirectional(end: BorderSide(color: t.border)),
       ),
       padding: const EdgeInsets.symmetric(vertical: NasaqSpace.s2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
-            child: Align(
-              alignment: collapsed ? Alignment.center : AlignmentDirectional.centerEnd,
-              child: IconButton(
-                key: const ValueKey('toggle-sidebar'),
-                tooltip: collapsed ? s.expandSidebar : s.collapseSidebar,
-                onPressed: canExpand || !collapsed ? onToggle : null,
-                icon: Transform.flip(
-                  flipX: Directionality.of(context) == TextDirection.rtl,
-                  child: NasaqIcon('sidebar', size: 18, color: canExpand ? t.textMuted : t.textSubtle),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
-            child: _RailItem(
-              key: const ValueKey('rail-chat'),
-              icon: 'agent',
-              label: s.chat,
-              selected: false,
-              open: chatShown,
-              compact: collapsed,
-              onTap: onChat,
-            ),
-          ),
-          for (final v in WorkspaceView.values)
-            Padding(
-              padding: const EdgeInsets.only(left: NasaqSpace.s2, right: NasaqSpace.s2, top: 2),
-              child: Builder(
-                builder: (context) {
-                  final (icon, label) = viewLabel(context, v);
-                  return _RailItem(
-                    key: ValueKey('rail-${v.name}'),
-                    icon: icon,
-                    label: label,
-                    selected: active == v,
-                    compact: collapsed,
-                    onTap: () => onView(v),
-                  );
-                },
-              ),
-            ),
-          const SizedBox(height: NasaqSpace.s3),
-          if (collapsed)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
-              child: _RailItem(
-                key: const ValueKey('rail-files'),
-                icon: 'folder',
-                label: s.files,
-                selected: false,
-                compact: true,
-                onTap: canExpand ? onToggle : () {},
-              ),
-            )
-          else ...[
-            Divider(height: 1, color: t.border),
-            Padding(
-              padding: const EdgeInsetsDirectional.only(start: NasaqSpace.s4, end: NasaqSpace.s1, top: NasaqSpace.s1),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      s.files.toUpperCase(),
-                      style: context.text.labelSmall?.copyWith(color: t.textSubtle, letterSpacing: 0.6),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final railMax = box.maxHeight.isFinite ? math.max(box.maxHeight / 2, box.maxHeight - 300) : double.infinity;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
+                child: Align(
+                  alignment: collapsed ? Alignment.center : AlignmentDirectional.centerEnd,
+                  child: IconButton(
+                    key: const ValueKey('toggle-sidebar'),
+                    tooltip: collapsed ? s.expandSidebar : s.collapseSidebar,
+                    onPressed: canExpand || !collapsed ? onToggle : null,
+                    icon: Transform.flip(
+                      flipX: Directionality.of(context) == TextDirection.rtl,
+                      child: NasaqIcon('sidebar', size: 18, color: canExpand ? t.textMuted : t.textSubtle),
                     ),
                   ),
-                  IconButton(
-                    key: const ValueKey('files-refresh'),
-                    tooltip: s.refreshFiles,
-                    visualDensity: VisualDensity.compact,
-                    onPressed: tree.refresh,
-                    icon: NasaqIcon('runs', size: 15, color: t.textMuted),
-                  ),
-                  IconButton(
-                    key: const ValueKey('files-collapse'),
-                    tooltip: s.collapseAll,
-                    visualDensity: VisualDensity.compact,
-                    onPressed: tree.collapseAll,
-                    icon: NasaqIcon('minus', size: 15, color: t.textMuted),
-                  ),
-                ],
+                ),
               ),
-            ),
-            Expanded(
-              child: FileExplorer(tree: tree, selected: activeFile, onOpen: onOpenFile, onContextMenu: onFileMenu),
-            ),
-          ],
-        ],
+              // The views scroll on their own when the window is short, so the files keep at least
+              // half of the sidebar.
+              Flexible(
+                flex: collapsed ? 1 : 0,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: collapsed ? double.infinity : railMax),
+                  child: SingleChildScrollView(
+                    key: const ValueKey('rail-views'),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
+                          child: _RailItem(
+                            key: const ValueKey('rail-chat'),
+                            icon: 'agent',
+                            label: s.chat,
+                            selected: false,
+                            open: chatShown,
+                            compact: collapsed,
+                            onTap: onChat,
+                          ),
+                        ),
+                        for (final v in WorkspaceView.values)
+                          Padding(
+                            padding: const EdgeInsets.only(left: NasaqSpace.s2, right: NasaqSpace.s2, top: 2),
+                            child: Builder(
+                              builder: (context) {
+                                final (icon, label) = viewLabel(context, v);
+                                return _RailItem(
+                                  key: ValueKey('rail-${v.name}'),
+                                  icon: icon,
+                                  label: label,
+                                  selected: active == v,
+                                  compact: collapsed,
+                                  onTap: () => onView(v),
+                                );
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: NasaqSpace.s3),
+              if (collapsed)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2),
+                  child: _RailItem(
+                    key: const ValueKey('rail-files'),
+                    icon: 'folder',
+                    label: s.files,
+                    selected: false,
+                    compact: true,
+                    onTap: canExpand ? onToggle : () {},
+                  ),
+                )
+              else ...[
+                Divider(height: 1, color: t.border),
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(
+                    start: NasaqSpace.s4,
+                    end: NasaqSpace.s1,
+                    top: NasaqSpace.s1,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          s.files.toUpperCase(),
+                          style: context.text.labelSmall?.copyWith(color: t.textSubtle, letterSpacing: 0.6),
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('files-refresh'),
+                        tooltip: s.refreshFiles,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: tree.refresh,
+                        icon: NasaqIcon('runs', size: 15, color: t.textMuted),
+                      ),
+                      IconButton(
+                        key: const ValueKey('files-collapse'),
+                        tooltip: s.collapseAll,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: tree.collapseAll,
+                        icon: NasaqIcon('minus', size: 15, color: t.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: FileExplorer(tree: tree, selected: activeFile, onOpen: onOpenFile, onContextMenu: onFileMenu),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }

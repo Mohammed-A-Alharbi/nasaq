@@ -8,6 +8,7 @@ import '../engine/protocol.dart';
 import 'chat_items.dart';
 import 'intake_model.dart';
 import 'assign_model.dart';
+import 'env_model.dart';
 import 'plan_model.dart';
 import 'setup_model.dart';
 
@@ -123,6 +124,12 @@ final class AssignGateAlert extends WorkspaceAlert {
   final AssignGate gate;
 }
 
+/// Gate G3: the environment plan waits for a decision.
+final class EnvGateAlert extends WorkspaceAlert {
+  const EnvGateAlert(this.gate);
+  final EnvGate gate;
+}
+
 /// One open project: its engine, conversation and lists. Messages go through [apply].
 class WorkspaceSession extends ChangeNotifier {
   WorkspaceSession({required this.projectName, required this.projectPath, required this._connect});
@@ -214,6 +221,10 @@ class WorkspaceSession extends ChangeNotifier {
     onGate: (g) => _alert(AssignGateAlert(g)),
     onReplan: (request, req) => plan.expectRun(request, req),
   )..addListener(_notify);
+
+  /// The project's environment (Al-Muassis): detection, the environment plan and its journal, G3,
+  /// apply runs and readiness, over this engine; its changes notify this session too.
+  late final env = EnvModel(_request, onGate: (g) => _alert(EnvGateAlert(g)))..addListener(_notify);
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -490,6 +501,7 @@ class WorkspaceSession extends ChangeNotifier {
           intake.onEvent(m.item);
           plan.onEvent(m.item);
           assign.onEvent(m.item);
+          env.onEvent(m.item);
         }
       case StagesMessage():
         stages = m.items;
@@ -509,6 +521,7 @@ class WorkspaceSession extends ChangeNotifier {
           ..finishedAt = DateTime.now();
         plan.apply(m);
         assign.apply(m);
+        env.apply(m);
       case RolesMessage():
         roles = m.items;
       case RoutesMessage():
@@ -565,11 +578,21 @@ class WorkspaceSession extends ChangeNotifier {
         assign.apply(m);
       case BrickAssignmentMessage() || AssignDiffMessage() || AssignEditedMessage():
         break;
+      case EnvDetectionMessage() ||
+          EnvPlanMessage() ||
+          EnvGateMessage() ||
+          EnvStepMessage() ||
+          EnvAppliedMessage() ||
+          ReadinessMessage() ||
+          EnvFilesMessage() ||
+          EnvDriftMessage():
+        env.apply(m);
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
       case ErrorMessage():
         plan.apply(m);
         assign.apply(m);
+        env.apply(m);
       case OkMessage() || UnknownMessage():
         break;
     }
@@ -1116,6 +1139,9 @@ class WorkspaceSession extends ChangeNotifier {
       ..removeListener(_notify)
       ..dispose();
     assign
+      ..removeListener(_notify)
+      ..dispose();
+    env
       ..removeListener(_notify)
       ..dispose();
     super.dispose();

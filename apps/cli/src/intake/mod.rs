@@ -33,6 +33,7 @@ pub fn pipeline(root: &Path, http: &reqwest::Client, gate: Arc<dyn Gate>) -> Pip
         .replace(Arc::new(stage(root, http, gate)))
         .replace(Arc::new(crate::plan::stage(http)))
         .replace(Arc::new(crate::assign::stage(http)))
+        .replace(Arc::new(crate::muassis::stage(http, None)))
 }
 
 /// The person at this computer, as a request's submitter. Always `user:local`: `request.yaml` is

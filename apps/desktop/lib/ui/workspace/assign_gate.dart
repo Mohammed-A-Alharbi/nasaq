@@ -17,9 +17,12 @@ import 'plan_widgets.dart';
 /// kept, then sent with the approval), *Send back to the planner* with a reason, or *Cancel*. When
 /// the engine refuses (an agent deciding on its own request) it says why.
 class AssignGateCard extends StatefulWidget {
-  const AssignGateCard({super.key, required this.model, required this.plus});
+  const AssignGateCard({super.key, required this.model, required this.plus, this.onOpenEnv});
   final AssignModel model;
   final MimarPlus plus;
+
+  /// Opens the Environment view (offered once G2 is approved).
+  final VoidCallback? onOpenEnv;
 
   @override
   State<AssignGateCard> createState() => _AssignGateCardState();
@@ -159,6 +162,13 @@ class _AssignGateCardState extends State<AssignGateCard> {
             children: [
               Text(s.g2Title, style: context.text.titleMedium),
               GateStatusChip(status, auto: gate?.auto ?? false, gate: 'G2'),
+              if (status == 'approved' && widget.onOpenEnv != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('g2-open-env'),
+                  onPressed: widget.onOpenEnv,
+                  icon: NasaqIcon('terminal', size: 14, color: t.text),
+                  label: Text(s.openEnvironment),
+                ),
               if (last != null)
                 Text(
                   s.lastDecision(last.decision, last.by, last.rev, agoUnix(context, last.unix)),

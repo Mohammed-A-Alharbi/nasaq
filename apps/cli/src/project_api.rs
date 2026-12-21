@@ -391,7 +391,9 @@ impl Live {
     /// Starts stage `stage` in the background: replies `ok` with the run id (tagged `req`) first,
     /// then the `stage_*` messages follow.
     pub fn run_stage(&self, stage: &str, input: Value, req: &Value) -> Result<()> {
-        let pipeline = pipeline(&self.root, &self.http);
+        // `init` reports its steps as `env_step` messages, as with `env_apply`.
+        let pipeline = pipeline(&self.root, &self.http)
+            .replace(Arc::new(crate::muassis::stage(&self.http, Some(Arc::new(self.emit)))));
         pipeline.runnable(stage)?;
         if self.stage_running.swap(true, Ordering::SeqCst) {
             let mut busy = json!({ "type": "error", "code": "busy", "message": "a stage is already running" });
@@ -442,6 +444,10 @@ impl Live {
         }
         let env = crate::assign::api::Env { root, emit: self.emit, http: &self.http, running: &self.stage_running };
         if let Some(r) = crate::assign::api::handle(&env, cmd) {
+            return Some(r);
+        }
+        let env = crate::muassis::api::Env { root, emit: self.emit, http: &self.http, running: &self.stage_running };
+        if let Some(r) = crate::muassis::api::handle(&env, cmd) {
             return Some(r);
         }
         Some(match cmd["cmd"].as_str()? {

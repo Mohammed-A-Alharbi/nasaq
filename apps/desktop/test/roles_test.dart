@@ -48,9 +48,13 @@ Future<(WorkspaceSession, FakeLink)> openRoles(
 }
 
 /// Scrolls the Roles page until the test role's run panel is on screen.
+/// The test role's input: each role that can run has its own panel.
+Finder testInput() =>
+    find.descendant(of: find.byKey(const ValueKey('run-test')), matching: find.byKey(const ValueKey('role-input')));
+
 Future<void> showRunPanel(WidgetTester tester) async {
   await tester.scrollUntilVisible(
-    find.byKey(const ValueKey('role-input')),
+    testInput(),
     300,
     scrollable: find.descendant(of: find.byType(RolesView), matching: find.byType(Scrollable)).first,
   );
@@ -432,8 +436,9 @@ void main() {
       final (_, link) = await openRoles(tester);
       await showRunPanel(tester);
       expect(find.byKey(const ValueKey('run-test')), findsOneWidget);
-      expect(find.byKey(const ValueKey('run-muassis')), findsNothing, reason: 'only roles that can run');
-      await tester.enterText(find.byKey(const ValueKey('role-input')), 'Hello there');
+      expect(find.byKey(const ValueKey('run-muassis')), findsOneWidget, reason: 'Al-Muassis runs since M6');
+      expect(find.byKey(const ValueKey('run-mukhattit')), findsNothing, reason: 'only roles that can run');
+      await tester.enterText(testInput(), 'Hello there');
       await tester.pump();
       await tester.tap(find.text('Run test role'));
       await tester.pump();
@@ -473,7 +478,7 @@ void main() {
       final link = FakeLink()..roleRunning = true;
       await openRoles(tester, fake: link);
       await showRunPanel(tester);
-      await tester.enterText(find.byKey(const ValueKey('role-input')), 'Hello');
+      await tester.enterText(testInput(), 'Hello');
       await tester.pump();
       await tester.tap(find.text('Run test role'));
       await tester.pumpAndSettle();
@@ -496,7 +501,7 @@ void main() {
       final (_, link) = await openRoles(tester, language: Language.ar);
       expect(find.text('دور تجريبي'), findsOneWidget);
       expect(find.text('المؤسِّس'), findsOneWidget);
-      expect(find.text('يعمل حين تُبنى مرحلته'), findsNWidgets(2));
+      expect(find.text('يعمل حين تُبنى مرحلته'), findsOneWidget);
       // The rail is on the right in Arabic: the card starts right of the page middle edge.
       final c = tester.getRect(card('test'));
       final menu = tester.getRect(find.byKey(const ValueKey('role-menu-test')));
@@ -512,7 +517,7 @@ void main() {
       );
       expect(name.left, greaterThan(value.right), reason: 'the route name must not run into its model');
       await showRunPanel(tester);
-      await tester.enterText(find.byKey(const ValueKey('role-input')), 'مرحبا بكم');
+      await tester.enterText(testInput(), 'مرحبا بكم');
       await tester.pump();
       await tester.tap(find.text('تشغيل الدور التجريبي'));
       await tester.pump();

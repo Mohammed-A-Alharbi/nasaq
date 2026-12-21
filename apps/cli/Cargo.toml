@@ -23,6 +23,7 @@ nasaq-intake.workspace = true
 nasaq-mimar.workspace = true
 nasaq-planner.workspace = true
 nasaq-assign.workspace = true
+nasaq-muassis.workspace = true
 nasaq-roles.workspace = true
 toml.workspace = true
 toml_edit.workspace = true

@@ -6,6 +6,7 @@
 //! |---|---|---|---|
 //! | [`data_dir`] | `%LOCALAPPDATA%\nasaq` | `~/.local/share/nasaq` | `NASAQ_DATA` |
 //! | [`config_file`] | `%APPDATA%\nasaq\config.json` | `~/.config/nasaq/config.json` | `NASAQ_CONFIG` |
+//! | [`runtimes_dir`] | `%LOCALAPPDATA%\nasaq\runtimes` | `~/.local/share/nasaq/runtimes` | `NASAQ_DATA` |
 //! | [`default_projects_dir`] | `%USERPROFILE%\NasaqProjects` | `~/NasaqProjects` | |
 
 use std::path::PathBuf;
@@ -31,6 +32,12 @@ pub fn config_file() -> Result<PathBuf, PlatformError> {
         Some(p) => Ok(PathBuf::from(p)),
         None => Ok(dirs::config_dir().ok_or(PlatformError::NoFolder("user config"))?.join("nasaq").join("config.json")),
     }
+}
+
+/// Managed runtimes (Node builds NASAQ downloads): `<data dir>/runtimes`. Per user; nothing here
+/// needs admin rights or changes the system `PATH`.
+pub fn runtimes_dir() -> Result<PathBuf, PlatformError> {
+    Ok(data_dir()?.join("runtimes"))
 }
 
 /// Where new projects go by default: `<home>/NasaqProjects`.

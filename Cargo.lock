@@ -1676,6 +1676,7 @@ dependencies = [
  "nasaq-mcp",
  "nasaq-mimar",
  "nasaq-model-gateway",
+ "nasaq-muassis",
  "nasaq-pipeline",
  "nasaq-planner",
  "nasaq-platform",
@@ -1784,6 +1785,32 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "nasaq-muassis"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "nasaq-assign",
+ "nasaq-domain",
+ "nasaq-events",
+ "nasaq-intake",
+ "nasaq-mimar",
+ "nasaq-pipeline",
+ "nasaq-platform",
+ "nasaq-storage",
+ "nasaq-warsha",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
+ "toml_edit",
 ]
 
 [[package]]

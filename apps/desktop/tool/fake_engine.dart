@@ -35,14 +35,21 @@
 // `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`,
 // `list_assign_stale`, `get_assign_gate`, `decide_assign_gate`) start from MIMAR+ rev 2 for plan
 // rev 1: four waves, one brick pinned, one stale, one unassignable, over the $5 cap, G2 waiting.
-// All are kept in memory (tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart;
-// the desktop tests use the same code).
+// The environment commands (`env_detect`, `env_plan`, `get_env_plan`, `get_env_gate`,
+// `decide_env_gate`, `env_apply`, `retry_env_step`, `skip_env_step`, `get_readiness`, `get_env`,
+// `set_isolation`, `env_drift`) plan from MIMAR+ once G2 approves it: thirteen steps, Node fails once
+// and passes on retry, Rust is a guided install (FAKE_NASAQ_RUST=1: installed), the Supabase
+// connection needs its key (add it in Connections), Postgres needs Docker (FAKE_NASAQ_NO_DOCKER=1:
+// absent, which blocks G3; FAKE_NASAQ_CONTAINER=1: MIMAR+ asks for the container tier).
+// All are kept in memory (tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
+// tool/fake_env.dart; the desktop tests use the same code).
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'fake_assign.dart';
+import 'fake_env.dart';
 import 'fake_planning.dart';
 import 'fake_requests.dart';
 
@@ -183,6 +190,20 @@ class FakeServer {
   late final assigning = FakeAssigning(emit: emit, record: record, planning: planning)
     ..stepDelay = const Duration(milliseconds: 600)
     ..seed();
+
+  /// The environment over that MIMAR+ (Al-Muassis).
+  late final environment =
+      FakeEnvironment(
+          emit: emit,
+          record: record,
+          assigning: assigning,
+          hasSecret: (id) => _savedConnections.containsKey(id),
+        )
+        ..family = Platform.isWindows ? 'windows' : 'linux'
+        ..stepDelay = const Duration(milliseconds: 500)
+        ..docker = Platform.environment['FAKE_NASAQ_NO_DOCKER'] != '1'
+        ..planRaises = Platform.environment['FAKE_NASAQ_CONTAINER'] == '1'
+        ..installed.addAll([if (Platform.environment['FAKE_NASAQ_RUST'] == '1') 'rust']);
 
   static String _newId() {
     final r = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
@@ -543,6 +564,15 @@ class FakeServer {
           err('a stage is already running', 'busy');
           break;
         }
+        // Al-Muassis runs as `env_apply` does.
+        if (stage == 'init') {
+          final r = environment.answer('env_apply', const {}, req)!;
+          emit({
+            for (final e in r.entries)
+              if (e.value != null || e.key != 'req') e.key: e.value,
+          });
+          break;
+        }
         final run = 'run-${++runs}';
         stageRun = run;
         emit({'type': 'ok', 'req': ?req, 'run': run});
@@ -764,6 +794,7 @@ class FakeServer {
         }
         final reply =
             requests.answer(cmd, fields, req) ??
+            environment.answer(cmd, fields, req) ??
             assigning.answer(cmd, fields, req) ??
             planning.answer(cmd, fields, req);
         if (reply == null) {
@@ -1023,6 +1054,17 @@ class FakeServer {
       'kind': 'service',
       'fields': [
         {'name': 'api_key', 'label': 'API key', 'secret': true, 'default': null},
+      ],
+    },
+    {
+      'id': 'supabase',
+      'name': 'Supabase',
+      'docs': 'The project URL and a service key from the Supabase dashboard.',
+      'hirfa': 'web-dev',
+      'kind': 'service',
+      'fields': [
+        {'name': 'url', 'label': 'Project URL', 'secret': false, 'default': null},
+        {'name': 'service_key', 'label': 'Service key', 'secret': true, 'default': null},
       ],
     },
   ];
@@ -2034,7 +2076,7 @@ const _stages = [
     'consumes': ['mimar-plus.yaml'],
     'produces': ['env.toml', 'env.lock'],
     'gate': 'G3',
-    'available': false,
+    'available': true,
   },
 ];
 
@@ -2060,7 +2102,7 @@ const _roles = <Map<String, dynamic>>[
     'id': 'muassis',
     'display': {'en': 'Al-Muassis', 'ar': 'المؤسِّس'},
     'purpose': "Plan and set up the project's environment, diagnosing failures along the way.",
-    'available': false,
+    'available': true,
     'default': 'route:balanced',
     'fallback': ['route:fast'],
   },

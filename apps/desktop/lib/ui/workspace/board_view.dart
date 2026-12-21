@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
 import '../../state/assign_model.dart' show assignStageId;
+import '../../state/env_model.dart' show envStageId;
 import '../../state/intake_model.dart';
 import '../../state/plan_model.dart' show planStageId;
 import '../../state/workspace_session.dart';
@@ -56,6 +57,7 @@ class BoardView extends StatefulWidget {
     this.onOpenRequest,
     this.onOpenPlan,
     this.onOpenAssign,
+    this.onOpenEnv,
   });
   final WorkspaceSession session;
 
@@ -70,6 +72,9 @@ class BoardView extends StatefulWidget {
 
   /// Opens the Assignment view (the assign stage's MIMAR+ node and G2).
   final VoidCallback? onOpenAssign;
+
+  /// Opens the Environment view (the init stage's environment node and G3).
+  final VoidCallback? onOpenEnv;
 
   @override
   State<BoardView> createState() => _BoardViewState();
@@ -185,7 +190,11 @@ class _BoardViewState extends State<BoardView> {
     final assignRect = assignAt < 0 || session.assign.plus == null
         ? null
         : _placed(assignSummaryKey, _planHome(rects[assignAt], [...nodeRects, ?planRect])) & assignSummarySize;
-    final allRects = [...rects, ...nodeRects, ?planRect, ?assignRect];
+    final envAt = stages == null ? -1 : stages.indexWhere((st) => st.id == envStageId);
+    final envRect = envAt < 0 || session.env.plan == null
+        ? null
+        : _placed(envSummaryKey, _planHome(rects[envAt], [...nodeRects, ?planRect, ?assignRect])) & envSummarySize;
+    final allRects = [...rects, ...nodeRects, ?planRect, ?assignRect, ?envRect];
     return Padding(
       padding: const EdgeInsets.all(NasaqSpace.s6),
       child: Column(
@@ -252,7 +261,7 @@ class _BoardViewState extends State<BoardView> {
                   ? Center(
                       child: Text(s.noStages, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
                     )
-                  : _canvas(context, stages, rects, nodes, nodeRects, planRect, assignRect),
+                  : _canvas(context, stages, rects, nodes, nodeRects, planRect, assignRect, envRect),
             ),
           ),
         ],
@@ -268,12 +277,14 @@ class _BoardViewState extends State<BoardView> {
     List<Rect> nodeRects,
     Rect? planRect,
     Rect? assignRect,
+    Rect? envRect,
   ) {
     final s = context.s;
     final t = context.tokens;
-    final all = [...rects, ...nodeRects, ?planRect, ?assignRect];
+    final all = [...rects, ...nodeRects, ?planRect, ?assignRect, ?envRect];
     final planAt = stages.indexWhere((st) => st.id == planStageId);
     final assignAt = stages.indexWhere((st) => st.id == assignStageId);
+    final envAt = stages.indexWhere((st) => st.id == envStageId);
     final bounds = all.reduce((a, r) => a.expandToInclude(r));
     // Each request joins the intake stage; each source joins the requests it belongs to.
     final intakeAt = stages.indexWhere((st) => isIntakeStage(st.id));
@@ -289,6 +300,7 @@ class _BoardViewState extends State<BoardView> {
         },
       if (planRect != null && planAt >= 0) (planRect.topCenter, rects[planAt].bottomCenter),
       if (assignRect != null && assignAt >= 0) (assignRect.topCenter, rects[assignAt].bottomCenter),
+      if (envRect != null && envAt >= 0) (envRect.topCenter, rects[envAt].bottomCenter),
     ];
     // Gate G1 sits on the edge out of the plan stage, with its status.
     final g1 = session.plan.gate;
@@ -305,6 +317,13 @@ class _BoardViewState extends State<BoardView> {
         : assignAt + 1 < stages.length
         ? Offset((rects[assignAt].right + rects[assignAt + 1].left) / 2, rects[assignAt].center.dy)
         : Offset(rects[assignAt].right + 96, rects[assignAt].center.dy);
+    // Gate G3 sits on the edge out of the init stage, like G1 and G2.
+    final g3Status = session.env.gateStatus;
+    final g3At = envAt < 0 || stages[envAt].gate != 'G3' || g3Status == 'none'
+        ? null
+        : envAt + 1 < stages.length
+        ? Offset((rects[envAt].right + rects[envAt + 1].left) / 2, rects[envAt].center.dy)
+        : Offset(rects[envAt].right + 96, rects[envAt].center.dy);
     final size = Size(math.max(2400, bounds.right + 800), math.max(1400, bounds.bottom + 600));
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -357,6 +376,25 @@ class _BoardViewState extends State<BoardView> {
                             top: assignRect.top,
                             child: _assignNode(assignRect.topLeft),
                           ),
+                        if (envRect != null)
+                          Positioned(left: envRect.left, top: envRect.top, child: _envNode(envRect.topLeft)),
+                        if (g3At != null)
+                          Positioned(
+                            left: g3At.dx - 80,
+                            top: g3At.dy - 12,
+                            width: 160,
+                            child: Center(
+                              child: Directionality(
+                                textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+                                child: InkWell(
+                                  key: const ValueKey('board-g3'),
+                                  onTap: widget.onOpenEnv,
+                                  borderRadius: BorderRadius.circular(NasaqRadius.pill),
+                                  child: GateStatusChip(g3Status, auto: session.env.gate?.auto ?? false, gate: 'G3'),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (g2At != null)
                           Positioned(
                             left: g2At.dx - 80,
@@ -407,6 +445,7 @@ class _BoardViewState extends State<BoardView> {
                     for (final _ in nodes) false,
                     if (planRect != null) false,
                     if (assignRect != null) false,
+                    if (envRect != null) false,
                   ],
                   viewSize: _viewSize,
                   onJump: _centreOn,
@@ -443,6 +482,8 @@ class _BoardViewState extends State<BoardView> {
           status: _status(st),
           run: session.stageRuns[st.id],
           selected: session.selectedStage == st.id,
+          onOpen: st.id == envStageId ? widget.onOpenEnv : null,
+          openLabel: st.id == envStageId ? context.s.openEnvironment : null,
         ),
       ),
     );
@@ -539,6 +580,36 @@ class _BoardViewState extends State<BoardView> {
     );
   }
 
+  /// The environment plan's node under the init stage: a click opens the Environment view,
+  /// dragging moves it.
+  Widget _envNode(Offset at) {
+    final env = session.env;
+    return GestureDetector(
+      key: const ValueKey('node-$envSummaryKey'),
+      onTap: widget.onOpenEnv,
+      onPanStart: (_) => setState(() {
+        _dragId = envSummaryKey;
+        _dragPos = at;
+      }),
+      onPanUpdate: (d) => setState(() {
+        final p = _dragPos + d.delta;
+        _dragPos = Offset(math.max(0, p.dx), math.max(0, p.dy));
+      }),
+      onPanEnd: (_) => _endDrag(),
+      onPanCancel: _endDrag,
+      child: MouseRegion(
+        cursor: _dragId == envSummaryKey ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: EnvSummaryNode(
+          plan: env.plan!,
+          gate: env.gateStatus,
+          settled: env.settledCount,
+          ready: env.ready,
+          stopped: env.stoppedAt?.id,
+        ),
+      ),
+    );
+  }
+
   void _endDrag() {
     final id = _dragId;
     if (id == null) return;
@@ -549,11 +620,23 @@ class _BoardViewState extends State<BoardView> {
 
 /// One stage on the board: title, id, gate, status and progress.
 class StageNode extends StatelessWidget {
-  const StageNode({super.key, required this.stage, required this.status, this.run, this.selected = false});
+  const StageNode({
+    super.key,
+    required this.stage,
+    required this.status,
+    this.run,
+    this.selected = false,
+    this.onOpen,
+    this.openLabel,
+  });
   final StageInfo stage;
   final StageStatus status;
   final StageRun? run;
   final bool selected;
+
+  /// Opens the stage's own view (the Environment view for `init`), labelled [openLabel].
+  final VoidCallback? onOpen;
+  final String? openLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -607,6 +690,19 @@ class StageNode extends StatelessWidget {
                 ),
                 if (progress)
                   Text(s.stepOf(r.step, r.total), style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+                if (onOpen != null && stage.available)
+                  IconButton(
+                    key: ValueKey('stage-open-${stage.id}'),
+                    tooltip: openLabel,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    padding: EdgeInsets.zero,
+                    onPressed: onOpen,
+                    icon: Transform.flip(
+                      flipX: appDir == TextDirection.rtl,
+                      child: NasaqIcon('arrow-up-right', size: 14, color: t.textMuted),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -1166,6 +1262,113 @@ class AssignSummaryNode extends StatelessWidget {
                 children: [
                   GateStatusChip(gate, gate: 'G2'),
                   if (stale > 0) TagChip(s.staleCount(stale), bg: t.warningSoft, fg: t.warning),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The layout key of the environment plan's node on the board, and its size.
+const envSummaryKey = 'env:summary';
+const envSummarySize = Size(240, 112);
+
+/// The environment plan on the board, under the init stage: its number, how many steps are done,
+/// where it stopped, whether the project is ready, and G3.
+class EnvSummaryNode extends StatelessWidget {
+  const EnvSummaryNode({
+    super.key,
+    required this.plan,
+    required this.gate,
+    required this.settled,
+    this.ready = false,
+    this.stopped,
+  });
+  final EnvPlan plan;
+  final String gate;
+  final int settled;
+  final bool ready;
+
+  /// The step the last run stopped at.
+  final String? stopped;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final appDir = s.isArabic ? TextDirection.rtl : TextDirection.ltr;
+    final waiting = gate == 'awaiting' || stopped != null;
+    return Semantics(
+      button: true,
+      label: s.environment,
+      child: Container(
+        width: envSummarySize.width,
+        height: envSummarySize.height,
+        padding: const EdgeInsets.all(NasaqSpace.s3),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(NasaqRadius.md),
+          border: Border.all(
+            color: ready ? t.success : (waiting ? t.warning : t.borderStrong),
+            width: ready || waiting ? 2 : 1,
+          ),
+        ),
+        child: Directionality(
+          textDirection: appDir,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  NasaqIcon('terminal', size: 14, color: t.textMuted),
+                  const SizedBox(width: NasaqSpace.s2),
+                  Flexible(
+                    child: Text(
+                      s.envPlanLabel(plan.id),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.labelMedium,
+                    ),
+                  ),
+                  const SizedBox(width: NasaqSpace.s2),
+                  Expanded(
+                    child: Text(
+                      s.stepsSettled(settled, plan.steps.length),
+                      key: const ValueKey('env-summary-steps'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: context.text.labelSmall?.copyWith(color: t.textMuted),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              if (stopped != null)
+                Row(
+                  children: [
+                    Text(s.stoppedAt, style: context.text.labelSmall?.copyWith(color: t.warning)),
+                    const SizedBox(width: NasaqSpace.s1),
+                    Flexible(child: MonoText(stopped!, size: 11, color: t.warning, maxLines: 1)),
+                  ],
+                )
+              else
+                Text(
+                  s.tierLabel(plan.isolation.tier),
+                  maxLines: 1,
+                  style: context.text.labelSmall?.copyWith(color: t.textMuted),
+                ),
+              const Spacer(),
+              Wrap(
+                spacing: NasaqSpace.s1,
+                runSpacing: 2,
+                children: [
+                  GateStatusChip(gate, gate: 'G3'),
+                  if (ready)
+                    TagChip(s.readyLabel, key: const ValueKey('env-summary-ready'), bg: t.successSoft, fg: t.success),
                 ],
               ),
             ],

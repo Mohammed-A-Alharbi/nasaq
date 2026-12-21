@@ -417,6 +417,7 @@ class S {
   );
   String get roleInputHint => _('Text for the role to read', 'نص ليقرأه الدور');
   String get runTestRole => _('Run test role', 'تشغيل الدور التجريبي');
+  String runRole(String name) => _('Run $name', 'تشغيل $name');
   String get roleStarting => _('Starting the role…', 'بدء الدور…');
   String attemptOf(int attempt, int max) => _('Attempt $attempt of $max', 'المحاولة $attempt من $max');
   String rejectedAttempt(int attempt) => _(
@@ -1725,6 +1726,368 @@ class S {
     'يتوقف الطلب هنا: لا يُعدّ ولا يُشغّل شيء. يبقى مِعْمار+ للسجل.',
   );
   String get keepAssignment => _('Keep assignment', 'إبقاء التوزيع');
+
+  // ---- Environment (Al-Muassis, Stage 3, G3) ----
+  String get environment => _('Environment', 'البيئة');
+  String get envLead => _(
+    'Al-Muassis sets up what the plan needs: it detects what is here, plans only the difference, waits at G3, then applies each step with its own check.',
+    'يُعدّ المؤسِّس ما تحتاجه الخطة: يكتشف ما هو موجود، ويخطط للفرق فقط، وينتظر عند G3، ثم ينفّذ كل خطوة مع فحصها.',
+  );
+  String get openEnvironment => _('Open environment', 'فتح البيئة');
+  String get reviewEnvironment => _('Review environment', 'مراجعة البيئة');
+  String alertEnvGate(String request, int? plan) => _(
+    'The environment plan${plan == null ? '' : ' $plan'}${request.isEmpty ? '' : ' for $request'} waits for you at G3',
+    'خطة البيئة${plan == null ? '' : ' $plan'}${request.isEmpty ? '' : ' للطلب $request'} بانتظارك عند G3',
+  );
+  String envPlanLabel(int id) => _('Environment plan $id', 'خطة البيئة $id');
+  String get envStartTitle => _('Plan the environment', 'خطّط للبيئة');
+  String get envStartLead => _(
+    'NASAQ detects the runtimes, tools, containers and connections on this computer and plans what MIMAR+ (or env.toml when there is none) needs and is missing. Nothing changes until you approve the plan at G3.',
+    'يكتشف نسق بيئات التشغيل والأدوات والحاويات والوصلات على هذا الحاسوب ويخطط لما يحتاجه مِعْمار+ (أو env.toml إن لم يوجد) وينقص. لا يتغير شيء حتى تعتمد الخطة عند G3.',
+  );
+  String get envNeedsG2 => _(
+    'G2 hasn\'t approved MIMAR+ yet: the environment is planned from it once it is approved.',
+    'لم تعتمد البوابة G2 مِعْمار+ بعد: تُخطَّط البيئة منه بعد اعتماده.',
+  );
+  String get planEnvironment => _('Plan the environment', 'خطّط للبيئة');
+  String get planAgain => _('Plan again', 'خطّط مجددًا');
+  String get envFiles => _('Environment files', 'ملفات البيئة');
+  String get fileNotWrittenYet => _('Not written yet.', 'لم يُكتب بعد.');
+  String get close => _('Close', 'إغلاق');
+  String get stepsCanvas => _('Steps', 'الخطوات');
+  String get nothingToSetUp =>
+      _('Everything the plan needs is already here: nothing to set up.', 'كل ما تحتاجه الخطة موجود: لا شيء لإعداده.');
+  String get selectStepHint => _(
+    'Select a step to see what it does, why it is needed, and what to do if it fails.',
+    'اختر خطوة لترى ما تفعله ولماذا تلزم وما العمل إن فشلت.',
+  );
+  String envLane(String id) => switch (id) {
+    'folder' => _('Project folder', 'مجلد المشروع'),
+    'runtimes' => _('Runtimes and tools', 'بيئات التشغيل والأدوات'),
+    'hiraf' => _('Hiraf', 'الحِرَف'),
+    'connections' => _('Connections and MCP', 'الوصلات وخوادم MCP'),
+    'services' => _('Services', 'الخدمات'),
+    'finish' => _('Finish', 'الختام'),
+    _ => _('Other', 'أخرى'),
+  };
+  String envLaneDone(int done, int total) => _('$done/$total done', '$done/$total تمّت');
+  String envState(String st) => switch (st) {
+    'running' => _('Running', 'قيد التنفيذ'),
+    'done' => _('Done', 'تمّت'),
+    'failed' => _('Failed', 'فشلت'),
+    'needs_input' => _('Needs you', 'تحتاج إليك'),
+    'skipped' => _('Skipped', 'تُخطّيت'),
+    _ => _('Pending', 'بالانتظار'),
+  };
+  String envChange(String c) => switch (c) {
+    'add' => _('Adds something new', 'تضيف شيئًا جديدًا'),
+    'fix' => _('Fixes a drift from env.lock', 'تصلح اختلافًا عن env.lock'),
+    _ => _('Checks only: changes nothing it doesn\'t own', 'فحص فقط: لا تغيّر شيئًا لا تملكه'),
+  };
+  String attemptsShort(int n) => _('$n tries', '$n محاولات');
+  String get leftOut => _('Left out', 'مستبعدة');
+  String get needsApproval => _('Needs approval', 'تحتاج اعتمادًا');
+  String get needsApprovalTip => _(
+    'Installs, connects, starts a program or uses the network: G3 covers it.',
+    'تثبّت أو تتصل أو تشغّل برنامجًا أو تستخدم الشبكة: تشملها G3.',
+  );
+  String get byYou => _('You do this', 'تقوم بها أنت');
+  String get byYouTip => _(
+    'NASAQ can\'t do this itself: you run the command it gives.',
+    'لا يستطيع نسق تنفيذها بنفسه: تشغّل أنت الأمر الذي يعطيه.',
+  );
+  String needsSecretTip(String conns) => _('Needs a secret for $conns', 'تحتاج سرًّا لـ $conns');
+  String get needsDockerTip => _('Needs Docker or Podman', 'تحتاج Docker أو Podman');
+  String get needsNetworkTip => _('Uses the network', 'تستخدم الشبكة');
+  String healthOk(String evidence) =>
+      evidence.isEmpty ? _('Healthy', 'سليمة') : _('Healthy: $evidence', 'سليمة: $evidence');
+  String healthFailed(String error) =>
+      error.isEmpty ? _('Test failed', 'فشل الاختبار') : _('Test failed: $error', 'فشل الاختبار: $error');
+  String get healthNeedsSecret => _('Not connected: needs a secret', 'غير متصلة: تحتاج سرًّا');
+  String get healthStarting => _('Starting the server…', 'جارٍ تشغيل الخادم…');
+  String get healthTesting => _('Testing…', 'جارٍ الاختبار…');
+  String get healthUntested => _('Not tested yet', 'لم تُختبر بعد');
+  String get colStep => _('Step', 'الخطوة');
+  String get colChange => _('Change', 'التغيير');
+  String get colState => _('State', 'الحالة');
+  String get colNeeds => _('Needs', 'تحتاج');
+
+  // The step's side panel
+  String get envStep => _('Environment step', 'خطوة البيئة');
+  String get whatItDoes => _('What it does', 'ما تفعله');
+  String get whyNeeded => _('Why it is needed', 'لماذا تلزم');
+  String requiredByPlus(String request, int rev) =>
+      _('A requirement of MIMAR+ rev $rev for $request.', 'من متطلبات مِعْمار+ المراجعة $rev للطلب $request.');
+  String get requiredByEnvToml => _('Listed in .nasaq/env/env.toml.', 'مذكورة في ‎.nasaq/env/env.toml.');
+  String get requiredByNasaq => _(
+    'Every NASAQ project has it, so the agents work the same way everywhere.',
+    'كل مشروع في نسق فيه هذا، لتعمل الوكلاء بالطريقة نفسها في كل مكان.',
+  );
+  String get wanted => _('Wanted', 'المطلوب');
+  String get foundNow => _('Found', 'الموجود');
+  String get nothingFound => _('none', 'لا شيء');
+  String get itsCheck => _('How it is checked', 'كيف تُفحص');
+  String envCheckFor(String kind) => switch (kind) {
+    'workspace' => _(
+      'The folder exists, is writable, and isn\'t your home folder or a drive root.',
+      'المجلد موجود وقابل للكتابة وليس مجلدك الرئيسي ولا جذر قرص.',
+    ),
+    'git' => _(
+      'The folder is a Git repository on main, with .nasaq/local/ ignored.',
+      'المجلد مستودع Git على main، مع تجاهل ‎.nasaq/local/‎.',
+    ),
+    'scaffold' => _('The .nasaq/ folders are there.', 'مجلدات ‎.nasaq/‎ موجودة.'),
+    'isolation' => _(
+      'The OS sandbox works, or the container definition and volumes are there.',
+      'عزل النظام يعمل، أو تعريف الحاوية ووحداتها موجودة.',
+    ),
+    'runtime' || 'tool' => _('Runs it and reads its version.', 'تشغّله وتقرأ إصداره.'),
+    'hirfa' => _(
+      'Installed, pinned in .nasaq/hiraf.lock, its packages ready.',
+      'مثبّتة ومثبّتة الإصدار في ‎.nasaq/hiraf.lock‎ وحزمها جاهزة.',
+    ),
+    'connection' => _('Tests the connection with its saved values.', 'تختبر الوصلة بقيمها المحفوظة.'),
+    'mcp' => _('Starts the server once and lists its tools.', 'تشغّل الخادم مرة وتسرد أدواته.'),
+    'service' => _('Its container runs and answers on its port.', 'حاويتها تعمل وتستجيب على منفذها.'),
+    'asas' => _('NASAQ.md and the Wave 0 placeholders exist.', 'NASAQ.md وعناصر الموجة 0 موجودة.'),
+    'readiness' => _('Every requirement is met or waived.', 'كل متطلب متحقق أو متنازَل عنه.'),
+    'lock' => _('env.lock is written and the baseline is committed.', 'كُتب env.lock وحُفظ الأساس في Git.'),
+    _ => _('Its own check, run before and after.', 'فحصها الخاص، قبلها وبعدها.'),
+  };
+  String get stepNeeds => _('It needs', 'تحتاج إلى');
+  String envNeed(String n) {
+    if (n.startsWith('secret:')) return _('a secret for ${n.substring(7)}', 'سرّ لـ ${n.substring(7)}');
+    return switch (n) {
+      'network' => _('the network', 'الشبكة'),
+      'docker' => _('Docker or Podman', 'Docker أو Podman'),
+      _ => n,
+    };
+  }
+
+  String get runningNow => _('Running now', 'تعمل الآن');
+  String get stepStarting => _('Starting…', 'تبدأ…');
+  String get evidence => _('Evidence', 'الدليل');
+  String get skippedBecause => _('Skipped because', 'تُخطّيت لأن');
+  String get stepFailed => _('This step failed', 'فشلت هذه الخطوة');
+  String stepFailedAttempts(int n) => _('This step failed ($n tries)', 'فشلت هذه الخطوة ($n محاولات)');
+  String get outputTail => _('Last output', 'آخر المخرجات');
+  String get stepNeedsYou => _('This step needs you', 'هذه الخطوة تحتاج إليك');
+  String get diagnosisTitle => _('Al-Muassis\'s diagnosis', 'تشخيص المؤسِّس');
+  String suggestedFix(String fix) => _('Suggested fix: $fix', 'الحل المقترح: $fix');
+  String get diagnosisNeverRun => _('Suggested, never run for you', 'اقتراح، لا يُشغَّل نيابةً عنك');
+  String get diagnosisRetry => _('a retry should then work', 'ثم يُتوقع أن تنجح الإعادة');
+  String diagnosisFailed(String e) => _('No diagnosis: $e', 'لا تشخيص: $e');
+  String secretLead(String conns) => _(
+    'Enter the secret for $conns in Connections: it goes to the OS keychain, never into a file. Then retry this step.',
+    'أدخل السرّ لـ $conns في الاتصالات: يُحفظ في سلسلة مفاتيح النظام ولا يُكتب في ملف. ثم أعد هذه الخطوة.',
+  );
+  String get openConnections => _('Open connections', 'فتح الاتصالات');
+  String askCommandLabel(String cmd) => _('Do it: $cmd', 'نفّذ: $cmd');
+  String get doItYourself => _('Do it yourself', 'نفّذها بنفسك');
+  // Isolated left to right, so the brackets stay with the shell in Arabic.
+  String get windowsShell => _('Windows (PowerShell)', '\u2066Windows (PowerShell)\u2069');
+  String get linuxShell => _('Linux (bash)', '\u2066Linux (bash)\u2069');
+  String openDocs(String host) => _('Open the docs ($host)', 'فتح التوثيق ($host)');
+  String get guideThenRetry => _('Then come back and retry this step.', 'ثم عُد وأعد هذه الخطوة.');
+  String get leaveOutStep => _('Leave out of this plan', 'استبعادها من هذه الخطة');
+  String get leaveOutLead => _(
+    'Approve with changes saves a new plan without it; its requirement isn\'t set up.',
+    'الاعتماد مع تغييرات يحفظ خطة جديدة بدونها؛ ولا يُعدّ متطلبها.',
+  );
+  String get retryStep => _('Retry this step', 'إعادة هذه الخطوة');
+  String get runStepAgain => _('Run it after all', 'تنفيذها رغم ذلك');
+  String get resumeHere => _('Resume from here', 'المتابعة من هنا');
+  String get skipStep => _('Skip', 'تخطٍّ');
+  String skipStepTitle(String id) => _('Skip $id?', 'تخطي $id؟');
+  String get skipReason => _('Why skip it? (kept in the readiness report)', 'لماذا تتخطاها؟ (يُحفظ في تقرير الجاهزية)');
+  String cantSkip(String kind) => _('The $kind step can\'t be skipped.', 'لا يمكن تخطي خطوة $kind.');
+  String get cantSkipDone => _('A done step can\'t be skipped.', 'لا يمكن تخطي خطوة تمّت.');
+  String get retryNeedsG3 => _('Steps run once G3 approves the plan.', 'تُنفَّذ الخطوات بعد أن تعتمد G3 الخطة.');
+
+  // Gate G3
+  String get g3Title => _('Gate G3: approve the environment plan', 'البوابة G3: اعتماد خطة البيئة');
+  String get g3Steps => _('Steps', 'الخطوات');
+  String get g3Add => _('To add', 'للإضافة');
+  String get g3Fix => _('To fix', 'للإصلاح');
+  String get g3Check => _('To check', 'للفحص');
+  String get g3NeedsApproval => _('Need approval', 'تحتاج اعتمادًا');
+  String get g3ByYou => _('You do', 'تقوم بها');
+  String get g3Secrets => _('Secrets needed', 'أسرار مطلوبة');
+  String alreadyThere(int n) => _(
+    n == 1 ? '1 thing is already there' : '$n things are already there',
+    n == 1 ? 'شيء واحد موجود مسبقًا' : '$n أشياء موجودة مسبقًا',
+  );
+  String get g3ByPolicy => _(
+    'Policy approved it: nothing is installed, connected, started or secret.',
+    'اعتمدتها السياسة: لا تثبيت ولا اتصال ولا تشغيل ولا أسرار.',
+  );
+  String get g3BlockedTitle => _('Approve waits for these', 'ينتظر الاعتماد ما يلي');
+  String get approveEnvPlan => _('Approve environment plan', 'اعتماد خطة البيئة');
+  String approveLeavingOut(int n) => _(
+    n == 1 ? 'Approve without 1 step' : 'Approve without $n steps',
+    n == 1 ? 'اعتماد دون خطوة واحدة' : 'اعتماد دون $n خطوات',
+  );
+  String leftOutTitle(int n) =>
+      _(n == 1 ? '1 step left out' : '$n steps left out', n == 1 ? 'خطوة واحدة مستبعدة' : '$n خطوات مستبعدة');
+  String get envStagingNote => _(
+    'Select a step and tick «Leave out of this plan» in its panel.',
+    'اختر خطوة وفعّل «استبعادها من هذه الخطة» في لوحتها.',
+  );
+  String get putBack => _('Put back', 'إرجاع');
+  String get sendBackToAssigner => _('Send back to the assigner', 'إعادة إلى الموزِّع');
+  String get sendBackEnvTitle => _('Send the requirements back?', 'إعادة المتطلبات؟');
+  String get sendBackEnvComment => _('What should change in the requirements?', 'ما الذي يجب أن يتغير في المتطلبات؟');
+  String get cancelEnv => _('Cancel setup', 'إلغاء الإعداد');
+  String get cancelEnvTitle => _('Cancel the environment setup?', 'إلغاء إعداد البيئة؟');
+  String get cancelEnvBody => _(
+    'Nothing more is installed or started. Steps already done stay as they are, and the plan is kept for the record.',
+    'لا يُثبَّت ولا يُشغَّل شيء آخر. تبقى الخطوات المنجزة كما هي، وتُحفظ الخطة للسجل.',
+  );
+  String get keepEnvPlan => _('Keep the plan', 'إبقاء الخطة');
+  String lastEnvDecision(String decision, String by, int? plan, String when) {
+    final what = switch (decision) {
+      'approve' => _('Approved', 'اعتُمدت'),
+      'approve_with_edits' => _('Approved with edits', 'اعتُمدت مع تعديلات'),
+      'send_back' => _('Sent back', 'أُعيدت'),
+      'cancel' => _('Cancelled', 'أُلغيت'),
+      _ => decision,
+    };
+    return [what, if (by.isNotEmpty) by, if (plan != null) envPlanLabel(plan), if (when.isNotEmpty) when].join(' · ');
+  }
+
+  String get g3RefusedTitle => _('NASAQ refused this decision', 'رفض نسق هذا القرار');
+  String get g3RefusedLead => _(
+    'An agent can never decide G3 on a request it sent, and a blocked plan can\'t be approved.',
+    'لا يحق لوكيل أن يقرر G3 لطلب أرسله، ولا يمكن اعتماد خطة معطَّلة.',
+  );
+
+  // Applying
+  String get applyTitle => _('Set up', 'الإعداد');
+  String get settingUp => _('Setting up…', 'جارٍ الإعداد…');
+  String stepsSettled(int done, int total) => _('$done of $total steps', '$done من $total خطوات');
+  String get setupStarting => _('Detecting and checking the plan…', 'جارٍ الاكتشاف وفحص الخطة…');
+  String runningStep(String id, String what) => _('$id: $what', '$id: $what');
+  String get startSetup => _('Start setup', 'بدء الإعداد');
+  String get resumeSetup => _('Resume setup', 'متابعة الإعداد');
+  String get applyLead => _(
+    'Each step runs its own check first: a step already met is done without changing anything.',
+    'تُشغّل كل خطوة فحصها أولًا: الخطوة المتحققة تُعد منجزة دون تغيير شيء.',
+  );
+  String get applyNeedsG3 => _('Setup starts once G3 approves the plan.', 'يبدأ الإعداد بعد أن تعتمد G3 الخطة.');
+  String get applyWaitsG3 => _('The setup is waiting for G3.', 'الإعداد بانتظار G3.');
+  String applyFailed(String e) => _('The setup didn\'t start: $e', 'لم يبدأ الإعداد: $e');
+  String setupInterrupted(String id) => _('The last setup stopped during $id', 'توقف الإعداد الأخير أثناء $id');
+  String get setupInterruptedLead => _(
+    'The engine closed while it ran. Resume: NASAQ checks that step again and goes on; done steps stay done.',
+    'أُغلق المحرك أثناء تنفيذها. تابِع: يفحص نسق تلك الخطوة مجددًا ويكمل؛ وتبقى الخطوات المنجزة كما هي.',
+  );
+  String get stopSetup => _('Stop after this step', 'إيقاف بعد هذه الخطوة');
+  String get stoppingSetup => _('Stopping after this step…', 'يتوقف بعد هذه الخطوة…');
+  String setupPaused(String id) => _('You stopped the setup before $id', 'أوقفتَ الإعداد قبل $id');
+  String get setupPausedLead => _(
+    'The steps before it are done. Resume setup goes on from there.',
+    'الخطوات السابقة منجزة. «متابعة الإعداد» يكمل من هناك.',
+  );
+  String setupStoppedFailed(String id) => _('Stopped: $id failed', 'توقف: فشلت $id');
+  String setupStoppedNeedsYou(String id) => _('Stopped: $id needs you', 'توقف: $id تحتاج إليك');
+  String get setupStoppedLead => _(
+    'Open the step to see why, then retry it, skip it with a reason, or resume.',
+    'افتح الخطوة لترى السبب، ثم أعدها أو تخطَّها مع سبب أو تابِع.',
+  );
+  String get stoppedAt => _('Stopped at', 'توقف عند');
+  String get projectReady => _('The project is ready', 'المشروع جاهز');
+  String get projectReadyLead => _(
+    'Every requirement is met or waived; env.lock and a baseline commit record it.',
+    'كل متطلب متحقق أو متنازَل عنه؛ ويسجّل ذلك env.lock وحفظ أساسي في Git.',
+  );
+
+  // Readiness
+  String readinessTitle(int n) => _('Readiness report $n', 'تقرير الجاهزية $n');
+  String get readyLabel => _('Ready', 'جاهز');
+  String get notReadyLabel => _('Not ready', 'غير جاهز');
+  String get readinessOlder => _('for an earlier plan', 'لخطة سابقة');
+  String readinessStatus(String st) => switch (st) {
+    'ok' => _('OK', 'متحقق'),
+    'waived' => _('Waived', 'متنازَل عنه'),
+    'failed' => _('Failed', 'فشل'),
+    _ => _('Missing', 'ناقص'),
+  };
+
+  // Isolation and detection
+  String get isolation => _('Isolation', 'العزل');
+  String tierLabel(String tier) => tier == 'container' ? _('Container', 'حاوية') : _('Host', 'المضيف');
+  String tierLead(String tier) => tier == 'container'
+      ? _(
+          'The code is mounted into a container; secrets are passed when a process starts, never baked into an image.',
+          'يُربط الكود داخل حاوية؛ وتُمرَّر الأسرار عند بدء العملية، ولا تُحفظ في صورة.',
+        )
+      : _('Commands run on this computer inside the OS sandbox.', 'تعمل الأوامر على هذا الحاسوب داخل عزل النظام.');
+  String isolationSource(String src) => switch (src) {
+    'plan' => _('MIMAR+ raised it', 'رفعه مِعْمار+'),
+    'user' => _('you set it', 'ضبطته أنت'),
+    'project' => _('the project\'s setting', 'إعداد المشروع'),
+    _ => _('the default', 'الافتراضي'),
+  };
+  String get neverLowers => _('NASAQ never lowers isolation on its own.', 'لا يخفّض نسق العزل من تلقاء نفسه.');
+  String get installedNotRunning => _('installed, not running', 'مثبّت ولا يعمل');
+  String get notInstalled => _('not installed', 'غير مثبّت');
+  String get noDistros => _('no distributions', 'لا توزيعات');
+  String sandboxState(String st) => switch (st) {
+    'enforced' => _('OS sandbox: enforced', 'عزل النظام: مُطبَّق'),
+    'unavailable' => _('OS sandbox: unavailable', 'عزل النظام: غير متاح'),
+    _ => _('OS sandbox: not on this system', 'عزل النظام: غير موجود في هذا النظام'),
+  };
+  String get isolationBlockedTitle => _('The container tier can\'t run here yet', 'لا يمكن تشغيل طبقة الحاوية هنا بعد');
+  String get isolationBlockedLead => _(
+    'Neither Docker nor Podman is running. Choose what to do; NASAQ won\'t pick for you.',
+    'لا يعمل Docker ولا Podman. اختر ما تفعله؛ لن يختار نسق عنك.',
+  );
+  String envOptionLabel(String id) => switch (id) {
+    'guide' => _('Install Docker Desktop or Podman, then plan again', 'ثبّت Docker Desktop أو Podman ثم خطّط مجددًا'),
+    'switch_to_host' => _('Use the host tier for this project', 'استخدم طبقة المضيف لهذا المشروع'),
+    'cancel' => _('Cancel the environment setup', 'ألغِ إعداد البيئة'),
+    _ => id,
+  };
+  String get useHostTier => _('Use the host tier', 'استخدام طبقة المضيف');
+  String get useContainerTier => _('Use a container', 'استخدام حاوية');
+  String get keepContainer => _('Keep the container', 'إبقاء الحاوية');
+  String get switchToHostTitle => _('Lower isolation to the host tier?', 'خفض العزل إلى طبقة المضيف؟');
+  String switchToHostBody(bool raisedByPlan) => raisedByPlan
+      ? _(
+          'MIMAR+ asked for a container for this request. On the host tier, commands run on this computer in the OS sandbox. NASAQ does this only because you say so, and records it.',
+          'طلب مِعْمار+ حاوية لهذا الطلب. في طبقة المضيف تعمل الأوامر على هذا الحاسوب داخل عزل النظام. يفعل نسق ذلك لأنك طلبته فقط، ويسجّله.',
+        )
+      : _(
+          'Commands will run on this computer in the OS sandbox instead of a container.',
+          'ستعمل الأوامر على هذا الحاسوب داخل عزل النظام بدل الحاوية.',
+        );
+  String get detectedTitle => _('On this computer', 'على هذا الحاسوب');
+  String get detecting => _('Detecting…', 'جارٍ الاكتشاف…');
+  String get detectAgain => _('Detect again', 'اكتشاف مجددًا');
+  String get checkDrift => _('Check drift', 'فحص الانحراف');
+  String get noLockYet => _('No env.lock yet: nothing to compare.', 'لا يوجد env.lock بعد: لا شيء للمقارنة.');
+  String get noDrift => _('Matches env.lock.', 'يطابق env.lock.');
+  String driftTitle(int n) => _(
+    n == 1 ? '1 difference from env.lock' : '$n differences from env.lock',
+    n == 1 ? 'اختلاف واحد عن env.lock' : '$n اختلافات عن env.lock',
+  );
+  String driftKind(String k) => switch (k) {
+    'changed' => _('Changed', 'تغيّر'),
+    'missing' => _('Missing', 'مفقود'),
+    'stopped' => _('Stopped', 'متوقف'),
+    'unpinned' => _('Unpinned', 'غير مثبّت الإصدار'),
+    _ => k,
+  };
+  String toolSource(String src) => switch (src) {
+    'managed' => _('Managed by NASAQ, for this user', 'يديره نسق، لهذا المستخدم'),
+    'system' => _('Installed on the system', 'مثبّت على النظام'),
+    _ => _('Not found', 'غير موجود'),
+  };
+  String toolSourceShort(String src) => switch (src) {
+    'managed' => _('managed', 'مُدار'),
+    'system' => _('system', 'النظام'),
+    _ => _('missing', 'مفقود'),
+  };
 
   String get on => _('On', 'مفعّل');
   String get off => _('Off', 'متوقف');

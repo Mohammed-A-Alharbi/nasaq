@@ -8,6 +8,7 @@ import 'package:nasaq_desktop/ui/preview/csv_view.dart';
 import 'package:nasaq_desktop/ui/preview/json_view.dart';
 import 'package:nasaq_desktop/ui/preview/markdown_view.dart';
 import 'package:nasaq_desktop/ui/preview/media_view.dart';
+import 'package:nasaq_desktop/ui/workspace/file_explorer.dart';
 
 import 'chat_view_test.dart' show pumpWorkspace;
 import 'fake_link.dart';
@@ -18,9 +19,12 @@ Finder tab(String id) => find.byKey(ValueKey('tab-$id'));
 /// Scrolls the explorer until [path]'s row is built and on screen (a short window shows few rows).
 Future<void> _reveal(WidgetTester tester, String path) async {
   if (row(path).evaluate().isEmpty) {
-    final list = find.ancestor(of: find.byKey(const ValueKey('tree-README.md')), matching: find.byType(Scrollable));
+    final list = find.descendant(of: find.byType(FileExplorer), matching: find.byType(Scrollable));
     if (list.evaluate().isNotEmpty) {
-      await tester.scrollUntilVisible(row(path), -56, scrollable: list.first, maxScrolls: 40);
+      // Files come after the folders: from the top, scroll down until the row is built.
+      tester.state<ScrollableState>(list.first).position.jumpTo(0);
+      await tester.pump();
+      await tester.scrollUntilVisible(row(path), 56, scrollable: list.first, maxScrolls: 40);
     }
   }
   await tester.ensureVisible(row(path));

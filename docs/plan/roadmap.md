@@ -13,13 +13,15 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 10/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 9/9 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 7/7 |
-| [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
+| [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 9/10 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 0/5 |
 | [X Execution prototype (parked)](#x-execution-prototype-parked) | L7 | 3/3 |
 
 ## Needs the owner
 
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
+- **A20** Al-Muassis: what M6 does differently from pipeline.md §8, and what it leaves out (Review, Medium priority)
+- **A21** M6 exit check: one task to a green readiness report on clean Windows 11 and Ubuntu (Action, Medium priority)
 
 ## F Foundations
 
@@ -169,13 +171,16 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | Detection of runtimes, tools, Docker/Podman, WSL2 |  |
-| ⚪ to do | Environment plan, step-by-step apply, resume after crash |  |
-| ⚪ to do | Git init, branch model, .nasaq scaffold, Asas seed |  |
-| ⚪ to do | Managed runtimes (uv Python, pinned Node) |  |
-| ⚪ to do | Hirfa install and pin; connection prompts; MCP start and test |  |
-| ⚪ to do | Isolation tiers (host, container) with fallback |  |
-| ⚪ to do | env.toml, env.lock, readiness report, gate G3 |  |
+| ✅ done | Detection of runtimes, tools, Docker/Podman, WSL2 | nasaq-platform system.rs + nasaq-muassis detect: versions, system vs managed, engines via docker/podman info, WSL distros |
+| ✅ done | Environment plan, step-by-step apply, resume after crash | Only the difference is planned; journal per plan in .nasaq/local/env/; retry and skip one step; an approved plan in progress is continued, not re-planned (ADR 0022) |
+| ✅ done | Git init, branch model, .nasaq scaffold, Asas seed | git init on main, .gitignore with .nasaq/local/, .gitattributes, baseline commit in a new repo; branch-per-task model comes with execution |
+| ✅ done | Managed runtimes (uv Python, pinned Node) | Node: official build with SHA-256 check into <data>/runtimes (real run: 22.24.0); Python through uv (tested with fakes, uv isn't on this PC); Rust, Flutter, Go, Docker, uv are guided with Windows and Linux commands |
+| ✅ done | Hirfa install and pin; connection prompts; MCP start and test | Install from a shipped or NASAQ_HIRAF copy, pin in hiraf.lock; a missing secret ends needs_input with `nasaq connect add`; MCP through the existing connection test (fakes in tests) |
+| ✅ done | Isolation tiers (host, container) with fallback | Container: devcontainer.json, data and cache volumes, real Docker test when Docker runs; no engine blocks G3 with guide / switch to host (confirmed) / cancel, never a silent downgrade |
+| ✅ done | env.toml, env.lock, readiness report, gate G3 | G3 in gates.yaml; policy approves only plans with nothing to install, connect or start; the muassis role diagnoses failures (one call each) |
+| ✅ done | nasaq env commands and the engine protocol's environment commands | engine-protocol.md Environment section; e2e over serve --stdio in apps/cli/tests/env.rs |
+| ✅ done | Canvas: env steps and connection nodes | Desktop Environment view: detection, steps canvas and table, step panel (why, check, live output, diagnosis, retry, skip, guided commands), isolation, G3, Stop after this step, Resume, readiness; init node and G3 pill on the Board; checked against 33 real engine replies |
+| ⚪ to do | Exit check on clean Windows 11 and Ubuntu LTS machines (G1, G2, G3 to a green report) | Shown on this PC in a scratch folder; not yet on clean machines |
 
 ## M7 Existing projects and adoption
 
@@ -184,7 +189,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | Reconcile and drift check |  |
+| 🟡 in progress | Reconcile and drift check | Drift (env.lock vs this computer) done in M6: `nasaq env drift`, `env_drift`; reconcile is still to do |
 | ⚪ to do | Change classification, impact analysis, conflict check |  |
 | ⚪ to do | Delta planning, delta assignment, environment diff |  |
 | ⚪ to do | Adoption of unknown repositories |  |

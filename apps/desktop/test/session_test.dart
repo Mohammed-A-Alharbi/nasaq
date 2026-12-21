@@ -183,7 +183,7 @@ void main() {
       s.alerts.listen(alerts.add);
       s.refreshStages();
       await pumpEvents();
-      expect(s.stages!.map((x) => x.id), ['dummy', 'intake', 'plan', 'assign']);
+      expect(s.stages!.map((x) => x.id), ['dummy', 'intake', 'plan', 'assign', 'init']);
 
       expect(await s.runStage('dummy'), isNull);
       expect(link.sent.last.cmd, 'run_stage');

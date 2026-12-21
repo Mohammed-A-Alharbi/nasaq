@@ -143,13 +143,16 @@ milestones:
     goal: From approved plan to a verified, ready project folder.
     exit: On clean Windows 11 and Ubuntu LTS machines, a task reaches a green readiness report with three approvals.
     items:
-      - { title: "Detection of runtimes, tools, Docker/Podman, WSL2", status: todo }
-      - { title: "Environment plan, step-by-step apply, resume after crash", status: todo }
-      - { title: "Git init, branch model, .nasaq scaffold, Asas seed", status: todo }
-      - { title: "Managed runtimes (uv Python, pinned Node)", status: todo }
-      - { title: "Hirfa install and pin; connection prompts; MCP start and test", status: todo }
-      - { title: "Isolation tiers (host, container) with fallback", status: todo }
-      - { title: "env.toml, env.lock, readiness report, gate G3", status: todo }
+      - { title: "Detection of runtimes, tools, Docker/Podman, WSL2", status: done, note: "nasaq-platform system.rs + nasaq-muassis detect: versions, system vs managed, engines via docker/podman info, WSL distros" }
+      - { title: "Environment plan, step-by-step apply, resume after crash", status: done, note: "Only the difference is planned; journal per plan in .nasaq/local/env/; retry and skip one step; an approved plan in progress is continued, not re-planned (ADR 0022)" }
+      - { title: "Git init, branch model, .nasaq scaffold, Asas seed", status: done, note: "git init on main, .gitignore with .nasaq/local/, .gitattributes, baseline commit in a new repo; branch-per-task model comes with execution" }
+      - { title: "Managed runtimes (uv Python, pinned Node)", status: done, note: "Node: official build with SHA-256 check into <data>/runtimes (real run: 22.24.0); Python through uv (tested with fakes, uv isn't on this PC); Rust, Flutter, Go, Docker, uv are guided with Windows and Linux commands" }
+      - { title: "Hirfa install and pin; connection prompts; MCP start and test", status: done, note: "Install from a shipped or NASAQ_HIRAF copy, pin in hiraf.lock; a missing secret ends needs_input with `nasaq connect add`; MCP through the existing connection test (fakes in tests)" }
+      - { title: "Isolation tiers (host, container) with fallback", status: done, note: "Container: devcontainer.json, data and cache volumes, real Docker test when Docker runs; no engine blocks G3 with guide / switch to host (confirmed) / cancel, never a silent downgrade" }
+      - { title: "env.toml, env.lock, readiness report, gate G3", status: done, note: "G3 in gates.yaml; policy approves only plans with nothing to install, connect or start; the muassis role diagnoses failures (one call each)" }
+      - { title: "nasaq env commands and the engine protocol's environment commands", status: done, note: "engine-protocol.md Environment section; e2e over serve --stdio in apps/cli/tests/env.rs" }
+      - { title: "Canvas: env steps and connection nodes", status: done, note: "Desktop Environment view: detection, steps canvas and table, step panel (why, check, live output, diagnosis, retry, skip, guided commands), isolation, G3, Stop after this step, Resume, readiness; init node and G3 pill on the Board; checked against 33 real engine replies" }
+      - { title: "Exit check on clean Windows 11 and Ubuntu LTS machines (G1, G2, G3 to a green report)", status: todo, note: "Shown on this PC in a scratch folder; not yet on clean machines" }
 
   - id: M7
     title: Existing projects and adoption
@@ -157,7 +160,7 @@ milestones:
     goal: New tasks on existing projects, and adopting unknown repositories safely.
     exit: A hotfix reaches ready in under a minute; an unknown repo is adopted with no file changed before approval.
     items:
-      - { title: "Reconcile and drift check", status: todo }
+      - { title: "Reconcile and drift check", status: in_progress, note: "Drift (env.lock vs this computer) done in M6: `nasaq env drift`, `env_drift`; reconcile is still to do" }
       - { title: "Change classification, impact analysis, conflict check", status: todo }
       - { title: "Delta planning, delta assignment, environment diff", status: todo }
       - { title: "Adoption of unknown repositories", status: todo }

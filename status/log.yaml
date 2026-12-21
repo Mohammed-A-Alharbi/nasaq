@@ -1,6 +1,30 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "M6 Al-Muassis: detection, environment plan, G3, resumable apply, readiness and env.lock, with the desktop Environment view"
+    branch: feat/m6-muassis
+    areas: [L0, L6, L8, desktop, docs]
+    summary: >-
+      New crate nasaq-muassis (L6), stage `init`. It detects runtimes, tools, Docker/Podman and WSL
+      through nasaq-platform. It plans only the difference between MIMAR+ requirements plus
+      .nasaq/env/env.toml and this computer. G3 sits in gates.yaml: policy approves only plans with
+      nothing to install, connect or start, and an agent can't decide its own gate. Apply runs step
+      by step: each step is idempotent with its own check, the journal lives in .nasaq/local/env/,
+      and a single step can be retried or skipped. Steps cover Git, the scaffold, isolation (host, or
+      a container with devcontainer.json and volumes; never a silent downgrade), managed Node
+      (SHA-256 checked), uv Python, guided system tools, Hiraf install and pin, connections that need
+      a secret (needs_input), MCP servers, services, the Asas seed, readiness and env.lock with a
+      baseline commit. The muassis role is available and diagnoses a failed step once. Also new:
+      `nasaq env …`, the protocol's Environment section, drift, and ADR 0022. Real run on this PC:
+      Node 22.24.0 installed per user, Hirfa web pinned, connection skipped, ready; model spend about
+      $0.009. Each step now says which requirement it serves and how it is checked, and `env_stop`
+      (`nasaq env stop`) stops a running setup after its current step. Desktop: an Environment view
+      with the steps canvas and table, a panel per step, the isolation card, G3, Stop and Resume, the
+      readiness report, and the init node with a G3 pill on the Board; Al-Muassis's run button is
+      named for it. All 33 replies of a real engine setup run parse in the desktop app. CI found
+      that Docker set to Windows containers can't run the container tier's Linux images: detection
+      now reads Docker's container OS, and G3 blocks with "Switch Docker Desktop to Linux containers".
+  - date: 2026-12-21
     title: "Landing page: how NASAQ is built and what happens to a task, as animated diagrams"
     branch: feat/site-system-diagram
     areas: [site, docs]

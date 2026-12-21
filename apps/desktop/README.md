@@ -29,7 +29,7 @@ handling and rendering (highlighting, Markdown, PDF pages).
   *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
   system folder dialog (`file_selector`), and typing or pasting a path still works, *Remove from list* (the folder is not touched).
 - **Workspace**, one engine per project, laid out like an editor:
-  - **Start sidebar**: Chat and the views (Board, Requests, Plan, Roles, Activity, Skills, Capabilities, Rules, Settings), then
+  - **Start sidebar**: Chat and the views (Board, Requests, Plan, Assignment, Environment, Roles, Activity, Skills, Capabilities, Rules, Settings), then
     **Files**, the project folder as a tree from `list_dir`. Folders open on demand (one level per
     request), folders first; entries the project's `.gitignore` leaves out are dimmed and italic,
     secret files (per the permission rules) have a lock and never open, links are marked.
@@ -98,7 +98,10 @@ handling and rendering (highlighting, Markdown, PDF pages).
     edge out of the plan stage; a click on either opens the Plan view. MIMAR+ sits under the assign
     stage the same way (its revision, how many waves, the estimate against the cap, stale bricks and
     G2's status; saved as `assign:summary`), with G2's status on the edge out of the assign stage; a
-    click on either opens the Assignment view.
+    click on either opens the Assignment view. The environment plan sits under the init stage
+    (its number, steps done, where a run stopped, ready, G3; saved as `env:summary`), with G3's status
+    on the edge out of the init stage; a click on either, or the init stage's open button, opens the
+    Environment view.
   - **Requests** (Istilam, intake; pipeline.md §5): the requests from `list_tasks`, newest first,
     each with its id, text, status (*Draft*, *Taking in*, *Needs you*, *Ready to plan*, *Failed*),
     size, risk, planning mode, type, source count and a warning with how many sources are flagged;
@@ -221,6 +224,46 @@ handling and rendering (highlighting, Markdown, PDF pages).
       (`diff_assignment`) and marks the changed bricks.
     - The engine doesn't list the model pool yet: the pin dialog offers the routes and the models
       MIMAR+ already uses (all from the pool), or an `assignment` message's `pool` when it has one.
+    - Once G2 is approved the card offers *Open environment*.
+  - **Environment** (Al-Muassis, Stage 3; pipeline.md §8, §14 C7; engine-protocol.md
+    "Environment"): opened from the rail, from the approved G2 card, from the board's environment
+    node, G3 pill or init stage, and from the G3 notice. Everything is the engine's
+    (`get_env_plan`, `get_env_gate`, `get_readiness`, `env_detect`, `get_env`, `env_drift`), kept
+    live from `env.*` events, G3's `gate.*` events, `env_step`, `env_applied` and the `init` stage's
+    `stage_*` messages.
+    - **Detection**: the OS, each runtime and tool with its version and whether NASAQ manages it or
+      the system has it, Docker, Podman and WSL2 (installed, running, distributions) and the OS
+      sandbox; *Detect again*, *Check drift* (differences from `env.lock`).
+    - **Plan**: *Plan the environment* (`env_plan`: from MIMAR+ once G2 approved it, or
+      from `env.toml` when there is no MIMAR+) and *Plan again*. The
+      steps are cards on the pan-and-zoom canvas (minimap, *Fit to view*), in lanes in the order they
+      run (project folder, runtimes and tools, Hiraf, connections and MCP, services, finish), linked in
+      order, each with its change (+ add, ~ fix, = check), state (pending, running, done, failed,
+      skipped, needs you), attempts, evidence or error, and marks for approval, by you, secret,
+      Docker and network. Connection and MCP cards show their test or health. Lane headers drag
+      (`env:<lane>` in the layout). *Table* lists the same steps (↑ ↓ move).
+    - **Side panel**: what the step does, why it is needed (the requirement it serves), wanted and
+      found, how it is checked, what it needs; while it runs, the live output tail; done: its
+      evidence; failed: the error, the output tail and Al-Muassis's diagnosis (cause, suggested fix,
+      commands, confidence; never run for you); needs you: the secret (*Open connections*), or the
+      exact commands for Windows and Linux in Mono, left to right, with a copy button, and the docs.
+      *Retry this step* (`retry_env_step`), *Skip* with a reason (`skip_env_step`; not for done
+      steps, `workspace`, `readiness` or `lock`).
+    - **Isolation**: host or container and why; NASAQ never lowers it on its own. When the plan is
+      blocked (no Docker or Podman for a container tier or a service) the engine's options are shown
+      (install guidance then *Plan again*, *Use the host tier* (confirmed, `set_isolation` with
+      `confirm`), cancel).
+    - **G3**: what the plan adds, fixes and checks, what needs approval or you, the tier, the
+      secrets, what is already there, why *Approve* waits (`blocked`); *Approve environment plan*,
+      *Approve with changes* (leave steps out from their panel, sent as `edits.remove`), *Send back
+      to the assigner* with a reason and *Cancel setup* (confirmed) → `decide_env_gate`.
+      `not_allowed` (an agent deciding, or a blocked plan) says why. G3 waiting raises a lasting
+      notice with *Review environment*.
+    - **Set up**: *Start setup* (`env_apply`), live progress and the running step; a run that stopped
+      at a failed or waiting step says so; a step left `running` in the journal (the engine closed)
+      shows *Resume setup*. At the end the readiness report lists each requirement, its status and
+      evidence, and the project shows *Ready*. *Environment files* shows `env.toml`, `env.lock` and
+      the container definition.
   - **Roles** (pipeline.md §15.1): one card per role from `list_roles`, in order, with its name in
     the app's language and its purpose; the model it is *set to* (`provider:model` or `route:<name>`)
     and where (*This project*, *Your defaults*, *Role default*); the model it *uses now* and the route it
@@ -363,9 +406,13 @@ seconds per Hirfa, works out `setup_status` from the provider, packages, search 
 projects, answers the intake commands from two requests and the planning commands from a plan
 at rev 2 waiting at G1 (with two questions before planning REQ-0002) and the assignment commands
 from MIMAR+ revs 1 and 2 for plan rev 1 (over the $5 cap with two options, one stale brick, one brick
-no Hirfa can build, G2 waiting; the assigner runs again once G1 approves the live plan;
-`tool/fake_requests.dart`, `tool/fake_planning.dart` and `tool/fake_assign.dart`, the same code the
-tests use), keeps the layout
+no Hirfa can build, G2 waiting; the assigner runs again once G1 approves the live plan) and the
+environment commands once G2 approves MIMAR+ (thirteen steps; Node fails once with a diagnosis and
+passes on retry, Rust is a guided install, `FAKE_NASAQ_RUST=1` has it installed, the Supabase
+connection needs its key from Connections, Postgres needs Docker; `FAKE_NASAQ_NO_DOCKER=1` has no
+Docker, `FAKE_NASAQ_CONTAINER=1` has MIMAR+ ask for a container, which then blocks G3 with the
+options) (`tool/fake_requests.dart`, `tool/fake_planning.dart`, `tool/fake_assign.dart` and
+`tool/fake_env.dart`, the same code the tests use), keeps the layout
 in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
 `retry` shows a retry, `slow` streams slowly. Projects it creates live in `FAKE_NASAQ_HOME`
 (default: the temp folder); `FAKE_NASAQ_DISCONNECTED=1` starts without a provider to show onboarding.
@@ -467,19 +514,21 @@ lib/
   main.dart, app.dart     settings load, MaterialApp with the brand theme and locale
   brand/                  copy of brand/flutter/nasaq_theme.dart (keep in step with brand/)
   engine/                 protocol.dart (typed messages and commands; protocol_intake.dart for Istilam,
-                          protocol_plan.dart for Al-Mukhattit),
+                          protocol_plan.dart for Al-Mukhattit, protocol_assign.dart for Al-Muwazzi,
+                          protocol_env.dart for Al-Muassis),
                           engine_link.dart (interface,
                           reply routing by req), engine_process.dart (child process, engine lookup),
                           projects_cli.dart (nasaq project …)
   state/                  settings.dart, projects_model.dart, setup_model.dart, intake_model.dart (requests,
                           sources, G0 gates), plan_model.dart (plan, revisions, edits, proposals, G1),
-                          assign_model.dart (MIMAR+, revisions, pins, options, stale, G2), workspace_session.dart (the reducer), chat_items.dart
+                          assign_model.dart (MIMAR+, revisions, pins, options, stale, G2), env_model.dart
+                          (detection, environment plan, journal, G3, apply, readiness), workspace_session.dart (the reducer), chat_items.dart
   l10n/strings.dart       English and Arabic side by side
-  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, plan, assignment, roles,
+  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, plan, assignment, environment, roles,
                           activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets
-tool/                     fake_engine.dart (with fake_requests.dart, fake_planning.dart, fake_assign.dart), drive_main.dart
+tool/                     fake_engine.dart (with fake_requests.dart, fake_planning.dart, fake_assign.dart, fake_env.dart), drive_main.dart
 test/                     unit and widget tests
 ```
 

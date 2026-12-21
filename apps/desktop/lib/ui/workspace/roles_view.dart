@@ -580,7 +580,7 @@ class _RunPanelState extends State<_RunPanel> {
             FilledButton.icon(
               onPressed: canRun ? _run : null,
               icon: NasaqIcon('play', size: 16, color: canRun ? context.colors.onPrimary : t.textSubtle),
-              label: Text(s.runTestRole),
+              label: Text(widget.role.id == 'test' ? s.runTestRole : s.runRole(widget.role.name(s.isArabic))),
             ),
             if (_error != null) ...[
               const SizedBox(width: NasaqSpace.s3),

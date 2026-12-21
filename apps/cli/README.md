@@ -131,6 +131,7 @@ Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
 `nasaq source list | show | read | search | approve`,
 `nasaq plan [answer | show | validate | revisions | diff | edit | propose | proposals | accept | reject | gate | modes]`,
 `nasaq assign [show | waves | budget | pin | unpin | reassign | stale | revisions | diff | gate]`,
+`nasaq env detect | plan | show | gate | approve | decide | apply | retry | skip | readiness | status | isolation | drift | files`,
 `nasaq stage list | run`, `nasaq role list | set | reset | run`,
 `nasaq route list | set | reset | strategy`, `nasaq sessions`,
 `nasaq skills`, `nasaq events`,
@@ -378,11 +379,49 @@ Policy approves G2 on its own only when there is a cap, every brick has a price,
 the cap, and nothing is unassignable, stale or waiting to be connected; an agent can never decide G2
 on a request it submitted.
 
+## Environment (Al-Muassis)
+
+Once G2 has approved MIMAR+, `nasaq env` sets up the project folder (pipeline.md §8, ADR 0022).
+It works like this:
+1. It detects what this computer has.
+2. It plans only what is missing compared with MIMAR+ and `.nasaq/env/env.toml`. Nothing changes
+   yet; `env.toml` is written from MIMAR+ the first time.
+3. Gate G3 decides. Policy approves it on its own only when nothing is installed, connected or
+   started, and nothing needs a secret.
+4. It applies the steps one at a time.
+
+A step that fails or needs you stops the run; `apply` again (or `retry`) goes on from there, and so
+does a run after a crash.
+
+```text
+nasaq env detect                        # runtimes, tools, Docker/Podman, WSL, with versions
+nasaq env plan [--dry-run]              # the steps; * = needs approval at G3
+nasaq env approve [--remove service:redis] [--comment "…"]
+nasaq env decide send_back --comment "…" | cancel
+nasaq env apply [--no-diagnose]         # each step's result; a failure gets a suggested fix
+nasaq env retry runtime:node | skip tool:flutter --reason "…"
+nasaq env status | readiness [N] | files
+nasaq env isolation [host | container] [--confirm]
+nasaq env drift                         # env.lock compared with this computer now
+```
+
+NASAQ installs only per-user runtimes: Node (the official build, checked against its SHA-256, into
+NASAQ's runtimes folder) and Python through `uv`. Git, uv, Rust, Flutter, Go, Docker, Podman and WSL
+are guided. The step shows the command for Windows and for Linux and waits for you. NASAQ never runs
+an admin install, changes the system PATH or changes your global Git settings. A connection that
+needs a key waits for `nasaq connect add <id>`, which stores the key in the OS keychain.
+
+The container tier writes `.nasaq/env/container/devcontainer.json` and creates the project's
+container with data and cache volumes. Without a running Docker or Podman, G3 offers guidance,
+switching to host, or cancel; NASAQ never lowers the tier on its own. Settings in
+`.nasaq/project.toml`: `isolation = "host" | "container"`, and `[env] auto_approve = false` to make
+every plan wait for you.
+
 ## Pipeline stages
 
 The pipeline turns a request into a ready project in stages (istilam, plan, assign, init; pipeline.md
 §3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it.
-`istilam`, `plan` and `assign` are built (`nasaq task`, `nasaq plan` and `nasaq assign` run them); the others come in later milestones, and the `dummy`
+`istilam`, `plan`, `assign` and `init` are built (`nasaq task`, `nasaq plan`, `nasaq assign` and `nasaq env apply` run them), and the `dummy`
 test stage is there so the whole path can be tried now:
 
 ```text

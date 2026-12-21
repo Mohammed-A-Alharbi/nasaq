@@ -1,6 +1,6 @@
 [package]
 name = "nasaq-platform"
-description = "Operating-system layer: paths, shell, process guard and local sockets"
+description = "Operating-system layer: paths, shell, process guard, local sockets and system detection"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

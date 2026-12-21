@@ -9,6 +9,7 @@ mod daemon;
 mod files_api;
 mod hiraf;
 mod intake;
+mod muassis;
 mod plan;
 mod pricing;
 mod project_api;
@@ -204,6 +205,9 @@ enum Command {
     /// Assign the approved plan with Al-Muwazzi (MIMAR+): models, Hiraf, tools and waves per
     /// brick, the budget and its cheaper options; pin or re-assign bricks and decide gate G2.
     Assign(assign::cli::AssignArgs),
+    /// Set up the project's environment with Al-Muassis: detect what this computer has, plan the
+    /// difference, decide gate G3, apply the steps and read the readiness report.
+    Env(muassis::cli::EnvArgs),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -617,6 +621,7 @@ async fn run() -> Result<()> {
             Some(cmd) => Box::pin(assign::cli::command(&http, cmd)).await,
             None => Box::pin(assign::cli::run(&http, args)).await,
         },
+        Some(Command::Env(args)) => Box::pin(muassis::cli::command(&http, args.cmd)).await,
         Some(Command::Role(cmd)) => role(&http, cmd).await,
         Some(Command::Route(cmd)) => route(cmd),
         Some(Command::Settings(cmd)) => settings(cmd),
