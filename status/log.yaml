@@ -1,6 +1,22 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "Landing page: how NASAQ is built and what happens to a task, as animated diagrams"
+    branch: feat/site-system-diagram
+    areas: [site, docs]
+    summary: >-
+      Two new diagrams on the landing page, in Arabic and English, Night and Day. "How NASAQ is
+      built" maps the device (desktop and terminal apps on one engine, installed Hiraf, the project's
+      .nasaq/ folder, the privacy setting, the OS keychain, local models, containers for your own
+      SearXNG and, coming, project isolation, then Windows and Linux) against the outside (Hiraf
+      packages and MCP servers, model providers, Wasla services), with dots moving along the lines;
+      every box is a button that explains itself in a side panel. "What happens to a task" replaces
+      the static stage cards with a step player (play, pause, previous, next, or pick a step) from
+      the request through Istilam, Al-Mukhattit, G1, Al-Muwazzi and G2 to Al-Muassis and building,
+      which are marked Coming, with the rules that hold at each step. Reduced motion turns the
+      movement off; the stale "only the test role runs" copy is fixed. Tests check every box, line,
+      step and rule in both languages, statuses against the roadmap, the player, and rendering.
+  - date: 2026-12-21
     title: "Routes filled from whatever models are connected; route strategy; default cost cap; owner items decided"
     branch: feat/auto-routes
     areas: [L1, L5, L8, desktop, hub, docs]
