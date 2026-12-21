@@ -1,6 +1,20 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "Landing page: onboarding, features explained, model-agnostic message, benchmarks"
+    branch: feat/site-onboarding
+    areas: [site, docs]
+    summary: >-
+      apps/site now leads with the model-agnostic message (any provider, a model per role, skills that
+      ask for an ability, not a model, and how a job picks local, self-hosted or cloud), then a
+      six-step Get started with copyable PowerShell and bash commands (install, provider add, open a
+      project or the desktop app, permission modes, search engines, Hiraf and MCP import), thirteen
+      feature cards in five groups, each naming its command or desktop screen, and the two benchmark
+      rounds from benchmarks.md §6 with their conditions. Hiraf and Wasla are marked available, with
+      the seven built-in Hiraf and their connections. Arabic and English, Night and Day, checked in
+      screenshots at phone and desktop widths. New tests check every step and feature has its copy,
+      every nasaq subcommand on the page is in the CLI README, and the benchmark numbers match §6.
+  - date: 2026-12-21
     title: Getting-started checklist; skills shipped with releases; one-folder packaging
     branch: feat/onboarding
     areas: [L2, L8, scripts, release, docs]
