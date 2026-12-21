@@ -107,6 +107,11 @@ pub struct ModelSpec {
     /// The date (YYYY-MM-DD) the price was last checked against that page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub price_checked: Option<String>,
+    /// `false` for models that refuse a forced tool call (`tool_choice` naming a tool), such as
+    /// Claude Opus 5.5: structured output then asks with `auto` and checks that the call came
+    /// (ADR 0019). Unset means forcing works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forced_tool_choice: Option<bool>,
 }
 
 /// Metadata a provider's `/models` endpoint returned for one model.
@@ -257,6 +262,11 @@ impl ProviderManifest {
     /// The manifest's entry for `model`: an exact ID first, then the most specific pattern.
     pub fn model_spec(&self, model: &str) -> Option<&ModelSpec> {
         best_match(self.models.iter().map(|m| (m.id.as_str(), m)), model)
+    }
+
+    /// Whether `model` accepts a forced tool call (true unless its entry says otherwise).
+    pub fn forced_tool_choice(&self, model: &str) -> bool {
+        self.model_spec(model).and_then(|m| m.forced_tool_choice).unwrap_or(true)
     }
 }
 

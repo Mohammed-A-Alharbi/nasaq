@@ -1,0 +1,8 @@
+id = "p01"
+mode = "lamha"
+kind = "hotfix"
+repo = "shop-api"
+sources = []
+text = """
+Orders pagination skips the first page: `GET /orders?page=1` returns items 21-40. Pages start at 1. Fix it and add a regression test.
+"""

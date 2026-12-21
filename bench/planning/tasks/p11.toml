@@ -1,0 +1,8 @@
+id = "p11"
+mode = "mufassal"
+kind = "module"
+repo = "shop-api"
+sources = []
+text = """
+Add a returns module: customers request a return within 30 days of delivery, staff approve or reject it, approved returns create a refund record and restock the items. Email notifications on each step.
+"""

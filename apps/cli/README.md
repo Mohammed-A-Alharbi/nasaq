@@ -128,7 +128,9 @@ and `sudo -n`, and gives you the command when a password is needed.
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
 `nasaq project new | list | add | open | remove`, `nasaq task [list | show]`,
-`nasaq source list | show | read | search | approve`, `nasaq stage list | run`, `nasaq role list | set | reset | run`,
+`nasaq source list | show | read | search | approve`,
+`nasaq plan [answer | show | validate | revisions | diff | edit | propose | proposals | accept | reject | gate | modes]`,
+`nasaq stage list | run`, `nasaq role list | set | reset | run`,
 `nasaq route list | set | reset`, `nasaq sessions`,
 `nasaq skills`, `nasaq events`,
 `nasaq serve --stdio`, `nasaq doctor`.
@@ -274,11 +276,53 @@ Files that look like secrets (`.env`, keys) are refused, never copied. Lines in 
 instruct an AI are listed as suspicious, never followed. Agents read sources with the `source_read` and
 `source_search` tools.
 
+## Plans (Al-Mukhattit)
+
+`nasaq plan` turns a request intake made ready into a MIMAR plan ([mimar.md](../../docs/plan/mimar.md)):
+it asks only blocking questions (none in Lamha), plans Asas (pillar 0) when the project has no
+foundation yet, decomposes the request down to bricks with the `mukhattit` role's model, runs the MIMAR
+validator and sends its errors back, and in Mufassal and Shamil runs a critic pass. The result is a
+revision in `.nasaq/plans/` (ADR 0018) and gate G1. A later request is added to the plan as a patch.
+
+```text
+nasaq plan                              # the newest ready request; questions asked here
+nasaq plan REQ-0003 --mode mufassal     # lamha | mujaz | mufassal | shamil (default: the request's)
+nasaq plan REQ-0003 --skip-questions    # no questions: the planner records assumptions
+nasaq plan answer REQ-0003 --answer Q1="Per account" --skip Q2   # or --skip-all
+nasaq plan show [REQ-0003 | --rev 4] [--tree | --md | --json]
+nasaq plan validate [--rev 4 | --file plan.yaml]
+nasaq plan revisions                    # newest first, with cause and validator counts
+nasaq plan diff 3 4
+nasaq plan edit patch.yaml              # add / update / move / supersede, as a new revision
+nasaq plan propose "Split the rate-limit brick" [--node 1.2.1.3]
+nasaq plan proposals | accept P-0001 | reject P-0001 --comment "…"
+nasaq plan gate                         # where G1 stands
+nasaq plan gate approve | send-back --comment "…" | cancel
+nasaq plan gate approve-with-edits --patch patch.yaml
+nasaq plan modes                        # the four modes and their limits
+```
+
+A patch file (YAML or JSON) is a list of operations; nothing is ever deleted and codes are never reused:
+
+```yaml
+summary: Split the rate-limit brick
+ops:
+  - { op: add, parent: "1.2.1", ref: a, node: { type: brick, title: "…", kind: code, … } }
+  - { op: update, code: "1.2.1.4", set: { depends_on: ["@a"] } }
+  - { op: supersede, code: "1.2.1.3", reason: "Split into 1.2.1.5 and 1.2.1.6" }
+```
+
+A revision with validator errors is saved as a draft and never becomes the live plan. Policy approves
+G1 on its own only for a Lamha plan whose bricks are all low risk; an agent can never decide G1 on a
+request it submitted. The modes are data: a project changes or adds them in `.nasaq/planning-modes.toml`.
+The planner runs on the model bound to `mukhattit` (`nasaq role set mukhattit anthropic:claude-opus-5-5`),
+else on the mode's route (`fast` for Lamha, `balanced` for Mujaz, `smart` for Mufassal and Shamil).
+
 ## Pipeline stages
 
 The pipeline turns a request into a ready project in stages (istilam, plan, assign, init; pipeline.md
 §3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it.
-`istilam` is built (it is what `nasaq task` runs); the others come in later milestones, and the `dummy`
+`istilam` and `plan` are built (`nasaq task` and `nasaq plan` run them); the others come in later milestones, and the `dummy`
 test stage is there so the whole path can be tried now:
 
 ```text

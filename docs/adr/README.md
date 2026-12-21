@@ -33,3 +33,5 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 | [0015](0015-benchmark-harness.md) | Benchmarks: fixtures in `bench/`, scored by `cargo xtask bench` | accepted |
 | [0016](0016-thmanyah-packed-font.md) | Thmanyah on the landing page as packed (scrambled) copies, never font files | accepted |
 | [0017](0017-intake-source-storage.md) | Intake keeps the source index committed and the copies in `.nasaq/local/` | accepted |
+| [0018](0018-plan-storage.md) | Plans live in `.nasaq/plans/`: the live plan, every revision, proposals and G1 | accepted |
+| [0019](0019-structured-output-without-forced-tool-choice.md) | Structured output on models that refuse a forced tool call | accepted |

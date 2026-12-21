@@ -1,0 +1,8 @@
+id = "p05"
+mode = "lamha"
+kind = "config"
+repo = "dash-web"
+sources = []
+text = """
+Add a `lang` switch link in the header that toggles dir and lang between ar/rtl and en/ltr on the html element.
+"""

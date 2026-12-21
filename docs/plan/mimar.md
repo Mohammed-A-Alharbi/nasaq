@@ -10,8 +10,8 @@
 |---|---|
 | **Status** | Method specification v1.1 (adapted to the NASAQ pipeline; v1.0 was the standalone method) |
 | **Part of** | NASAQ (نَسَق). Stage 1 of the pipeline, Al-Mukhattit, writes MIMAR; Stage 2, Al-Muwazzi, writes MIMAR+ |
-| **Machine format** | `.nasaq/mimar/mimar.yaml` (schema `mimar: 1`) |
-| **Human format** | `.nasaq/mimar/MIMAR.md` (generated) + brick cards + exports |
+| **Machine format** | `.nasaq/plans/mimar.yaml` (schema `mimar: 1`; revisions in `.nasaq/plans/revisions/`, ADR 0018) |
+| **Human format** | `.nasaq/plans/MIMAR.md` (generated) + brick cards + exports |
 | **Validator** | `nasaq-mimar` crate (Rust, L4). Replaces the `mimar.py` reference validator |
 | **Related** | [`pipeline.md`](pipeline.md) §6 (planner), §7 (MIMAR+), §13 (editing), §14 (canvas) |
 
@@ -344,7 +344,7 @@ to Step 5 a limited number of times, then returns `NeedsInput`.
 
 ### Step 8 — Emit
 
-| File (under `.nasaq/mimar/`) | Purpose |
+| File (under `.nasaq/plans/`, ADR 0018) | Purpose |
 |---|---|
 | `mimar.yaml` | Source of truth (machine-readable), one revision per change |
 | `MIMAR.md` | Generated readable plan: summary, tree, cycles, dictionary, risks, questions |
@@ -352,6 +352,9 @@ to Step 5 a limited number of times, then returns `NeedsInput`.
 | `exports/mimar.csv` | Import into Jira, Linear, GitHub Projects, Azure Boards, or a spreadsheet |
 | `exports/mimar.mmd` | Mermaid diagrams: WBS tree and dependency graph |
 | `exports/mimar.json` | Same as YAML, for tools and APIs |
+
+Written today: `mimar.yaml`, `MIMAR.md` and one file per revision under `revisions/`. Brick cards
+and the exports come later; the engine protocol's `get_plan` already gives the plan as JSON.
 
 ### Planning modes and proportionality
 
@@ -422,8 +425,9 @@ Actual turns, cost and review minutes are written back to each Brick's events fo
 
 ## 11. Using MIMAR inside NASAQ
 
-- **Terminal:** `nasaq plan "<task>" --attach spec.pdf` runs intake and planning and writes
-  `.nasaq/mimar/mimar.yaml` (planned for M4; see the roadmap).
+- **Terminal:** `nasaq task "<task>" -a spec.pdf` runs intake, then `nasaq plan` runs Al-Mukhattit and
+  writes `.nasaq/plans/mimar.yaml` and `MIMAR.md` (ADR 0018); `nasaq plan show`, `diff`, `edit`,
+  `propose` and `gate` work on the plan from there.
 - **Desktop:** Al-Lawha, the canvas, shows the tree, waves, gates and the live Brick lifecycle, and is
   where plans are edited (pipeline.md §13–14).
 - Each Brick card becomes an agent task: the context pack feeds the context engine, the touch set feeds

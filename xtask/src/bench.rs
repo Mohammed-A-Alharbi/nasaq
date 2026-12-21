@@ -95,8 +95,10 @@ pub fn main(root: &Path, args: &[String]) -> ExitCode {
         Some("selftest") => selftest(root, &args[1..]),
         Some("run") => parse_run(args).and_then(|o| run(root, &o)),
         Some("report") => report(root),
+        Some("plan") => crate::bench_plan::main(root, &args[1..]),
         _ => Err("usage: cargo xtask bench selftest [suite…] | run --agent nasaq|claude [--model M] \
-                  [--suite all|b01,b02] [--runs N] [--keep] [--max-cost USD] [--program PATH] | report"
+                  [--suite all|b01,b02] [--runs N] [--keep] [--max-cost USD] [--program PATH] | report \
+                  | plan [--tasks all|p01,p02] [--model provider:model] [--max-cost USD] [--program PATH] [--label TEXT] [--run STAMP]"
             .into()),
     };
     match result {
@@ -419,7 +421,7 @@ fn read_stream(agent: Agent, path: &Path, m: &mut Metrics) -> String {
     answer
 }
 
-fn stamp() -> String {
+pub(crate) fn stamp() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     // UTC date-time from Unix seconds (civil-from-days).
     let days = (secs / 86_400) as i64;

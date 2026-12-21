@@ -1,0 +1,8 @@
+id = "p17"
+mode = "shamil"
+kind = "new-product"
+repo = ""
+sources = []
+text = """
+Build a self-hosted team wiki: pages in Markdown with history, full-text search in Arabic and English, page permissions per group, comments, and an API for other tools. Single binary, SQLite, runs on a small VPS.
+"""

@@ -1,0 +1,8 @@
+id = "p02"
+mode = "lamha"
+kind = "tweak"
+repo = "dash-web"
+sources = []
+text = """
+The usage bar on the dashboard is hard-coded blue (#3366ff) in js/usage.js. Use the --primary token instead.
+"""

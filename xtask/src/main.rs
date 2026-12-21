@@ -5,6 +5,7 @@
 //! each problem so the fix is easy to find.
 
 mod bench;
+mod bench_plan;
 mod status;
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -1,0 +1,8 @@
+id = "p13"
+mode = "mufassal"
+kind = "security"
+repo = "shop-api"
+sources = []
+text = """
+Harden authentication: rate-limit login per IP and per account, lock accounts after 10 failures for 15 minutes, hash passwords with scrypt (migrating existing hashes on next login), and add audit logging of auth events.
+"""

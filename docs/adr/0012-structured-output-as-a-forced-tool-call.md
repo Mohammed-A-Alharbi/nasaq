@@ -1,6 +1,6 @@
 # ADR 0012 — Structured output as a forced tool call, checked with JSON Schema
 
-**Status:** accepted · 2026-12-20
+**Status:** accepted · 2026-12-20 · amended by [ADR 0019](0019-structured-output-without-forced-tool-choice.md)
 
 ## Context
 Roles (pipeline.md §15) must return output that matches a schema (`mimar.v1`, the test role's

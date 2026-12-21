@@ -199,8 +199,21 @@ pub async fn run(
     model: Option<&str>,
     on_update: impl FnMut(RoleUpdate),
 ) -> Result<Outcome> {
+    run_def(http, root, nasaq_roles::get(id)?, input, model, json!({}), on_update).await
+}
+
+/// Runs the role definition `def` (a step of a role, or a role with its default changed) like
+/// [`run`]; `extra` is added to the `role.finished` payload (the planner's `step`).
+pub async fn run_def(
+    http: &reqwest::Client,
+    root: &Path,
+    def: RoleDef,
+    input: &str,
+    model: Option<&str>,
+    extra: Value,
+    on_update: impl FnMut(RoleUpdate),
+) -> Result<Outcome> {
     let cfg = Config::load()?;
-    let def = nasaq_roles::get(id)?;
     let mut request = Bindings::default();
     if let Some(m) = model {
         request.roles.insert(def.id.clone(), Binding::parse(m).map_err(|e| anyhow!(e))?);
@@ -241,6 +254,9 @@ pub async fn run(
     match &run {
         Ok(r) => payload["attempts"] = json!(r.attempts),
         Err(e) => payload["error"] = json!(e.to_string()),
+    }
+    if let (Some(p), Some(x)) = (payload.as_object_mut(), extra.as_object()) {
+        p.extend(x.clone());
     }
     record(NewEvent::new("role.finished").payload(payload));
     Ok(Outcome { run, resolved, cost_usd })

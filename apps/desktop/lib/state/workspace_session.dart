@@ -7,6 +7,7 @@ import '../engine/engine_link.dart';
 import '../engine/protocol.dart';
 import 'chat_items.dart';
 import 'intake_model.dart';
+import 'plan_model.dart';
 import 'setup_model.dart';
 
 /// Where the engine process is.
@@ -109,6 +110,12 @@ final class GateAlert extends WorkspaceAlert {
   final SourceGate gate;
 }
 
+/// Gate G1: the plan waits for a decision.
+final class PlanGateAlert extends WorkspaceAlert {
+  const PlanGateAlert(this.gate);
+  final PlanGate gate;
+}
+
 /// One open project: its engine, conversation and lists. Messages go through [apply].
 class WorkspaceSession extends ChangeNotifier {
   WorkspaceSession({required this.projectName, required this.projectPath, required this._connect});
@@ -188,6 +195,10 @@ class WorkspaceSession extends ChangeNotifier {
 
   /// Requests and their sources (Istilam), over this engine; its changes notify this session too.
   late final intake = IntakeModel(_request, onGate: (g) => _alert(GateAlert(g)))..addListener(_notify);
+
+  /// The project's plan (Al-Mukhattit): revisions, questions, proposals and G1, over this engine;
+  /// its changes notify this session too.
+  late final plan = PlanModel(_request, onGate: (g) => _alert(PlanGateAlert(g)))..addListener(_notify);
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -460,7 +471,10 @@ class WorkspaceSession extends ChangeNotifier {
       case EventsMessage():
         m.items.forEach(_addEvent);
       case EventMessage():
-        if (_addEvent(m.item)) intake.onEvent(m.item);
+        if (_addEvent(m.item)) {
+          intake.onEvent(m.item);
+          plan.onEvent(m.item);
+        }
       case StagesMessage():
         stages = m.items;
       case StageStarted():
@@ -477,6 +491,7 @@ class WorkspaceSession extends ChangeNotifier {
           ..questions = m.questions
           ..error = m.error
           ..finishedAt = DateTime.now();
+        plan.apply(m);
       case RolesMessage():
         roles = m.items;
       case RoutesMessage():
@@ -519,9 +534,21 @@ class WorkspaceSession extends ChangeNotifier {
         intake.apply(m);
       case SourceTextMessage() || SourceHitsMessage():
         break;
+      case PlanMessage() ||
+          PlanQuestionsMessage() ||
+          PlanRevisionsMessage() ||
+          PlanGateMessage() ||
+          PlanProposalMessage() ||
+          PlanProposalsMessage() ||
+          PlanningModesMessage():
+        plan.apply(m);
+      case PlanValidationMessage() || PlanDiffMessage() || PlanEditedMessage():
+        break;
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
-      case ErrorMessage() || OkMessage() || UnknownMessage():
+      case ErrorMessage():
+        plan.apply(m);
+      case OkMessage() || UnknownMessage():
         break;
     }
     _notify();
@@ -1053,6 +1080,9 @@ class WorkspaceSession extends ChangeNotifier {
     _alerts.close();
     setup.dispose();
     intake
+      ..removeListener(_notify)
+      ..dispose();
+    plan
       ..removeListener(_notify)
       ..dispose();
     super.dispose();

@@ -93,8 +93,9 @@ to the service is a later step.
 | `layout` | `req`, `layout`: `{"schema":1,"nodes":{"<id>":{"x","y"}},"viewport":{"x","y","zoom"}}` | Reply to `get_layout`: the canvas layout from `.nasaq/canvas/layout.json` (defaults when missing) |
 | `rules` | `req`, `items`: `[{"scope","kind","name","path","exists","truncated","starter","inherit"?}]`. `scope: default` items are your defaults for every project, beside `config.json`: `NASAQ.md` and `policy.toml`. `scope: project` items are this project's: `kind` is `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, all read when present, after the default NASAQ.md), `policy` (`.nasaq/policy.toml`, adds to the default rules; `inherit: false` when it ignores them) or `project` (`.nasaq/project.toml`). `starter`: `write_rule` can create it from a starter; `truncated`: longer than the agent reads | Reply to `list_rules` |
 | `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events`; a finished request's events are in the log before its `request_finished` is sent |
+| Planning messages | see [Planning](#planning-al-mukhattit) | `plan`, `plan_questions`, `plan_validation`, `plan_revisions`, `plan_diff`, `plan_edited`, `plan_proposal`, `plan_proposals`, `plan_gate`, `planning_modes` |
 | `ok` | `req` | A command without a list reply succeeded |
-| `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed |
+| `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch was made against a revision that is no longer live |
 
 ## Front end → engine
 
@@ -141,7 +142,7 @@ to the service is a later step.
 | `subscribe_events` | `after` (optional `seq`; default: only new events) | → `ok`, then `event` messages until `unsubscribe_events` (also while busy) |
 | `unsubscribe_events` | | → `ok` |
 | `list_stages` | | → `stages` (also while busy) |
-| `run_stage` | `stage` (an available stage id: `istilam` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
+| `run_stage` | `stage` (an available stage id: `istilam`, `plan` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
 | `list_roles` | | → `roles` (also while busy) |
 | `list_routes` | | → `routes` (also while busy) |
 | `set_role` | `role`, `binding` (`provider:model`, `route:<name>`, or `null` for the default), `scope` (`global`, default, or `project`) | → `ok` with `from` (the previous value); recorded as `role.binding_changed` |
@@ -157,6 +158,7 @@ to the service is a later step.
 | `get_layout` | | → `layout` (also while busy) |
 | `save_layout` | `layout` | → `ok`; written atomically to `.nasaq/canvas/layout.json` (also while busy) |
 | `events` | `after` (seq, default 0), `limit` (default 200) | → `events` |
+| Planning commands | see [Planning](#planning-al-mukhattit) | `plan_request`, `answer_plan_questions`, `get_plan`, `validate_plan`, `list_plan_revisions`, `diff_plan`, `edit_plan`, `propose_plan_edit`, `list_plan_proposals`, `accept_plan_proposal`, `reject_plan_proposal`, `get_plan_gate`, `decide_plan_gate`, `list_planning_modes` |
 | `shutdown` | | Saves and exits |
 
 ## Intake (Istilam)
@@ -188,6 +190,152 @@ are read without asking; the rest wait at G0 like under `ask`.
 
 Events in the folder's log: `intake.request_created`, `intake.source_added`, `intake.source_read`,
 `intake.source_gate` (with `decision`: `approved`, `declined`, `waiting`) and `intake.classified`,
+besides the stage's `stage.*` events.
+
+## Planning (Al-Mukhattit)
+
+The planner stage `plan` (pipeline.md §6) turns a request that intake made ready into a MIMAR plan
+([mimar.md](mimar.md)), and gate G1 approves it. A project has **one plan**; every change to it (a
+planner run, a manual edit, an accepted AI proposal, an edit at G1) makes a new **revision** with a
+parent, a cause and an author. A revision with validator errors is saved as a **draft** and never
+becomes the live plan. Files (ADR 0018):
+
+| File | What |
+|---|---|
+| `.nasaq/plans/mimar.yaml` | The live plan: the newest revision with no validator errors |
+| `.nasaq/plans/MIMAR.md` | The live plan as a readable document (generated) |
+| `.nasaq/plans/revisions/rev-NNNN.yaml` | Every revision, drafts included; never changed after it is written |
+| `.nasaq/plans/proposals/P-NNNN.yaml` | AI edit proposals and what became of them |
+| `.nasaq/plans/gates.yaml` | Gate G1 decisions, oldest first |
+| `.nasaq/requests/REQ-NNNN/questions.yaml` | The planner's clarifying questions, answers and skips |
+
+All are committed (they hold no source text); all are written atomically.
+
+### The plan (JSON, same keys as `mimar.yaml`)
+
+```jsonc
+{
+  "mimar": 1,
+  "meta": {
+    "rev": 3, "parent_rev": 2,            // parent_rev is null for rev 1
+    "request": "REQ-0007",                // the request this revision belongs to
+    "mode": "mufassal",                   // lamha | mujaz | mufassal | shamil
+    "state": "valid",                     // valid | draft (draft: has validator errors)
+    "planner": { "role": "mukhattit@1", "model": "anthropic:claude-opus-5-5",
+                 "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "calls": 3 },  // null unless a planner wrote it
+    "validator": { "errors": 0, "warnings": 2 },
+    "cause": { "kind": "planner", "by": "role:mukhattit", "summary": "…", "proposal": null },
+             // kind: planner | edit | proposal | gate_edit; by: user:<name>, agent:<name>, role:mukhattit
+    "created_unix": 1766300000
+  },
+  "project": {
+    "title": "…", "vision": "…",
+    "outcomes": [{ "id": "O1", "text": "…", "metric": "…" }],
+    "constraints": ["…"], "non_goals": ["…"],
+    "assumptions": ["…"],                 // includes each skipped question's default
+    "open_questions": ["…"],
+    "sources": [{ "id": "SRC1", "path": "…", "gives": "…" }],
+    "risks": [{ "text": "…", "mitigation": "…" }]
+  },
+  "cycles": [{ "id": "C1", "goal": "…", "review_capacity_min": 600, "bricks": ["1.1.1.1", "…"] }],
+  "tree": [ /* nodes, below */ ]
+}
+```
+
+A **node**: `id` (the WBS code, `1.2.1.3`; Pillar 0 is Asas), `type` (`pillar`, `feature`,
+`story`, `brick`), `title`, `status` (`draft`, `ready`, `dispatched`, `building`, `verifying`,
+`in_review`, `done`, `blocked`, `rework`, `superseded`), `description?`, `superseded_reason?`,
+`moved_from?` (the old parent's code, after a move), `rolling_wave?` (bool: may stop above bricks),
+`children` (nodes of the next level). By type:
+
+| Type | Fields |
+|---|---|
+| `pillar` | `asas` (bool, only on `0`), `outcomes` (`["O1"]`) |
+| `feature` | `priority` (`must`, `should`, `could`, `wont`), `value` |
+| `story` | `statement` (user story or enabler), `acceptance` (`[{"text","check?"}]`, Given/When/Then) |
+| `brick` | `kind` (`code`, `test`, `doc`, `design`, `research`, `spike`, `infra`, `data`, `review`), `deliverable`, `acceptance` (`[{"text","check?"}]`), `context` (`{"files","sources","contracts","notes"}`), `touches`, `depends_on` (codes), `follows?` (a done brick it fixes), `hints` (`{"needs","suggested_role"}`), `risk` (`low`, `medium`, `high`, `critical`), `human_gate` (`none`, `review`, `approve_before`, `approve_after`, or a list such as `["approve_before","review"]`), `estimate` (`{"ai_turns","review_min","human_hours","confidence"}`) |
+
+**Validation** (`validation` below): `{ "errors", "warnings", "findings": [{ "rule", "severity",
+"node", "message", "hard?" }] }`; `rule` is a stable id from mimar.md §9 (`E01`…`E09`,
+`W01`…`W09`), `severity` is `error` or `warning`, `node` a code, `project`, a cycle id or `null`,
+`hard: true` on a W01 above 60 review minutes. Findings are sorted: errors first, then by rule,
+then by node.
+
+### Patches
+
+Manual edits, AI proposals and edits at G1 are all patches against the live revision:
+
+```jsonc
+{ "patch": 1, "base_rev": 3, "summary": "Split the rate-limit brick", "ops": [
+  { "op": "add", "parent": "1.2.1", "ref": "a", "node": { "type": "brick", "title": "…", "…": "…" } },
+  { "op": "update", "code": "1.2.1.4", "set": { "depends_on": ["@a"], "estimate": { "…": "…" } } },
+  { "op": "move", "code": "1.2.1.4", "to": "1.3.2" },
+  { "op": "supersede", "code": "1.2.1.3", "reason": "Split into 1.2.1.5 and 1.2.1.6" }
+] }
+```
+
+- `add`: `parent` is a code, or `null` for a pillar; `node` may carry `children`. The engine gives
+  the next free code under the parent (codes are never reused, superseded ones included); `ref`
+  names it for later ops in the same patch as `@<ref>` (in `parent`, `code`, `depends_on`).
+- `update`: `set` replaces fields (`null` removes an optional one); never `id`, `type` or
+  `children`. `code: "project"` updates the project block; `code: "cycles"` with
+  `set: {"cycles": […]}` replaces the cycles.
+- `move`: to a parent of the right level; the node keeps its code and records `moved_from`.
+- `supersede`: marks the node and everything under it `superseded` with the `reason`. Nothing is
+  ever deleted.
+- Bricks that are `dispatched` or later are frozen: a patch that changes one gives rule `E09`.
+- `base_rev` (optional, default the live revision) must be the live revision, else `error` with
+  code `conflict`. An op that can't apply (unknown code, wrong level) is an `error` (code `failed`)
+  and nothing is saved. A patch that applies but breaks a rule is saved as a draft revision.
+
+**Diff** between two revisions: `{ "from", "to", "added": [{"code","type","title","parent"}],
+"changed": [{"code","fields": [{"field","from","to"}]}], "moved": [{"code","from","to"}],
+"superseded": [{"code","reason"}], "other": [{"field","from","to"}] }`; `other` holds the project
+block and cycles as dotted paths (`project.vision`, `cycles.C1.goal`).
+
+### Commands
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `plan_request` | `request` (`REQ-0003`), `mode?` (`auto`, `lamha`, `mujaz`, `mufassal`, `shamil`; default the request's `planning_mode`), `clarification?` (`ask`, `skip`; default the request's), `feedback?` (text the planner must take into account) | → `ok` with `run`, then `stage_started`, `stage_progress`…, and either `plan_questions` + `stage_finished` (`needs_input`), or `stage_finished` (`done`) + `plan` (the new revision) + `plan_gate`, or `stage_finished` (`failed`) + `error` (code `failed`). Shares the one-stage-at-a-time slot (`busy`). Also while busy. With a live plan already in place, the planner adds to it (a delta revision), it doesn't start over |
+| `answer_plan_questions` | `request`, `answers?` (`{"Q1": "text"}`), `skip?` (`["Q2"]` or `true` for all) | Records the answers; every question not answered counts as skipped, and its `default` goes into `project.assumptions`. Then plans like `plan_request` (same messages) |
+| `get_plan` | `rev?` (default the live revision; the newest draft when there is no live one), `format?` (`json`, `markdown`, `tree`) | → `plan` |
+| `validate_plan` | `rev?`, or `plan` (a plan object to check without saving) | → `plan_validation` |
+| `list_plan_revisions` | | → `plan_revisions` |
+| `diff_plan` | `from`, `to` (revision numbers) | → `plan_diff` |
+| `edit_plan` | `patch`, `by?` (default `user:local`) | Applies the patch → `plan_edited`; `error` (`conflict`, `failed`) when it can't |
+| `propose_plan_edit` | `instruction` (text), `nodes?` (codes the instruction is about) | Asks the planner for a patch → `ok`, then `plan_proposal` (status `open`), or `error` (code `failed`). Nothing changes until it is accepted. Shares the stage slot |
+| `list_plan_proposals` | `status?` (`open`, `accepted`, `rejected`, `stale`) | → `plan_proposals` |
+| `accept_plan_proposal` | `id` (`P-0002`) | Applies the proposal's patch on the live revision → `plan_edited`; a proposal made on an older revision is re-validated first and applied if its ops still fit, else `error` (`conflict`) and the proposal becomes `stale` |
+| `reject_plan_proposal` | `id`, `comment?` | → `ok`; the proposal is kept as `rejected` |
+| `get_plan_gate` | `request?` (default the live plan's request) | → `plan_gate` |
+| `decide_plan_gate` | `decision` (`approve`, `approve_with_edits`, `send_back`, `cancel`), `request?`, `comment?` (required for `send_back`), `patch?` (required for `approve_with_edits`), `by?` (default `user:local`), `replan?` (bool, default true: `send_back` starts the planner again with the comment as `feedback`) | → `plan_gate`. `approve_with_edits` applies the patch first (it must leave no errors) and approves the new revision. `send_back` with `replan` then sends the `plan_request` messages. A draft (errors) can't be approved. An agent can never decide G1 on a request it submitted: `error` with code `not_allowed` |
+| `list_planning_modes` | | → `planning_modes` (also while busy) |
+
+All of them work while a chat request runs.
+
+### Messages
+
+| `type` | Fields | When |
+|---|---|---|
+| `plan` | `req`, `rev` (`null` when there's no plan yet), `live_rev` (`null` when nothing is live), `state` (`valid`, `draft`), `request`, `gate` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `plan` (the plan object, or `null`), `validation`, `markdown?`, `tree?` (with `format`) | Reply to `get_plan`, and after a planner run |
+| `plan_questions` | `req?`, `request`, `mode`, `limit` (the mode's most questions), `questions`: `[{"id","text","why","default"}]` (`default`: the assumption used if it's skipped) | The planner needs answers; the stage then finishes `needs_input` with the same questions |
+| `plan_validation` | `req`, `rev` (`null` for a `plan` object), `validation` | Reply to `validate_plan` |
+| `plan_revisions` | `req`, `live_rev`, `items`: `[{"rev","parent_rev","request","state","errors","warnings","cause","created_unix","live"}]`, newest first | Reply to `list_plan_revisions` |
+| `plan_diff` | `req`, the diff fields above | Reply to `diff_plan` |
+| `plan_edited` | `req`, `rev`, `state`, `live_rev`, `validation`, `diff` (from the base revision) | A patch made a new revision |
+| `plan_proposal` | `req`, `proposal`: `{"id","base_rev","instruction","nodes","status","rationale","patch","validation","diff","model","cost_usd","created_unix","decided_unix?","accepted_rev?","comment?"}` | Reply to `propose_plan_edit` |
+| `plan_proposals` | `req`, `items`: proposals as above, newest first | Reply to `list_plan_proposals` |
+| `plan_gate` | `req?`, `gate` (`G1`), `request`, `rev`, `status` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `auto` (true when policy approved it: Lamha and low risk, pipeline.md §4.4), `decisions`: `[{"decision","rev","by","comment","unix"}]` | Reply to `get_plan_gate` and `decide_plan_gate`; also after a planner run opens G1 |
+| `planning_modes` | `req`, `items`: `[{"id","display":{"en","ar"},"questions","critic","depth","bricks":{"min","max"},"pillars":{"min","max"},"rolling_wave":{"brick_cycles"}?,"route","max_tokens","fix_rounds","source"}]`; `source` is `builtin` or `project` (`.nasaq/planning-modes.toml`) | Reply to `list_planning_modes` |
+
+Events in the folder's log: `plan.questions_asked`, `plan.questions_answered`,
+`plan.revision_created` (`rev`, `parent_rev`, `request`, `state`, `errors`, `warnings`, `cause`),
+`plan.node.added`, `plan.node.changed`, `plan.node.moved`, `plan.node.superseded` (`node`,
+`node_type`, `rev`), `plan.critic` (`request`, `issues`: the critic pass's findings; `error` when the critic or the revision failed and the plan before it stands),
+`plan.unresolved` (`request`, `problems`: what the fix rounds didn't fix; the revision is a
+draft), `plan.proposal_created`, `plan.proposal_accepted`, `plan.proposal_rejected`,
+`gate.opened` and `gate.decided` (`gate: "G1"`, `request`, `plan_rev`, `decision`, `by`, `comment`),
 besides the stage's `stage.*` events.
 
 ## Defaults and projects

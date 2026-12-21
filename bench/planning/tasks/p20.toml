@@ -1,0 +1,8 @@
+id = "p20"
+mode = "shamil"
+kind = "foundation-change"
+repo = "legacy-cli"
+sources = []
+text = """
+Rewrite the records CLI as a library plus CLI with a plugin system for formats, a stable config file, structured logging, and a test strategy; keep the current commands working during the move.
+"""

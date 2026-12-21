@@ -111,13 +111,15 @@ milestones:
     goal: A task becomes a validated MIMAR plan on the canvas.
     exit: Zero validator errors on 20 benchmark tasks across the four modes; G1 approved on the canvas.
     items:
-      - { title: "nasaq-mimar: schema types, validator, renderers", status: todo, note: "Spec in docs/plan/mimar.md (v1.1), validator rules §9" }
-      - { title: "Four planning modes as data profiles", status: todo }
-      - { title: "Clarification with skip and recorded assumptions", status: todo }
-      - { title: "Asas (Pillar 0) generation", status: todo }
-      - { title: "Critic pass for Mufassal and Shamil", status: todo }
-      - { title: "Revisions, patches, gate G1", status: todo }
-      - { title: "Canvas C3-C5: tree, side panel, editing, AI edit proposals", status: todo }
+      - { title: "nasaq-mimar: schema types, validator, renderers", status: done, note: "Spec in docs/plan/mimar.md (v1.1), validator rules §9; plans in .nasaq/plans/ (ADR 0018)" }
+      - { title: "Four planning modes as data profiles", status: done, note: "modes.toml in nasaq-mimar, overridable in .nasaq/planning-modes.toml" }
+      - { title: "Clarification with skip and recorded assumptions", status: done }
+      - { title: "Asas (Pillar 0) generation", status: done }
+      - { title: "Critic pass for Mufassal and Shamil", status: done }
+      - { title: "Revisions, patches, gate G1", status: done, note: "Engine, CLI and protocol; AI edit proposals too" }
+      - { title: "Canvas C3-C5: tree, side panel, editing, AI edit proposals", status: done }
+      - { title: "Structured output on models that refuse forced tool calls (Opus 5.5, Sonnet 5.5, Fable 5.x)", status: done, note: "ADR 0019" }
+      - { title: "Planning benchmark: 20 tasks across the four modes", status: done, note: "cargo xtask bench plan. Haiku 5.5: 18/20 valid with 0 errors, 2 gave no plan; Opus 5.5: Lamha and Mufassal valid (bench/results/PLANNING.md)" }
 
   - id: M5
     title: Al-Muwazzi and MIMAR+

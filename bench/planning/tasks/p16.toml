@@ -1,0 +1,8 @@
+id = "p16"
+mode = "shamil"
+kind = "new-product"
+repo = ""
+sources = ["clinic-brief.md"]
+text = """
+Build the clinic booking product described in the attached brief.
+"""

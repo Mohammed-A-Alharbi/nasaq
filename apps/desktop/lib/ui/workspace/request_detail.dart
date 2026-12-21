@@ -20,10 +20,19 @@ import 'requests_view.dart' show OpenSource;
 /// was flagged, lines that tried to give instructions (ignored), and pages that still need a
 /// model, with gate G0's action: *Read pages 4–6 with `model` (~$0.03)* → `approve_source_read`.
 class RequestDetailView extends StatefulWidget {
-  const RequestDetailView({super.key, required this.session, required this.tab, required this.onOpenSource});
+  const RequestDetailView({
+    super.key,
+    required this.session,
+    required this.tab,
+    required this.onOpenSource,
+    this.onOpenPlan,
+  });
   final WorkspaceSession session;
   final RequestTab tab;
   final OpenSource onOpenSource;
+
+  /// Opens the Plan view about this request (*Plan this request*, or its plan).
+  final ValueChanged<String>? onOpenPlan;
 
   @override
   State<RequestDetailView> createState() => _RequestDetailViewState();
@@ -40,6 +49,7 @@ class _RequestDetailViewState extends State<RequestDetailView> {
   void initState() {
     super.initState();
     session.intake.loadTask(id);
+    if (widget.onOpenPlan != null) session.plan.refreshRevisions();
   }
 
   /// Scrolls to the focused source once its card is laid out.
@@ -120,6 +130,7 @@ class _RequestDetailViewState extends State<RequestDetailView> {
             MonoText(task.id, size: 22, weight: FontWeight.w500),
             RequestStatusChip(task.status),
             if (when.isNotEmpty) Text(s.createdAt(when), style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+            if (widget.onOpenPlan != null) _planButton(context, task, primary: !primaryUsed),
           ],
         ),
         const SizedBox(height: NasaqSpace.s4),
@@ -194,6 +205,31 @@ class _RequestDetailViewState extends State<RequestDetailView> {
           if (sources.isEmpty) Text(s.noSources, style: context.text.bodySmall) else ...cards,
         ]),
       ],
+    );
+  }
+}
+
+extension on _RequestDetailViewState {
+  /// *Plan this request* when intake made it ready and it has no plan yet, else *Open plan*.
+  Widget _planButton(BuildContext context, TaskInfo task, {required bool primary}) {
+    final s = context.s;
+    final t = context.tokens;
+    final planned = session.plan.planned(task.id);
+    final label = planned ? s.openPlan : s.planThisRequest;
+    void open() => widget.onOpenPlan!(task.id);
+    if (!planned && task.status == 'ready' && primary) {
+      return FilledButton.icon(
+        key: const ValueKey('plan-this'),
+        onPressed: open,
+        icon: NasaqIcon('branch', size: 16, color: context.colors.onPrimary),
+        label: Text(label),
+      );
+    }
+    return OutlinedButton.icon(
+      key: ValueKey(planned ? 'open-plan' : 'plan-this'),
+      onPressed: open,
+      icon: NasaqIcon('branch', size: 16, color: t.text),
+      label: Text(label),
     );
   }
 }

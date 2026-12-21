@@ -43,7 +43,7 @@ void main() {
     expect(cmds, containsAll(['list_stages', 'get_layout']));
     expect(find.text('Test stage'), findsOneWidget);
     expect(find.text('Intake'), findsOneWidget);
-    expect(find.text('Plan'), findsOneWidget);
+    expect(find.descendant(of: node('plan'), matching: find.text('Plan')), findsOneWidget);
     expect(find.text('Not built yet'), findsNWidgets(2), reason: 'unavailable stages are labelled');
     expect(find.text('Not run yet'), findsOneWidget);
     expect(find.text('G1'), findsOneWidget);

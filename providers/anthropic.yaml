@@ -16,8 +16,11 @@ docs_url: https://docs.claude.com
 # (https://platform.claude.com/docs/en/models/overview). The Models API also reports limits and
 # image support; what it sends wins over these. cache_write_input = 1.25x input, the 5-minute
 # prompt cache NASAQ asks for (the 1-hour cache, 2x, isn't used). Retired models are left out.
+# forced_tool_choice: false marks models that answer a forced tool call (tool_choice any/tool)
+# with HTTP 400 (models overview and migration notes); structured output uses auto there (ADR 0019).
 models:
   - id: claude-fable-5-2
+    forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
     capabilities: [text, vision, tools]
@@ -25,12 +28,14 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-mythos-5-2
+    forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 8, cache_write_input: 10, output: 40, cached_input: 0.2 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-opus-5-5
+    forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
     capabilities: [text, vision, tools]
@@ -38,6 +43,7 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-sonnet-5-5
+    forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
     capabilities: [text, vision, tools]
@@ -52,12 +58,14 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-fable-5-1
+    forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 10, cache_write_input: 12.5, output: 50, cached_input: 0.25 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-mythos-5-1
+    forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 10, cache_write_input: 12.5, output: 50, cached_input: 0.25 }

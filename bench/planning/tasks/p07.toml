@@ -1,0 +1,8 @@
+id = "p07"
+mode = "mujaz"
+kind = "feature"
+repo = "shop-api"
+sources = []
+text = """
+Add product search: `GET /products?q=` matches name and description, case-insensitive, Arabic and English, with paging like orders.
+"""

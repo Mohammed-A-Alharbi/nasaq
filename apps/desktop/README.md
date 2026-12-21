@@ -29,7 +29,7 @@ handling and rendering (highlighting, Markdown, PDF pages).
   *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
   system folder dialog (`file_selector`), and typing or pasting a path still works, *Remove from list* (the folder is not touched).
 - **Workspace**, one engine per project, laid out like an editor:
-  - **Start sidebar**: Chat and the views (Board, Requests, Roles, Activity, Skills, Capabilities, Rules, Settings), then
+  - **Start sidebar**: Chat and the views (Board, Requests, Plan, Roles, Activity, Skills, Capabilities, Rules, Settings), then
     **Files**, the project folder as a tree from `list_dir`. Folders open on demand (one level per
     request), folders first; entries the project's `.gitignore` leaves out are dimmed and italic,
     secret files (per the permission rules) have a lock and never open, links are marked.
@@ -93,6 +93,9 @@ handling and rendering (highlighting, Markdown, PDF pages).
     Requests (id, planning mode, status) sit under the intake stage, joined to it, and their sources
     (kind icon, name, confidence) under them; they appear live from `intake.*` events, drag like stages
     (saved as `request:<id>` / `source:<id>` in the same layout), and a click opens the request.
+    The plan sits under the plan stage as one node (its revision, the request it came from, the
+    validator's verdict and G1's status; saved as `plan:summary`), and G1's status is a pill on the
+    edge out of the plan stage; a click on either opens the Plan view.
   - **Requests** (Istilam, intake; pipeline.md §5): the requests from `list_tasks`, newest first,
     each with its id, text, status (*Draft*, *Taking in*, *Needs you*, *Ready to plan*, *Failed*),
     size, risk, planning mode, type, source count and a warning with how many sources are flagged;
@@ -120,6 +123,52 @@ handling and rendering (highlighting, Markdown, PDF pages).
     - **G0 notice**: a `source_gate` (message or `intake.source_gate` event, once per gate) shows a
       lasting toast, *Intake wants to read spec.pdf pages 4–6 with <model>*, with *Review source*,
       which opens the request scrolled to that source.
+  - **Plan** (Al-Mukhattit; pipeline.md §6, §14 C3–C5; the plan format is docs/plan/mimar.md):
+    opened from the rail, from a request (*Plan this request* when intake made it ready, *Open plan*
+    once it is in the plan), from the board's plan node and from the G1 notice.
+    - **Planning**: the request (picked from the ready ones when the view isn't about one), the
+      planning mode (*Auto (by size)* or a mode from `list_planning_modes`), *Ask clarifying
+      questions*, and *Start planning* → `plan_request`. The `plan` stage's progress (step N of M,
+      its message, the live dot) shows until `stage_finished`; a failure or late `error` says why.
+    - **Questions** (`plan_questions`): each question with why it matters, an answer field, and
+      *Skip — let the planner assume*, which shows what the planner will assume (*Answer instead*
+      undoes it); *Send answers and plan* sends `answer_plan_questions` with the answers and the
+      skipped ids (blank answers count as skipped), *Skip all* sends `skip: true`. The assumptions
+      it recorded are listed at G1.
+    - **Tree** (C3): the project, pillars, features, stories and bricks as cards on a pan-and-zoom
+      canvas (the Board's minimap and *Fit to view*; it fits on open), each with its code in Mono,
+      title and type; bricks add kind, risk, human gate, the estimate (review minutes, agent turns)
+      and status. Asas (pillar 0, Wave 0) is drawn in `primarySoft` and everything under it carries a
+      mark on the start edge. Validator errors and warnings are badges on their nodes; superseded
+      nodes are faded and struck through. Each level collapses; *Dependencies* toggles the
+      `depends_on` edges; dragging saves positions as `plan:<code>` in the board's layout. *Outline*
+      shows the same tree as an indented list (↑ ↓ move, → opens, ← closes or goes to the parent,
+      Enter selects).
+    - **Side panel** (C4): the selected node's fields (bricks: deliverable, acceptance with each
+      check, context files, sources, contracts and notes, touches, depends on (links), follows,
+      hints, risk, human gate, the estimate), the project block's vision, outcomes, constraints,
+      non-goals, assumptions, open questions, sources, risks and cycles, the node's validator
+      findings, and its history across revisions from the `plan.node.*` events.
+    - **Editing** (C5): *Edit* opens the node's fields inline; *Save changes* sends `edit_plan`
+      with a patch against the live revision holding one `update` with only the changed fields.
+      *More actions*: *Add <child>* (`add`), *Move* (`move`, to a parent of the right level) and
+      *Supersede* with a reason (`supersede`; nothing is deleted, codes are never reused). A change
+      the validator refuses (a `draft` revision) or a `conflict` shows inline with the findings; the
+      editor stays open. Frozen (in-flight) and superseded nodes can't be edited.
+    - **AI edit proposals**: *Ask the planner to change this* (a node) or *Ask the planner to change
+      the plan* → `propose_plan_edit`; the `plan_proposal` shows the instruction, the rationale and
+      the diff (added, changed with each field before → after, moved, superseded, project changes),
+      *Mark on the tree*, *Accept change* (`accept_plan_proposal`) and *Reject* with an optional
+      comment (`reject_plan_proposal`).
+    - **Revisions**: the revision picker (`list_plan_revisions`) shows an older revision read-only
+      (`get_plan` with `rev`); *Compare revisions* diffs any two (`diff_plan`) and marks the changes
+      on the tree.
+    - **G1** (`plan_gate`): the tree's size, assumptions, open questions, the review budget and the
+      validator's verdict; *Approve plan*, *Approve with edits* (edits are kept, listed, and sent as
+      one patch with the decision), *Send back* with a comment (the planner runs again) and
+      *Cancel plan* (confirmed) → `decide_plan_gate`. A draft can't be approved. `not_allowed` (an
+      agent deciding on its own request) says why. G1 waiting raises a lasting notice with *Review
+      plan*.
   - **Roles** (pipeline.md §15.1): one card per role from `list_roles`, in order, with its name in
     the app's language and its purpose; the model it is *set to* (`provider:model` or `route:<name>`)
     and where (*This project*, *Your defaults*, *Role default*); the model it *uses now* and the route it
@@ -207,8 +256,8 @@ handling and rendering (highlighting, Markdown, PDF pages).
   spacing come from the brand theme; the fonts (IBM Plex Sans Arabic, IBM Plex Mono, SIL OFL) and
   icons are bundled.
 
-Not yet: the rest of the canvas (pipeline.md §14: plan nodes, gates on edges), intake commands in
-`tool/fake_engine.dart`, OS notifications, macOS.
+Not yet: the rest of the canvas (pipeline.md §14: assignment, environment and execution nodes),
+OS notifications, macOS.
 
 ## How it finds the engine
 
@@ -259,7 +308,9 @@ dimmed, secrets never read; `open_path` only logs), keeps two Hiraf in memory wi
 state and answers every Hiraf command (install from any source name with a preview, on/off, pins,
 removal, `verify_hiraf`, `import_mcp`, `test_connection` after a moment), prepares packages in two
 seconds per Hirfa, works out `setup_status` from the provider, packages, search connections and
-projects, keeps the layout
+projects, answers the intake commands from two requests and the planning commands from a plan
+at rev 2 waiting at G1 (with two questions before planning REQ-0002; `tool/fake_requests.dart` and
+`tool/fake_planning.dart`, the same code the tests use), keeps the layout
 in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
 `retry` shows a retry, `slow` streams slowly. Projects it creates live in `FAKE_NASAQ_HOME`
 (default: the temp folder); `FAKE_NASAQ_DISCONNECTED=1` starts without a provider to show onboarding.
@@ -315,6 +366,14 @@ covers the intake model; `test/intake_test.dart` (over `test/fake_intake.dart`) 
 its refresh from events, the `submit_task` payload and progress, drops into the composer, the request
 detail (flags, ignored lines, needs, low confidence), approving a read and `not_allowed`, paging and
 searching a source, the G0 toast, board nodes from events and their layout, and Arabic and Day.
+`test/protocol_plan_test.dart` parses every planning message (`plan`, `plan_questions`,
+`plan_validation`, `plan_revisions`, `plan_diff`, `plan_edited`, `plan_proposal(s)`, `plan_gate`,
+`planning_modes`; also with missing and odd fields) and encodes every planning command and patch op;
+`test/plan_test.dart` (over `test/fake_plan.dart`) the tree from a realistic plan (Asas, every level,
+badges, collapse, dependencies, outline), the side panel's fields and history, an edit's patch and a
+refused edit, add / move / supersede, a proposal's diff accepted and rejected, revisions and compare,
+the questions (answer, skip one, skip all), live progress and failure, every G1 decision and
+`not_allowed`, the G1 notice, the request's and board's links to the plan, and Arabic.
 
 ## Packages
 
@@ -352,18 +411,19 @@ To ship the engine with the app, copy `nasaq.exe` / `nasaq` into that folder.
 lib/
   main.dart, app.dart     settings load, MaterialApp with the brand theme and locale
   brand/                  copy of brand/flutter/nasaq_theme.dart (keep in step with brand/)
-  engine/                 protocol.dart (typed messages and commands; protocol_intake.dart for Istilam),
+  engine/                 protocol.dart (typed messages and commands; protocol_intake.dart for Istilam,
+                          protocol_plan.dart for Al-Mukhattit),
                           engine_link.dart (interface,
                           reply routing by req), engine_process.dart (child process, engine lookup),
                           projects_cli.dart (nasaq project …)
   state/                  settings.dart, projects_model.dart, setup_model.dart, intake_model.dart (requests,
-                          sources, G0 gates), workspace_session.dart (the reducer), chat_items.dart
+                          sources, G0 gates), plan_model.dart (plan, revisions, edits, proposals, G1), workspace_session.dart (the reducer), chat_items.dart
   l10n/strings.dart       English and Arabic side by side
-  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, roles,
+  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, plan, roles,
                           activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets
-tool/                     fake_engine.dart, drive_main.dart
+tool/                     fake_engine.dart (with fake_requests.dart, fake_planning.dart), drive_main.dart
 test/                     unit and widget tests
 ```
 
@@ -373,7 +433,7 @@ test/                     unit and widget tests
   buttons at the end; a *Projects* title, *Create project* (Tea Green on Night, Pine on Day) beside
   *Open folder*; one card per project with a folder tile, the name, the path in Mono and
   "Opened 2 h ago".
-- **Workspace**: a 200-wide rail (Chat, Board, Requests, Roles, Activity, Skills, Rules, Settings) on the start side, the
+- **Workspace**: a 200-wide rail (Chat, Board, Requests, Plan, Roles, Activity, Skills, Rules, Settings) on the start side, the
   conversation in the middle with the composer at the bottom, and the inspector (380 wide,
   collapsible) on the end side showing the selected tool step's output on Pitch Black, or on the
   Board the selected stage.
@@ -384,6 +444,11 @@ test/                     unit and widget tests
   *Needs you*, `success` for *Ready to plan*, `danger` for *Failed*); *New request* (or *Start intake*
   in the composer) is the one primary action. Ignored instructions sit in a `warning` box, the G0
   need under a `G0` pill, and its read button is the detail's one primary action.
+- **Plan**: cards on `surface`; the canvas on `sunken` like the Board; Asas in `primarySoft` with a
+  start-edge mark on everything under it; validator errors as `danger` badges and borders, warnings
+  in `warning`; G1 waiting outlines its card in `warning`. *Start planning*, *Send answers and plan*,
+  *Approve plan* and *Save changes* are each their region's one primary action; codes, paths and
+  checks are Mono and stay left to right in Arabic.
 - **Roles**: cards on `surface` with the source as a pill (`primarySoft` when set in a project or
   globally), skipped choices in `warning`, errors in `danger`, *Change model* as an outlined button;
   the routes in one card; the run panel's *Run test role* is its one primary action, the live dot

@@ -1,0 +1,8 @@
+id = "p10"
+mode = "mujaz"
+kind = "foundation-change"
+repo = "dash-web"
+sources = ["design-tokens.json"]
+text = """
+Replace our ad-hoc colours with the attached design tokens: add radius and the danger colour to css/tokens.css and use them across the existing pages.
+"""

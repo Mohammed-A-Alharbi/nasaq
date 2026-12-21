@@ -25,10 +25,20 @@
 // in memory, each with its package state; `prepare_hirfa_env` takes two seconds per Hirfa and
 // `test_connection` answers after a moment. `setup_status` works the checklist out from the
 // provider, the packages, the search connections and the projects.
+// Requests and sources (`submit_task`, `list_tasks`, `get_task`, `list_sources`, `read_source`,
+// `search_sources`, `approve_source_read`) start with two requests, as do the planning commands
+// (`plan_request`, `answer_plan_questions`, `get_plan`, `validate_plan`, `list_plan_revisions`,
+// `diff_plan`, `edit_plan`, `propose_plan_edit`, `list_plan_proposals`, `accept_plan_proposal`,
+// `reject_plan_proposal`, `get_plan_gate`, `decide_plan_gate`, `list_planning_modes`): a plan for
+// REQ-0001 at rev 2 waiting at G1, and three questions before planning REQ-0002. Both are kept in
+// memory (tool/fake_requests.dart, tool/fake_planning.dart; the desktop tests use the same code).
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'fake_planning.dart';
+import 'fake_requests.dart';
 
 final _home = Directory(Platform.environment['FAKE_NASAQ_HOME'] ?? '${Directory.systemTemp.path}/nasaq-fake');
 File get _projectsFile => File('${_home.path}/projects.json');
@@ -137,6 +147,31 @@ class FakeServer {
   Completer<Map<String, dynamic>>? approval;
   bool stopRequested = false;
   bool alwaysAllowed = false;
+
+  /// Requests and sources (Istilam), and the MIMAR plan (Al-Mukhattit).
+  late final requests = FakeRequests(emit: emit, record: record, cloud: () => _cloud)..seed();
+  late final planning =
+      FakePlanning(
+          emit: emit,
+          record: record,
+          requestStatus: (id) => requests.tasks.where((t) => t['id'] == id).firstOrNull?['status'] as String?,
+        )
+        ..stepDelay = const Duration(milliseconds: 700)
+        ..seed()
+        ..questions['REQ-0002'] = [
+          {
+            'id': 'Q1',
+            'text': 'Should the fix also cover the sign-up page?',
+            'why': 'It adds a story',
+            'default': 'Only the login page',
+          },
+          {
+            'id': 'Q2',
+            'text': 'Is there a test for the login copy?',
+            'why': 'It decides whether a test brick is needed',
+            'default': 'No: add one',
+          },
+        ];
 
   static String _newId() {
     final r = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
@@ -708,7 +743,20 @@ class FakeServer {
       case 'shutdown':
         return false;
       default:
-        err('unknown command');
+        final cmd = '${c['cmd']}';
+        final fields = {...c}..remove('cmd');
+        if (cmd == 'submit_task') {
+          requests.beforeSubmit();
+        }
+        final reply = requests.answer(cmd, fields, req) ?? planning.answer(cmd, fields, req);
+        if (reply == null) {
+          err('unknown command');
+        } else {
+          emit({
+            for (final e in reply.entries)
+              if (e.value != null || e.key != 'req') e.key: e.value,
+          });
+        }
     }
     return true;
   }

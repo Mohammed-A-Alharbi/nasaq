@@ -958,6 +958,388 @@ class S {
   String get openRequest => _('Open request', 'فتح الطلب');
   String createdAt(String when) => _('Created $when', 'أُنشئ $when');
   String get intakeFailed => _('Intake failed', 'فشل الاستلام');
+  // Plan (Al-Mukhattit, MIMAR)
+  String get plan => _('Plan', 'الخطة');
+  String get planLead => _(
+    'The MIMAR plan the planner made from your requests: pillars, features, stories and bricks. Edit it, ask for changes, then approve it at G1.',
+    'خطة «معمار» التي أعدّها المخطِّط من طلباتك: أركان وميزات وقصص ولبنات. عدّلها أو اطلب تغييرات، ثم اعتمدها عند G1.',
+  );
+  String get planThis => _('Plan a request', 'تخطيط طلب');
+  String planRequestTitle(String id) => _('Plan $id', 'تخطيط $id');
+  String get planThisRequest => _('Plan this request', 'خطّط هذا الطلب');
+  String get openPlan => _('Open plan', 'فتح الخطة');
+  String get reviewPlan => _('Review plan', 'مراجعة الخطة');
+  String get planStartLead => _(
+    'The planner reads the request and its sources, asks only what changes the structure, and writes a validated plan.',
+    'يقرأ المخطِّط الطلب ومصادره، ولا يسأل إلا عمّا يغيّر البنية، ثم يكتب خطة مُتحقَّقًا منها.',
+  );
+  String get planAddsLead => _(
+    'The project has a plan: the planner adds this request to it as a new revision.',
+    'للمشروع خطة: سيضيف المخطِّط هذا الطلب إليها في مراجعة جديدة.',
+  );
+  String intakeSuggests(String mode) => _('Intake suggests $mode', 'يقترح الاستلام: $mode');
+  String get requestNotReady => _('Intake hasn\'t made this request ready yet.', 'لم يجهّز الاستلام هذا الطلب بعد.');
+  String get noReadyRequests =>
+      _('No request is ready to plan. Start one in Requests.', 'لا طلب جاهز للتخطيط. ابدأ طلبًا من «الطلبات».');
+  String get startPlanning => _('Start planning', 'بدء التخطيط');
+  String planningRequest(String id) => _('Planning $id', 'جارٍ تخطيط $id');
+  String get plannerStarting => _('Starting the planner…', 'تشغيل المخطِّط…');
+  String planFailed(String e) => _('Planning failed: $e', 'فشل التخطيط: $e');
+  String alertPlanGate(String request, int? rev) => _(
+    'The plan for $request${rev == null ? '' : ' (rev $rev)'} waits for you at G1',
+    'خطة $request${rev == null ? '' : ' (المراجعة $rev)'} بانتظارك عند G1',
+  );
+
+  // Questions
+  String questionsTitle(int n, String request) => _(
+    n == 1 ? 'The planner has 1 question about $request' : 'The planner has $n questions about $request',
+    n == 1 ? 'لدى المخطِّط سؤال واحد عن $request' : 'لدى المخطِّط $n أسئلة عن $request',
+  );
+  String get questionsLead => _(
+    'Answer what you can. A skipped question becomes an assumption the planner writes down; you see them all at G1.',
+    'أجب عمّا تستطيع. السؤال الذي تتخطاه يصبح افتراضًا يدوّنه المخطِّط، وستراها كلها عند G1.',
+  );
+  String questionWhy(String why) => _('Why it matters: $why', 'لماذا يهم: $why');
+  String get yourAnswer => _('Your answer', 'إجابتك');
+  String ifSkipped(String d) => _('If skipped: $d', 'عند التخطي: $d');
+  String get skipQuestion => _('Skip — let the planner assume', 'تخطَّ ودع المخطِّط يفترض');
+  String willAssume(String d) => d.isEmpty
+      ? _('The planner will assume the likeliest reading.', 'سيفترض المخطِّط القراءة الأرجح.')
+      : _('The planner will assume: $d', 'سيفترض المخطِّط: $d');
+  String get answerInstead => _('Answer instead', 'أجب بدلًا من ذلك');
+  String get sendAnswers => _('Send answers and plan', 'إرسال الإجابات والتخطيط');
+  String get skipAllQuestions => _('Skip all — let the planner assume', 'تخطَّ الكل ودع المخطِّط يفترض');
+
+  // Tree
+  String get treeView => _('Tree', 'الشجرة');
+  String get outlineView => _('Outline', 'القائمة');
+  String get showDependencies => _('Dependencies', 'الاعتماديات');
+  String get expand => _('Expand', 'توسيع');
+  String get collapse => _('Collapse', 'طيّ');
+  String get planProject => _('Project', 'المشروع');
+  String get asasLabel => _('Asas · Wave 0', 'أساس · الموجة 0');
+  String get asasLead => _(
+    'Asas, pillar 0: the shared ground every other brick builds on. It runs first, in Wave 0.',
+    'أساس، الركن 0: الأرضية المشتركة التي تُبنى عليها كل لبنة أخرى. يُنفَّذ أولًا في الموجة 0.',
+  );
+  String nodeType(String t) => switch (t) {
+    'project' => _('Project', 'مشروع'),
+    'pillar' => _('Pillar', 'ركن'),
+    'feature' => _('Feature', 'ميزة'),
+    'story' => _('Story', 'قصة'),
+    'brick' => _('Brick', 'لبنة'),
+    _ => t,
+  };
+  String nodeStatus(String st) => switch (st) {
+    'draft' => _('Draft', 'مسودة'),
+    'ready' => _('Ready', 'جاهزة'),
+    'dispatched' => _('Dispatched', 'أُرسلت'),
+    'building' => _('Building', 'قيد البناء'),
+    'verifying' => _('Verifying', 'قيد التحقق'),
+    'in_review' => _('In review', 'قيد المراجعة'),
+    'done' => _('Done', 'منجزة'),
+    'blocked' => _('Blocked', 'معلّقة'),
+    'rework' => _('Rework', 'إعادة عمل'),
+    'superseded' => _('Superseded', 'مستبدَلة'),
+    _ => st,
+  };
+  String planRiskLabel(String r) => switch (r) {
+    'critical' => _('Critical risk', 'خطر حرج'),
+    _ => riskLabel(r),
+  };
+  String humanGate(String g) => switch (g) {
+    'none' => _('No gate', 'بلا بوابة'),
+    'review' => _('Review', 'مراجعة'),
+    'approve_before' => _('Approve before', 'اعتماد قبل البدء'),
+    'approve_after' => _('Approve after', 'اعتماد بعد التنفيذ'),
+    _ => g,
+  };
+  String priority(String p) => switch (p) {
+    'must' => _('Must', 'ضروري'),
+    'should' => _('Should', 'مهم'),
+    'could' => _('Could', 'مرغوب'),
+    'wont' => _('Won\'t', 'مؤجَّل'),
+    _ => p,
+  };
+  String confidenceName(String c) => switch (c) {
+    'high' => _('High', 'عالية'),
+    'medium' => _('Medium', 'متوسطة'),
+    'low' => _('Low', 'منخفضة'),
+    _ => c,
+  };
+  String get rollingWave => _('Rolling wave', 'تفصيل لاحق');
+  String estimateShort(int? review, int? turns) {
+    final r = review == null ? '—' : '$review';
+    final tt = turns == null ? '—' : '$turns';
+    return _('$r min review · $tt turns', '$r د مراجعة · $tt دورة');
+  }
+
+  String estimateLong(int? review, int? turns, double? hours, String confidence) {
+    final parts = [
+      _('${review ?? '—'} min to review', '${review ?? '—'} دقيقة للمراجعة'),
+      _('${turns ?? '—'} agent turns', '${turns ?? '—'} دورة للوكيل'),
+      if (hours != null && hours > 0) _('$hours human hours', '$hours ساعة عمل بشري'),
+      if (confidence.isNotEmpty) _('${confidenceName(confidence)} confidence', 'الثقة ${confidenceName(confidence)}'),
+    ];
+    return parts.join(' · ');
+  }
+
+  String brickCount(int n) => _(n == 1 ? '1 brick' : '$n bricks', n == 1 ? 'لبنة واحدة' : '$n لبنات');
+  String childCount(String type, int n, int bricks) {
+    final kids = switch (type) {
+      'feature' => _(n == 1 ? '1 feature' : '$n features', n == 1 ? 'ميزة واحدة' : '$n ميزات'),
+      'story' => _(n == 1 ? '1 story' : '$n stories', n == 1 ? 'قصة واحدة' : '$n قصص'),
+      _ => '$n',
+    };
+    return '$kids · ${brickCount(bricks)}';
+  }
+
+  String planSize(int pillars, int bricks, int reviewMin) => _(
+    '$pillars pillars · $bricks bricks · $reviewMin min review',
+    '$pillars أركان · $bricks لبنات · $reviewMin د مراجعة',
+  );
+  String treeSize(int pillars, int features, int stories, int bricks) => _(
+    '$pillars pillars · $features features · $stories stories · $bricks bricks',
+    '$pillars أركان · $features ميزات · $stories قصص · $bricks لبنات',
+  );
+  String errorCount(int n) => _(n == 1 ? '1 error' : '$n errors', n == 1 ? 'خطأ واحد' : '$n أخطاء');
+  String warningCount(int n) => _(n == 1 ? '1 warning' : '$n warnings', n == 1 ? 'تنبيه واحد' : '$n تنبيهات');
+  String validatorStatus(bool draft, int errors, int warnings) {
+    if (draft) return _('Draft: ${errorCount(errors)}', 'مسودة: ${errorCount(errors)}');
+    if (warnings > 0) return _('Valid · ${warningCount(warnings)}', 'سليمة · ${warningCount(warnings)}');
+    return _('Valid', 'سليمة');
+  }
+
+  String get splitBrick => _('split the brick', 'قسّم اللبنة');
+  String revLabel(int rev) => _('Rev $rev', 'المراجعة $rev');
+  String get revisions => _('Revisions', 'المراجعات');
+  String revisionsCount(int n) => _(n == 1 ? '1 revision' : '$n revisions', n == 1 ? 'مراجعة واحدة' : '$n مراجعات');
+  String revisionItem(int rev, String state, String cause, bool live, String summary) {
+    final what = switch (cause) {
+      'planner' => _('planner', 'المخطِّط'),
+      'edit' => _('edit', 'تعديل'),
+      'proposal' => _('AI proposal', 'اقتراح ذكي'),
+      'gate_edit' => _('edit at G1', 'تعديل عند G1'),
+      _ => cause,
+    };
+    final tags = [if (live) _('live', 'الحالية'), if (state == 'draft') _('draft', 'مسودة')];
+    final head = '${revLabel(rev)} · $what${tags.isEmpty ? '' : ' (${tags.join(', ')})'}';
+    return summary.isEmpty ? head : '$head — $summary';
+  }
+
+  String readOnlyRev(int rev) => _(
+    'Showing revision $rev. It can\'t be changed; edits go to the live plan.',
+    'تُعرض المراجعة $rev. لا يمكن تغييرها؛ التعديلات تذهب إلى الخطة الحالية.',
+  );
+  String get backToLive => _('Back to the live plan', 'العودة إلى الخطة الحالية');
+  String get compareRevisions => _('Compare revisions', 'مقارنة المراجعات');
+  String get compareFrom => _('From', 'من');
+  String get compareTo => _('To', 'إلى');
+  String get showChanges => _('Show changes', 'عرض التغييرات');
+  String compareTitle(int from, int to) =>
+      _('Changes from rev $from to rev $to', 'التغييرات من المراجعة $from إلى $to');
+  String get changesTitle => _('Changes', 'التغييرات');
+  String get closeCompare => _('Close', 'إغلاق');
+  String get selectNodeHint =>
+      _('Select a node to see its fields, findings and history.', 'اختر عقدة لترى حقولها وملاحظات المدقق وتاريخها.');
+
+  // Diff
+  String get diffAdded => _('Added', 'أُضيف');
+  String get diffChanged => _('Changed', 'تغيّر');
+  String get diffMoved => _('Moved', 'نُقل');
+  String get diffSuperseded => _('Superseded', 'استُبدل');
+  String get diffProject => _('Project and cycles', 'المشروع والدورات');
+  String get diffEmpty => _('Nothing changes.', 'لا شيء يتغيّر.');
+  String diffMark(String m) => switch (m) {
+    'added' => diffAdded,
+    'moved' => diffMoved,
+    'superseded' => diffSuperseded,
+    _ => diffChanged,
+  };
+  String under(String code) => _('under $code', 'تحت $code');
+
+  // Side panel
+  String get nodeDetails => _('Node', 'العقدة');
+  String nodeGone(String code) => _('$code is not in this revision.', '$code ليست في هذه المراجعة.');
+  String get frozenNote => _(
+    'In flight: this brick is frozen and can\'t be changed (E09).',
+    'قيد التنفيذ: هذه اللبنة مجمّدة ولا يمكن تغييرها (E09).',
+  );
+  String supersededNote(String reason) => reason.isEmpty
+      ? _('Superseded: kept for the record, never reused.', 'مستبدَلة: محفوظة للسجل ولا يُعاد استخدام رمزها.')
+      : _('Superseded: $reason', 'مستبدَلة: $reason');
+  String get editFields => _('Edit', 'تعديل');
+  String get askPlanner => _('Ask the planner to change this', 'اطلب من المخطِّط تغيير هذا');
+  String get askPlannerPlan => _('Ask the planner to change the plan', 'اطلب من المخطِّط تغيير الخطة');
+  String askPlannerAbout(String codes) => _('Ask the planner to change $codes', 'اطلب من المخطِّط تغيير $codes');
+  String get moreActions => _('More actions', 'إجراءات أخرى');
+  String addChild(String type) => switch (type) {
+    'pillar' => _('Add pillar', 'إضافة ركن'),
+    'feature' => _('Add feature', 'إضافة ميزة'),
+    'story' => _('Add story', 'إضافة قصة'),
+    'brick' => _('Add brick', 'إضافة لبنة'),
+    _ => _('Add', 'إضافة'),
+  };
+  String get moveNode => _('Move', 'نقل');
+  String moveTitle(String code) => _('Move $code', 'نقل $code');
+  String get moveTo => _('New parent', 'الأصل الجديد');
+  String get noMoveTargets =>
+      _('There is nowhere else of the right level to move it.', 'لا مكان آخر من المستوى نفسه لنقلها إليه.');
+  String get supersedeNode => _('Supersede', 'استبدال');
+  String supersedeTitle(String code) => _('Supersede $code?', 'استبدال $code؟');
+  String get supersedeLead => _(
+    'Nothing is deleted: the node and everything under it stay in the plan, marked superseded, and the code is never reused.',
+    'لا يُحذف شيء: تبقى العقدة وما تحتها في الخطة موسومة بالاستبدال، ولا يُعاد استخدام رمزها.',
+  );
+  String get supersedeReason => _('Why', 'السبب');
+  String get findings => _('Validator findings', 'ملاحظات المدقق');
+  String get fields => _('Fields', 'الحقول');
+  String get history => _('History', 'السجل');
+  String get noHistory => _('No changes recorded for this node yet.', 'لا تغييرات مسجّلة لهذه العقدة بعد.');
+  String get historyLoading => _('Reading the history…', 'قراءة السجل…');
+  String historyLine(String kind, int? rev) {
+    final what = switch (kind) {
+      'plan.node.added' => _('Added', 'أُضيفت'),
+      'plan.node.moved' => _('Moved', 'نُقلت'),
+      'plan.node.superseded' => _('Superseded', 'استُبدلت'),
+      'plan.revision_created' => _('New revision', 'مراجعة جديدة'),
+      _ => _('Changed', 'تغيّرت'),
+    };
+    return rev == null ? what : '$what · ${revLabel(rev)}';
+  }
+
+  String get fieldTitle => _('Title', 'العنوان');
+  String get fieldDescription => _('Description', 'الوصف');
+  String get fieldMovedFrom => _('Moved from', 'نُقلت من');
+  String get fieldOutcomes => _('Outcomes', 'النتائج');
+  String get fieldPriority => _('Priority', 'الأولوية');
+  String get fieldValue => _('Value', 'القيمة');
+  String get fieldStatement => _('Statement', 'العبارة');
+  String get fieldAcceptance => _('Acceptance', 'معايير القبول');
+  String get fieldKind => _('Kind', 'النوع');
+  String get fieldDeliverable => _('Deliverable', 'المُخرَج');
+  String get fieldContextFiles => _('Context: files', 'السياق: الملفات');
+  String get fieldContextSources => _('Context: sources', 'السياق: المصادر');
+  String get fieldContextContracts => _('Context: contracts', 'السياق: العقود');
+  String get fieldContextNotes => _('Context: notes', 'السياق: ملاحظات');
+  String get fieldTouches => _('Touches', 'نطاق التعديل');
+  String get fieldDependsOn => _('Depends on', 'تعتمد على');
+  String get fieldFollows => _('Follows', 'تتبع');
+  String get fieldHints => _('Hints for the assigner', 'تلميحات للموزِّع');
+  String suggestedRole(String r) => _('Suggested role: $r', 'الدور المقترح: $r');
+  String get fieldRisk => _('Risk', 'الخطر');
+  String get fieldHumanGate => _('Human gate', 'البوابة البشرية');
+  String get fieldEstimate => _('Estimate', 'التقدير');
+  String get fieldReviewMin => _('Review minutes', 'دقائق المراجعة');
+  String get fieldAiTurns => _('Agent turns', 'دورات الوكيل');
+  String get fieldHumanHours => _('Human hours', 'ساعات بشرية');
+  String get fieldConfidence => _('Confidence', 'الثقة');
+  String get fieldVision => _('Vision', 'الرؤية');
+  String get fieldConstraints => _('Constraints', 'القيود');
+  String get fieldNonGoals => _('Non-goals', 'خارج النطاق');
+  String get fieldAssumptions => _('Assumptions', 'الافتراضات');
+  String get fieldOpenQuestions => _('Open questions', 'أسئلة مفتوحة');
+  String get fieldRisks => _('Risks', 'المخاطر');
+  String get fieldCycles => _('Cycles', 'الدورات');
+  String reviewCapacity(int min) => _('$min review min', '$min د مراجعة');
+  String get noCheck => _('No check yet (W03)', 'بلا أمر تحقق بعد (W03)');
+  String get onePerLine => _('One per line', 'واحد في كل سطر');
+  String get acceptanceText => _('What must hold', 'ما يجب أن يتحقق');
+  String get acceptanceCheck => _('Check (command)', 'أمر التحقق');
+  String get addAcceptance => _('Add acceptance item', 'إضافة معيار قبول');
+  String get removeItem => _('Remove', 'إزالة');
+  String editSummary(String code) => _('Edit $code', 'تعديل $code');
+  String addSummary(String type, String? parent) =>
+      parent == null ? addChild(type) : _('${addChild(type)} under $parent', '${addChild(type)} تحت $parent');
+  String moveSummary(String code, String to) => _('Move $code to $to', 'نقل $code إلى $to');
+  String supersedeSummary(String code) => _('Supersede $code', 'استبدال $code');
+  String editRefused(int errors, int? rev) => _(
+    'Not applied: the change breaks ${errorCount(errors)}.${rev == null ? '' : ' It was kept as draft revision $rev.'}',
+    'لم يُطبَّق: التغيير يخالف القواعد (${errorCount(errors)}).${rev == null ? '' : ' حُفظ كمسودة في المراجعة $rev.'}',
+  );
+  String get editConflict => _(
+    'The plan changed meanwhile. It was read again: check the node and save once more.',
+    'تغيّرت الخطة في الأثناء. أُعيدت قراءتها: راجع العقدة واحفظ مرة أخرى.',
+  );
+  String get editStaged => _('Kept for approval at G1.', 'حُفظ للاعتماد عند G1.');
+
+  // Proposals
+  String get askInstruction => _('What should change?', 'ما الذي يجب أن يتغيّر؟');
+  String get askHint =>
+      _('Split this brick in two; add offline support…', 'قسّم هذه اللبنة إلى اثنتين؛ أضف دعم العمل دون اتصال…');
+  String get askSend => _('Ask for a proposal', 'طلب اقتراح');
+  String proposing(String text) => _('The planner is drafting a change: «$text»', 'يُعدّ المخطِّط تغييرًا: «$text»');
+  String proposeFailed(String e) =>
+      _('The planner couldn\'t propose a change: $e', 'تعذّر على المخطِّط اقتراح تغيير: $e');
+  String get proposalTitle => _('Proposed change', 'تغيير مقترح');
+  String onRev(int rev) => _('on rev $rev', 'على المراجعة $rev');
+  String get rationale => _('Why', 'السبب');
+  String get acceptProposal => _('Accept change', 'قبول التغيير');
+  String get rejectProposal => _('Reject', 'رفض');
+  String get rejectComment => _('Why (optional)', 'السبب (اختياري)');
+  String get markOnTree => _('Mark on the tree', 'تمييزه على الشجرة');
+  String get noProposals => _('No open proposals.', 'لا اقتراحات مفتوحة.');
+
+  // Gate G1
+  String get g1Title => _('G1 · Approve the plan', 'G1 · اعتماد الخطة');
+  String gateStatus(String st, {bool auto = false}) => switch (st) {
+    'awaiting' => _('Waiting for you', 'بانتظارك'),
+    'approved' => auto ? _('Approved by policy', 'اعتُمدت تلقائيًا') : _('Approved', 'معتمدة'),
+    'sent_back' => _('Sent back', 'أُعيدت'),
+    'cancelled' => _('Cancelled', 'أُلغيت'),
+    _ => _('Not open', 'لم تُفتح'),
+  };
+  String get g1Tree => _('MIMAR tree', 'شجرة معمار');
+  String get g1Budget => _('Review budget', 'ميزانية المراجعة');
+  String get g1Validator => _('Validator', 'المدقق');
+  String reviewBudget(int min, int turns) => _('$min min · $turns turns', '$min د · $turns دورة');
+  String get approvePlan => _('Approve plan', 'اعتماد الخطة');
+  String get approveWithEdits => _('Approve with edits', 'اعتماد مع تعديلات');
+  String approveWithNEdits(int n) => _(
+    n == 1 ? 'Approve with 1 edit' : 'Approve with $n edits',
+    n == 1 ? 'اعتماد مع تعديل واحد' : 'اعتماد مع $n تعديلات',
+  );
+  String get stopStaging => _('Drop the kept edits', 'إسقاط التعديلات المحفوظة');
+  String stagedTitle(int n) => _('Edits kept for approval: $n', 'تعديلات محفوظة للاعتماد: $n');
+  String get stagingNote => _(
+    'Edits you make now are kept and sent with the approval, not applied one by one.',
+    'التعديلات التي تجريها الآن تُحفظ وتُرسل مع الاعتماد، ولا تُطبَّق واحدًا تلو الآخر.',
+  );
+  String get sendBack => _('Send back', 'إعادة للمخطِّط');
+  String get sendBackComment => _('What should the planner change?', 'ما الذي يجب أن يغيّره المخطِّط؟');
+  String get cancelPlan => _('Cancel plan', 'إلغاء الخطة');
+  String get cancelPlanTitle => _('Cancel this plan?', 'إلغاء هذه الخطة؟');
+  String get cancelPlanBody => _(
+    'G1 closes as cancelled and the request isn\'t assigned. Every revision stays on record.',
+    'تُغلق G1 كملغاة ولا يُوزَّع الطلب. تبقى كل المراجعات في السجل.',
+  );
+  String get keepPlan => _('Keep plan', 'إبقاء الخطة');
+  String get draftCantApprove => _(
+    'This revision has validator errors, so it is a draft and can\'t be approved. Fix them first.',
+    'في هذه المراجعة أخطاء من المدقق، فهي مسودة ولا يمكن اعتمادها. أصلحها أولًا.',
+  );
+  String get showDetails => _('Show details', 'عرض التفاصيل');
+  String get hideDetails => _('Hide details', 'إخفاء التفاصيل');
+  String get noAssumptions => _('No assumptions.', 'لا افتراضات.');
+  String get noOpenQuestions => _('No open questions.', 'لا أسئلة مفتوحة.');
+  String lastDecision(String decision, String by, int? rev, String when) {
+    final what = switch (decision) {
+      'approve' => _('Approved', 'اعتُمدت'),
+      'approve_with_edits' => _('Approved with edits', 'اعتُمدت مع تعديلات'),
+      'send_back' => _('Sent back', 'أُعيدت'),
+      'cancel' => _('Cancelled', 'أُلغيت'),
+      _ => decision,
+    };
+    final parts = [what, if (by.isNotEmpty) by, if (rev != null) revLabel(rev), if (when.isNotEmpty) when];
+    return parts.join(' · ');
+  }
+
+  String get gateNotAllowedTitle => _('This decision isn\'t yours to make', 'هذا القرار ليس لك');
+  String get gateNotAllowedLead => _(
+    'An agent sent this request, and an agent can never decide a gate on its own request. A person has to approve it.',
+    'أرسل هذا الطلبَ وكيلٌ، ولا يحق لوكيل أن يقرر بوابة لطلبه. يجب أن يعتمده شخص.',
+  );
+
   String get on => _('On', 'مفعّل');
   String get off => _('Off', 'متوقف');
 }

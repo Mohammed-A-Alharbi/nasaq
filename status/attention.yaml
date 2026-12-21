@@ -196,3 +196,34 @@ items:
       `istilam` in list_stages. OCR needs Tesseract, which isn't installed on this computer (pages
       without text wait for a vision model instead): `winget install UB-Mannheim.TesseractOCR`, then
       `nasaq hirfa env documents`. Say if any of this should change.
+
+  - id: A16
+    kind: decision
+    priority: high
+    status: open
+    title: "Planner: which model Al-Mukhattit runs on, and G1 on the canvas"
+    detail: >-
+      M4's engine is done (`nasaq plan`, the Planning protocol commands). Al-Mukhattit runs on the
+      model bound to `mukhattit`, else the mode's route (fast for Lamha, balanced for Mujaz, smart for
+      Mufassal and Shamil); today it falls back to your default, Sonnet 5.5. Opus 5.5 works (ADR 0019;
+      bench/results/PLANNING.md has its runs): `nasaq role set mukhattit anthropic:claude-opus-5-5`.
+      Haiku 5.5 is cheap but sometimes breaks the plan's nesting on bigger plans (see the benchmark
+      table), so it is not a good default for Mufassal and Shamil. M4's exit also needs G1 approved on
+      the canvas, which comes with the desktop's C3-C5.
+
+  - id: A17
+    kind: review
+    priority: medium
+    status: open
+    title: "Planner: what M4 left out or does differently from the plan documents"
+    detail: >-
+      Plans live in .nasaq/plans/ (ADR 0018), not .nasaq/mimar/. The planner gets the sources' text
+      inline in its prompt (up to the mode's source_chars) instead of calling source_read and
+      source_search as an agent; this keeps a planning call to one model request. Brick cards
+      (bricks/<code>.md) and the CSV/Mermaid exports of mimar.md §8 are not written yet, and the
+      capability summary isn't given to the planner yet. Structured output on Opus 5.5, Sonnet 5.5
+      and Fable 5.x uses tool_choice auto plus local schema checks, not strict tools or
+      output_config (ADR 0019). On Claude Haiku 5.5, features put straight into the pillar list are now
+      moved under a pillar of their own (p08 plans cleanly since), but the largest Shamil task (p17)
+      can still fail: Haiku sends the whole pillar list as broken JSON text. Bind a stronger model to
+      Al-Mukhattit for Shamil plans. Say if any of this should change.

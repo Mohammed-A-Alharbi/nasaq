@@ -1,6 +1,32 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "Desktop planning: plan tree (C3), side panel (C4), edits and AI proposals (C5), questions, G1"
+    branch: feat/m4-planner
+    areas: [desktop, L4]
+    summary: >-
+      The desktop app draws M4 from the engine: a Plan view started from a request with a mode, the
+      planner's steps live, clarifying questions with answer or skip (and the recorded assumptions),
+      the MIMAR tree as a canvas and an outline (Asas marked, validator badges, dependency edges,
+      collapsible levels), a side panel with every field, findings and history, inline edits sent as
+      patches, AI edit proposals as field-level diffs to accept or reject, revision compare, and gate
+      G1 (approve, approve with edits, send back, cancel). The fake engine now answers intake and
+      planning commands.
+  - date: 2026-12-21
+    title: "M4 Al-Mukhattit engine: MIMAR plans, validator, revisions, proposals and G1"
+    branch: feat/m4-planner-engine
+    areas: [L1, L2, L4, L8, docs, bench]
+    summary: >-
+      New crates nasaq-mimar (plan types, the §9 validator, Markdown/tree/JSON renderers, patches,
+      revisions and diffs, storage in .nasaq/plans/ per ADR 0018, the four planning modes as data) and
+      nasaq-planner (the `plan` stage: blocking questions with skip-as-assumption, Asas when the
+      project has no foundation, decomposition to bricks, validator loop, critic pass in Mufassal and
+      Shamil, deltas on a live plan, AI edit proposals, gate G1 that an agent can't decide on its own
+      request). `nasaq plan …` and the protocol's Planning commands (engine-protocol.md). The role
+      runner works on models that refuse forced tool calls (Opus 5.5, Sonnet 5.5, Fable 5.x) with
+      auto tool choice, JSON-in-text and retries (ADR 0019). `cargo xtask bench plan` runs 20
+      planning tasks; results in bench/results/PLANNING.md.
+  - date: 2026-12-21
     title: "Desktop intake: Requests view, composer, request detail, source viewer, board nodes"
     branch: feat/m3-intake
     areas: [desktop, L3]

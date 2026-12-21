@@ -5,6 +5,7 @@ import 'package:nasaq_desktop/engine/engine_link.dart';
 import 'package:nasaq_desktop/engine/protocol.dart';
 
 import 'fake_intake.dart';
+import 'fake_plan.dart';
 
 export 'fake_intake.dart';
 
@@ -411,7 +412,10 @@ class FakeLink implements EngineLink {
   Completer<void>? prepareGate;
 
   /// Requests and sources (Istilam).
-  final intake = FakeIntake();
+  late final intake = FakeIntake(this);
+
+  /// The MIMAR plan, its revisions, proposals and G1 (Al-Mukhattit).
+  late final plan = FakePlan(this);
 
   /// Why preparing a Hirfa's packages fails, by id.
   final prepareFailures = <String, String>{};
@@ -1213,7 +1217,7 @@ class FakeLink implements EngineLink {
         roleRunning = true;
         return OkMessage(req);
       default:
-        return intake.answer(c, req, this) ?? OkMessage(req);
+        return intake.reply(c, req) ?? plan.reply(c, req) ?? OkMessage(req);
     }
   }
 
@@ -1537,7 +1541,7 @@ class FakeLink implements EngineLink {
     final req = 't${++_n}';
     if (command.cmd == 'prepare_hirfa_env') await prepareGate?.future;
     if (command.cmd == 'submit_task') {
-      intake.beforeSubmit(this);
+      intake.beforeSubmit();
       await intake.submitGate?.future;
     }
     final r = reply(command, req);

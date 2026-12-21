@@ -13,6 +13,7 @@ import '../../engine/protocol.dart';
 import '../../state/draft.dart';
 import '../../state/editor_tabs.dart';
 import '../../state/file_tree.dart';
+import '../../state/plan_model.dart' show planStageId;
 import '../../state/settings.dart';
 import '../../state/workspace_session.dart';
 import '../context.dart';
@@ -29,6 +30,7 @@ import 'editor_area.dart';
 import 'engine_down.dart';
 import 'file_explorer.dart';
 import 'onboarding.dart';
+import 'plan_view.dart';
 import 'request_detail.dart';
 import 'requests_view.dart';
 import 'roles_view.dart';
@@ -51,6 +53,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
   return switch (v) {
     WorkspaceView.board => ('route', s.board),
     WorkspaceView.requests => ('tasks', s.requests),
+    WorkspaceView.plan => ('branch', s.plan),
     WorkspaceView.roles => ('users', s.roles),
     WorkspaceView.activity => ('runs', s.activity),
     WorkspaceView.skills => ('sparkle', s.skills),
@@ -78,7 +81,7 @@ String absolutePath(String root, String rel) {
 }
 
 /// Where an alert's action goes.
-enum _AlertTarget { chat, board, request }
+enum _AlertTarget { chat, board, request, plan }
 
 /// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session. Laid out like
 /// an editor: the sidebar (views and the project's files) at the start, tabs of files and views
@@ -233,11 +236,21 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         // Request and source nodes (canvas C2), kept live from intake events.
         session.intake.refreshTasks();
         session.intake.refreshSources();
+        session.plan.load();
         session.watchEvents(who: 'board');
       case WorkspaceView.requests:
         session.intake.refreshTasks();
         session.refreshSettings();
         session.watchEvents(who: 'requests');
+      case WorkspaceView.plan:
+        session.plan
+          ..load()
+          ..refreshRevisions()
+          ..refreshProposals()
+          ..loadModes();
+        session.intake.refreshTasks();
+        session.loadLayout();
+        session.watchEvents(who: 'plan');
       case WorkspaceView.roles:
         session.refreshRoles();
         session.loadReachableModels();
@@ -266,6 +279,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (from is ViewTab && from.view == WorkspaceView.board) session.saveLayoutNow();
     if (to is ViewTab) {
       if (to.view == WorkspaceView.board && _alertTarget == _AlertTarget.board) _closeAlertToast();
+      if (to.view == WorkspaceView.plan && _alertTarget == _AlertTarget.plan) _closeAlertToast();
       // Live events keep coming while the Activity tab is open, so it isn't asked again.
       if (to.view != WorkspaceView.activity || !session.eventsLive) _load(to.view);
     }
@@ -282,6 +296,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.unwatchEvents(who: 'board');
       case WorkspaceView.requests:
         session.unwatchEvents(who: 'requests');
+      case WorkspaceView.plan:
+        session.saveLayoutNow();
+        session.unwatchEvents(who: 'plan');
       default:
     }
   }
@@ -315,8 +332,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       RequestAlert(outcome: 'completed') => (_AlertTarget.chat, s.alertRequestDone, false, t.success),
       RequestAlert(outcome: 'stopped') => (_AlertTarget.chat, s.alertRequestStopped, false, t.textMuted),
       RequestAlert(:final error) => (_AlertTarget.chat, s.alertRequestFailed(error), true, t.danger),
-      StageAlert(:final title, :final status) => (
-        _AlertTarget.board,
+      // The planner's runs are followed in the Plan view (questions, the plan, G1).
+      StageAlert(:final stage, :final title, :final status) => (
+        stage == planStageId ? _AlertTarget.plan : _AlertTarget.board,
         s.alertStage(title, stageStatusLabel(s, status)),
         status != StageStatus.done,
         status == StageStatus.done
@@ -331,6 +349,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         true,
         t.warning,
       ),
+      PlanGateAlert(:final gate) => (_AlertTarget.plan, s.alertPlanGate(gate.request, gate.rev), true, t.warning),
     };
     final gate = a is GateAlert ? a.gate : null;
     final active = tabs.active;
@@ -338,6 +357,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _AlertTarget.chat => _chatShown && panel == SidePanel.chat,
       _AlertTarget.board => tabs.activeView == WorkspaceView.board,
       _AlertTarget.request => active is RequestTab && active.request == gate?.request,
+      _AlertTarget.plan => tabs.activeView == WorkspaceView.plan,
     };
     if (showing || session.needsOnboarding) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -364,11 +384,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.board => s.openBoard,
             _AlertTarget.request => s.reviewSource,
             _AlertTarget.chat => s.openChat,
+            _AlertTarget.plan => s.reviewPlan,
           },
           onPressed: () => switch (target) {
             _AlertTarget.board => tabs.openView(WorkspaceView.board),
             _AlertTarget.request => _openGate(gate!),
             _AlertTarget.chat => _showChat(),
+            _AlertTarget.plan => _openPlan(),
           },
         ),
       ),
@@ -381,6 +403,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _alertToast = null;
       _alertTarget = null;
     });
+  }
+
+  /// Opens the Plan view, about [request] when given.
+  void _openPlan([String? request]) {
+    if (request != null) session.plan.focus(request);
+    tabs.openView(WorkspaceView.plan);
+    if (_alertTarget == _AlertTarget.plan) _closeAlertToast();
   }
 
   /// Opens the request a G0 gate belongs to, at its source (the request list when the gate names none).
@@ -508,6 +537,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         _showChat(to: SidePanel.inspector);
       },
       onOpenRequest: (id, {focus}) => tabs.openRequest(id, focus: focus),
+      onOpenPlan: _openPlan,
     ),
     WorkspaceView.requests => RequestsView(
       session: session,
@@ -517,6 +547,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onOpenRequest: (id) => tabs.openRequest(id),
       onOpenSource: _openSource,
     ),
+    WorkspaceView.plan => PlanView(session: session, onOpenRequest: (id) => tabs.openRequest(id)),
     WorkspaceView.roles => RolesView(session: session),
     WorkspaceView.activity => ActivityView(session: session),
     WorkspaceView.skills => SkillsView(session: session),
@@ -581,7 +612,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         onOpenPath: (p, {reveal = false}) => session.openPath(p, reveal: reveal),
         onOpenFile: (p) => tabs.openFile(p),
       ),
-      buildRequest: (tab) => RequestDetailView(session: session, tab: tab, onOpenSource: _openSource),
+      buildRequest: (tab) =>
+          RequestDetailView(session: session, tab: tab, onOpenSource: _openSource, onOpenPlan: _openPlan),
       buildSource: (tab) => SourceViewerView(session: session, tab: tab),
       onMenu: _tabMenu,
     );

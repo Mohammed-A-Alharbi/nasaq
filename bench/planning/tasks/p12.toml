@@ -1,0 +1,8 @@
+id = "p12"
+mode = "mufassal"
+kind = "feature-spec"
+repo = "dash-web"
+sources = ["spend-caps.md"]
+text = """
+Build the full spend-caps feature from the attached spec, including the email warnings, an audit log of cap changes, and an admin view of all keys over 80%.
+"""

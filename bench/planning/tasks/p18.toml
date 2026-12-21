@@ -1,0 +1,8 @@
+id = "p18"
+mode = "shamil"
+kind = "platform"
+repo = "shop-api"
+sources = []
+text = """
+Turn the shop API into a multi-tenant platform: several shops on one deployment, each with its own products, orders, staff accounts and branding, a tenant admin console, usage-based billing, and data isolation between tenants.
+"""

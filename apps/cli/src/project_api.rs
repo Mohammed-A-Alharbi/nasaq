@@ -436,6 +436,10 @@ impl Live {
         if let Some(r) = crate::intake::api::handle(&env, cmd) {
             return Some(r);
         }
+        let env = crate::plan::api::Env { root, emit: self.emit, http: &self.http, running: &self.stage_running };
+        if let Some(r) = crate::plan::api::handle(&env, cmd) {
+            return Some(r);
+        }
         Some(match cmd["cmd"].as_str()? {
             "list_rules" => Ok(json!({ "type": "rules", "items": rules(root) })),
             "read_rule" => Scope::parse(cmd["scope"].as_str())

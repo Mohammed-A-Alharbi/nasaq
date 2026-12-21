@@ -6,6 +6,7 @@
 import 'dart:convert';
 
 part 'protocol_intake.dart';
+part 'protocol_plan.dart';
 
 /// The protocol version this app speaks.
 const int protocolVersion = 1;
@@ -75,6 +76,8 @@ sealed class EngineMessage {
     if (type is! String) throw const FormatException('missing "type"');
     final intake = _intakeMessage(type, j);
     if (intake != null) return intake;
+    final plan = _planMessage(type, j);
+    if (plan != null) return plan;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -1827,6 +1830,88 @@ final class EngineCommand {
   /// with code `not_allowed` when the project never sends sources to the cloud.
   factory EngineCommand.approveSourceRead(String id, {String? pages}) =>
       EngineCommand('approve_source_read', {'id': id, if (pages != null && pages.isNotEmpty) 'pages': pages});
+
+  /// Run the planner (Al-Mukhattit) on a request intake made ready, in [mode] (`auto`, `lamha`,
+  /// `mujaz`, `mufassal`, `shamil`; default the request's) → `ok` with `run`, then `stage_*`
+  /// messages for `plan` and `plan_questions`, or `plan` and `plan_gate`.
+  factory EngineCommand.planRequest(String request, {String? mode, String? clarification, String? feedback}) =>
+      EngineCommand('plan_request', {
+        'request': request,
+        'mode': ?mode,
+        'clarification': ?clarification,
+        if (feedback != null && feedback.trim().isNotEmpty) 'feedback': feedback.trim(),
+      });
+
+  /// Answer the planner's questions for [request] ([answers] by question id); [skip] lists the
+  /// skipped ones, or with [skipAll] every one → then plans like [EngineCommand.planRequest].
+  factory EngineCommand.answerPlanQuestions(
+    String request, {
+    Map<String, String> answers = const {},
+    List<String> skip = const [],
+    bool skipAll = false,
+  }) => EngineCommand('answer_plan_questions', {
+    'request': request,
+    if (answers.isNotEmpty) 'answers': answers,
+    if (skipAll) 'skip': true else if (skip.isNotEmpty) 'skip': skip,
+  });
+
+  /// Ask for revision [rev] of the plan (default the live one) → `plan`.
+  factory EngineCommand.getPlan({int? rev, String? format}) =>
+      EngineCommand('get_plan', {'rev': ?rev, 'format': ?format});
+
+  /// Validate revision [rev] → `plan_validation`.
+  factory EngineCommand.validatePlan({int? rev}) => EngineCommand('validate_plan', {'rev': ?rev});
+
+  /// Ask for every revision → `plan_revisions`.
+  factory EngineCommand.listPlanRevisions() => const EngineCommand('list_plan_revisions');
+
+  /// What changes between two revisions → `plan_diff`.
+  factory EngineCommand.diffPlan(int from, int to) => EngineCommand('diff_plan', {'from': from, 'to': to});
+
+  /// Apply [patch] to the live revision → `plan_edited`; `error` with code `conflict` or `failed`.
+  factory EngineCommand.editPlan(PlanPatch patch, {String? by}) =>
+      EngineCommand('edit_plan', {'patch': patch.toJson(), 'by': ?by});
+
+  /// Ask the planner for a patch doing [instruction], about [nodes] (codes; empty for the whole
+  /// plan) → `ok`, then `plan_proposal`.
+  factory EngineCommand.proposePlanEdit(String instruction, {List<String> nodes = const []}) =>
+      EngineCommand('propose_plan_edit', {'instruction': instruction, if (nodes.isNotEmpty) 'nodes': nodes});
+
+  /// Ask for the proposals, of one [status] or all → `plan_proposals`.
+  factory EngineCommand.listPlanProposals({String? status}) =>
+      EngineCommand('list_plan_proposals', {'status': ?status});
+
+  /// Apply proposal [id] → `plan_edited`; `error` with code `conflict` when it no longer fits.
+  factory EngineCommand.acceptPlanProposal(String id) => EngineCommand('accept_plan_proposal', {'id': id});
+
+  /// Turn proposal [id] down, with an optional [comment] → `ok`.
+  factory EngineCommand.rejectPlanProposal(String id, {String? comment}) => EngineCommand('reject_plan_proposal', {
+    'id': id,
+    if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+  });
+
+  /// Ask for gate G1 of [request] (default the live plan's) → `plan_gate`.
+  factory EngineCommand.getPlanGate({String? request}) => EngineCommand('get_plan_gate', {'request': ?request});
+
+  /// Decide gate G1: [decision] `approve`, `approve_with_edits` (with [patch]), `send_back` (with
+  /// [comment]) or `cancel` → `plan_gate`; `error` with code `not_allowed` when the submitter is an
+  /// agent deciding on its own request.
+  factory EngineCommand.decidePlanGate(
+    String decision, {
+    String? request,
+    String? comment,
+    PlanPatch? patch,
+    bool? replan,
+  }) => EngineCommand('decide_plan_gate', {
+    'decision': decision,
+    'request': ?request,
+    if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+    if (patch != null) 'patch': patch.toJson(),
+    'replan': ?replan,
+  });
+
+  /// Ask for the planning modes → `planning_modes`.
+  factory EngineCommand.listPlanningModes() => const EngineCommand('list_planning_modes');
 
   /// Stop the running request.
   factory EngineCommand.stop() => const EngineCommand('stop');

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
 import '../../state/intake_model.dart';
+import '../../state/plan_model.dart' show planStageId;
 import '../../state/workspace_session.dart';
 import '../../l10n/strings.dart';
 import '../context.dart';
@@ -13,6 +14,7 @@ import '../widgets/mark.dart';
 import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
 import 'board_intake.dart';
+import 'plan_widgets.dart';
 import 'inspector.dart';
 
 /// The size of a stage node on the board, in canvas units.
@@ -45,7 +47,7 @@ String stageStatusLabel(S s, StageStatus status) => switch (status) {
 /// Under the intake stage (canvas C2) sit the requests (`list_tasks`) and their sources
 /// (`list_sources`), joined to it, read again on `intake.*` events; a click opens the request.
 class BoardView extends StatefulWidget {
-  const BoardView({super.key, required this.session, this.onStageSelected, this.onOpenRequest});
+  const BoardView({super.key, required this.session, this.onStageSelected, this.onOpenRequest, this.onOpenPlan});
   final WorkspaceSession session;
 
   /// Called after a node is selected, so the workspace can open the inspector.
@@ -53,6 +55,9 @@ class BoardView extends StatefulWidget {
 
   /// Opens a request (a request node, or a source node's request at that source).
   final void Function(String id, {String? focus})? onOpenRequest;
+
+  /// Opens the Plan view (the plan node), about a request when given.
+  final void Function([String? request])? onOpenPlan;
 
   @override
   State<BoardView> createState() => _BoardViewState();
@@ -160,7 +165,11 @@ class _BoardViewState extends State<BoardView> {
     final rects = stages == null ? const <Rect>[] : _rects(stages);
     final nodes = stages == null ? const <IntakeNode>[] : _intakeNodes(stages, rects);
     final nodeRects = [for (final n in nodes) _placed(n.key, n.home) & n.size];
-    final allRects = [...rects, ...nodeRects];
+    final planAt = stages == null ? -1 : stages.indexWhere((st) => st.id == planStageId);
+    final planRect = planAt < 0 || session.plan.current?.rev == null
+        ? null
+        : _placed(planSummaryKey, _planHome(rects[planAt], nodeRects)) & planSummarySize;
+    final allRects = [...rects, ...nodeRects, ?planRect];
     return Padding(
       padding: const EdgeInsets.all(NasaqSpace.s6),
       child: Column(
@@ -227,7 +236,7 @@ class _BoardViewState extends State<BoardView> {
                   ? Center(
                       child: Text(s.noStages, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
                     )
-                  : _canvas(context, stages, rects, nodes, nodeRects),
+                  : _canvas(context, stages, rects, nodes, nodeRects, planRect),
             ),
           ),
         ],
@@ -241,9 +250,12 @@ class _BoardViewState extends State<BoardView> {
     List<Rect> rects,
     List<IntakeNode> nodes,
     List<Rect> nodeRects,
+    Rect? planRect,
   ) {
+    final s = context.s;
     final t = context.tokens;
-    final all = [...rects, ...nodeRects];
+    final all = [...rects, ...nodeRects, ?planRect];
+    final planAt = stages.indexWhere((st) => st.id == planStageId);
     final bounds = all.reduce((a, r) => a.expandToInclude(r));
     // Each request joins the intake stage; each source joins the requests it belongs to.
     final intakeAt = stages.indexWhere((st) => isIntakeStage(st.id));
@@ -257,7 +269,15 @@ class _BoardViewState extends State<BoardView> {
               if (byKey[r] != null) (nodeRects[i].topCenter, byKey[r]!.bottomCenter),
           ],
         },
+      if (planRect != null && planAt >= 0) (planRect.topCenter, rects[planAt].bottomCenter),
     ];
+    // Gate G1 sits on the edge out of the plan stage, with its status.
+    final g1 = session.plan.gate;
+    final g1At = planAt < 0 || stages[planAt].gate != 'G1' || g1 == null
+        ? null
+        : planAt + 1 < stages.length
+        ? Offset((rects[planAt].right + rects[planAt + 1].left) / 2, rects[planAt].center.dy)
+        : Offset(rects[planAt].right + 96, rects[planAt].center.dy);
     final size = Size(math.max(2400, bounds.right + 800), math.max(1400, bounds.bottom + 600));
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -302,6 +322,25 @@ class _BoardViewState extends State<BoardView> {
                             top: nodeRects[i].top,
                             child: _intakeNode(nodes[i], nodeRects[i].topLeft),
                           ),
+                        if (planRect != null)
+                          Positioned(left: planRect.left, top: planRect.top, child: _planNode(planRect.topLeft)),
+                        if (g1At != null)
+                          Positioned(
+                            left: g1At.dx - 80,
+                            top: g1At.dy - 12,
+                            width: 160,
+                            child: Center(
+                              child: Directionality(
+                                textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+                                child: InkWell(
+                                  key: const ValueKey('board-g1'),
+                                  onTap: () => widget.onOpenPlan?.call(),
+                                  borderRadius: BorderRadius.circular(NasaqRadius.pill),
+                                  child: GateStatusChip(g1!.status, auto: g1.auto),
+                                ),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -310,10 +349,14 @@ class _BoardViewState extends State<BoardView> {
               PositionedDirectional(
                 end: NasaqSpace.s4,
                 bottom: NasaqSpace.s4,
-                child: _Minimap(
+                child: CanvasMinimap(
                   controller: _tc,
                   rects: all,
-                  selected: [for (final st in stages) st.id == session.selectedStage, for (final _ in nodes) false],
+                  selected: [
+                    for (final st in stages) st.id == session.selectedStage,
+                    for (final _ in nodes) false,
+                    if (planRect != null) false,
+                  ],
                   viewSize: _viewSize,
                   onJump: _centreOn,
                 ),
@@ -382,6 +425,39 @@ class _BoardViewState extends State<BoardView> {
       child: MouseRegion(
         cursor: _dragId == n.key ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
         child: child,
+      ),
+    );
+  }
+
+  /// Where the plan's node goes first: under the plan stage, past the requests in that row.
+  static Offset _planHome(Rect stage, List<Rect> taken) {
+    final home = stage.bottomLeft + const Offset(0, 88);
+    final row = home & planSummarySize;
+    final right = taken
+        .where((r) => r.top < row.bottom && r.bottom > row.top)
+        .fold(home.dx - 24, (a, r) => math.max(a, r.right));
+    return Offset(math.max(home.dx, right + 24), home.dy);
+  }
+
+  /// The plan's node under the plan stage: a click opens the Plan view, dragging moves it.
+  Widget _planNode(Offset at) {
+    final m = session.plan.current!;
+    return GestureDetector(
+      key: const ValueKey('node-$planSummaryKey'),
+      onTap: () => widget.onOpenPlan?.call(m.request.isEmpty ? null : m.request),
+      onPanStart: (_) => setState(() {
+        _dragId = planSummaryKey;
+        _dragPos = at;
+      }),
+      onPanUpdate: (d) => setState(() {
+        final p = _dragPos + d.delta;
+        _dragPos = Offset(math.max(0, p.dx), math.max(0, p.dy));
+      }),
+      onPanEnd: (_) => _endDrag(),
+      onPanCancel: _endDrag,
+      child: MouseRegion(
+        cursor: _dragId == planSummaryKey ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: PlanSummaryNode(message: m, gate: session.plan.gate),
       ),
     );
   }
@@ -635,8 +711,9 @@ class _EdgePainter extends CustomPainter {
 }
 
 /// The board in small, with the visible part outlined; click or drag to move the view.
-class _Minimap extends StatelessWidget {
-  const _Minimap({
+class CanvasMinimap extends StatelessWidget {
+  const CanvasMinimap({
+    super.key,
     required this.controller,
     required this.rects,
     required this.selected,
@@ -859,6 +936,79 @@ class StageInspector extends StatelessWidget {
           monoList(run.artifacts),
         ],
       ],
+    );
+  }
+}
+
+/// The layout key of the plan's node on the board, and its size.
+const planSummaryKey = 'plan:summary';
+const planSummarySize = Size(240, 92);
+
+/// The plan on the board, under the plan stage: its revision, the request it came from, the
+/// validator's verdict and G1.
+class PlanSummaryNode extends StatelessWidget {
+  const PlanSummaryNode({super.key, required this.message, this.gate});
+  final PlanMessage message;
+  final PlanGate? gate;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final appDir = s.isArabic ? TextDirection.rtl : TextDirection.ltr;
+    final m = message;
+    final waiting = (gate?.status ?? m.gate) == 'awaiting';
+    return Semantics(
+      button: true,
+      label: s.plan,
+      child: Container(
+        width: planSummarySize.width,
+        height: planSummarySize.height,
+        padding: const EdgeInsets.all(NasaqSpace.s3),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(NasaqRadius.md),
+          border: Border.all(color: waiting ? t.warning : t.borderStrong, width: waiting ? 2 : 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                NasaqIcon('branch', size: 14, color: t.textMuted),
+                const SizedBox(width: NasaqSpace.s2),
+                Directionality(
+                  textDirection: appDir,
+                  child: Text(s.revLabel(m.rev ?? 0), style: context.text.labelMedium),
+                ),
+                const SizedBox(width: NasaqSpace.s2),
+                if (m.request.isNotEmpty)
+                  Expanded(
+                    child: Text(
+                      m.request,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: context.mono(size: 12, color: t.textMuted),
+                    ),
+                  ),
+              ],
+            ),
+            const Spacer(),
+            Directionality(
+              textDirection: appDir,
+              child: Wrap(
+                spacing: NasaqSpace.s1,
+                runSpacing: 2,
+                children: [
+                  ValidatorSummary(state: m.state, errors: m.validation.errors, warnings: m.validation.warnings),
+                  GateStatusChip(gate?.status ?? m.gate, auto: gate?.auto ?? false),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

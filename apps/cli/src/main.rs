@@ -8,6 +8,7 @@ mod daemon;
 mod files_api;
 mod hiraf;
 mod intake;
+mod plan;
 mod pricing;
 mod project_api;
 mod provider;
@@ -196,6 +197,9 @@ enum Command {
     /// unread pages with a model (gate G0).
     #[command(subcommand)]
     Source(intake::cli::SourceCmd),
+    /// Plan a request with Al-Mukhattit as a MIMAR plan, answer its questions, look at the plan,
+    /// its revisions and diffs, edit it (patches, AI proposals) and decide gate G1.
+    Plan(plan::cli::PlanArgs),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -593,6 +597,10 @@ async fn run() -> Result<()> {
             None => intake::cli::submit(&http, args).await,
         },
         Some(Command::Source(cmd)) => intake::cli::source(&http, cmd).await,
+        Some(Command::Plan(args)) => match args.cmd {
+            Some(cmd) => plan::cli::command(&http, cmd).await,
+            None => plan::cli::run(&http, args).await,
+        },
         Some(Command::Role(cmd)) => role(&http, cmd).await,
         Some(Command::Route(cmd)) => route(cmd),
         Some(Command::Settings(cmd)) => settings(cmd),

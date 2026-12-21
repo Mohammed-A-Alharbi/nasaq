@@ -1,0 +1,8 @@
+id = "p08"
+mode = "mujaz"
+kind = "feature-spec"
+repo = "legacy-cli"
+sources = ["export-formats.md"]
+text = """
+Implement the export formats from the attached note.
+"""

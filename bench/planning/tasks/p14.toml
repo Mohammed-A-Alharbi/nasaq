@@ -1,0 +1,8 @@
+id = "p14"
+mode = "mufassal"
+kind = "migration"
+repo = "legacy-cli"
+sources = []
+text = """
+Move the records store from CSV files to SQLite with a migration that imports existing CSV data, keep import/export working, and add a `recs query` command with filters.
+"""

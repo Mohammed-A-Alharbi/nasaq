@@ -1,0 +1,8 @@
+id = "p06"
+mode = "mujaz"
+kind = "feature-spec"
+repo = "dash-web"
+sources = ["spend-caps.md"]
+text = """
+Add spend caps per API key to the dashboard, as described in the attached spec. The API already exposes GET/PUT /keys/{id}/cap.
+"""

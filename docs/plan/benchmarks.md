@@ -133,6 +133,10 @@ cargo xtask bench run --agent claude --model claude-haiku-5-5 --suite all --runs
 cargo xtask bench report                         # writes bench/results/REPORT.md
 ```
 
+The planner has its own set (M4): `cargo xtask bench plan --model anthropic:claude-haiku-5-5` plans
+the 20 requests in `bench/planning/` and scores each plan with the MIMAR validator; see
+[`bench/README.md`](../../bench/README.md#planning-tasks-m4) and `bench/results/PLANNING.md`.
+
 `--keep` keeps the workspaces for reading afterwards. Real runs use the owner's keys and cost money:
 with Claude Haiku 5.5 a round of b01–b05 is expected to cost well under a dollar per agent. b09's
 self-test takes about three minutes (it creates virtual environments and starts the server).
@@ -183,3 +187,11 @@ Still open:
 - The plain-agent baseline.
 - Provider-failure injection in b05.
 - b09: one run in six writes run instructions that don't work from a fresh copy.
+
+Planning (M4), 2026-12-21, from [`bench/results/PLANNING.md`](../../bench/results/PLANNING.md): with
+Claude Haiku 5.5 bound to Al-Mukhattit, 18 of the 20 tasks gave a plan with no validator errors or
+warnings, for $0.26 in all; p08 and p17 gave no plan, because Haiku nested features directly under
+the pillar list in all three attempts of the draft call (the stage fails rather than save a broken
+plan). With Claude Opus 5.5, p01 (Lamha, $0.05) and p11 (Mufassal, $0.58) both gave valid plans.
+The M4 exit criterion (zero validator errors on all 20) is met by the plans made, not yet by every
+task on Haiku.

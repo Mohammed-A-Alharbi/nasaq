@@ -11,7 +11,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 9/10 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 10/10 |
-| [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
+| [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 9/9 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 0/5 |
@@ -24,6 +24,8 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A13** Rotate the LangSearch key (Action, Medium priority)
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
 - **A15** Intake: where source copies live, and the stage id `istilam` (Review, Medium priority)
+- **A16** Planner: which model Al-Mukhattit runs on, and G1 on the canvas (Decision, High priority)
+- **A17** Planner: what M4 left out or does differently from the plan documents (Review, Medium priority)
 
 ## F Foundations
 
@@ -139,13 +141,15 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | nasaq-mimar: schema types, validator, renderers | Spec in docs/plan/mimar.md (v1.1), validator rules §9 |
-| ⚪ to do | Four planning modes as data profiles |  |
-| ⚪ to do | Clarification with skip and recorded assumptions |  |
-| ⚪ to do | Asas (Pillar 0) generation |  |
-| ⚪ to do | Critic pass for Mufassal and Shamil |  |
-| ⚪ to do | Revisions, patches, gate G1 |  |
-| ⚪ to do | Canvas C3-C5: tree, side panel, editing, AI edit proposals |  |
+| ✅ done | nasaq-mimar: schema types, validator, renderers | Spec in docs/plan/mimar.md (v1.1), validator rules §9; plans in .nasaq/plans/ (ADR 0018) |
+| ✅ done | Four planning modes as data profiles | modes.toml in nasaq-mimar, overridable in .nasaq/planning-modes.toml |
+| ✅ done | Clarification with skip and recorded assumptions |  |
+| ✅ done | Asas (Pillar 0) generation |  |
+| ✅ done | Critic pass for Mufassal and Shamil |  |
+| ✅ done | Revisions, patches, gate G1 | Engine, CLI and protocol; AI edit proposals too |
+| ✅ done | Canvas C3-C5: tree, side panel, editing, AI edit proposals |  |
+| ✅ done | Structured output on models that refuse forced tool calls (Opus 5.5, Sonnet 5.5, Fable 5.x) | ADR 0019 |
+| ✅ done | Planning benchmark: 20 tasks across the four modes | cargo xtask bench plan. Haiku 5.5: 18/20 valid with 0 errors, 2 gave no plan; Opus 5.5: Lamha and Mufassal valid (bench/results/PLANNING.md) |
 
 ## M5 Al-Muwazzi and MIMAR+
 

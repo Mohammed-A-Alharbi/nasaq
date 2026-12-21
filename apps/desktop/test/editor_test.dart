@@ -26,6 +26,8 @@ Future<void> open(WidgetTester tester, String path, {bool pin = false}) async {
       await tester.pump(const Duration(milliseconds: 500));
     }
   }
+  await tester.ensureVisible(row(path));
+  await tester.pump();
   await tester.tap(row(path));
   await tester.pump();
   if (pin) {

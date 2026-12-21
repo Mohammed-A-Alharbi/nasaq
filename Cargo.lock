@@ -1652,8 +1652,10 @@ dependencies = [
  "nasaq-events",
  "nasaq-intake",
  "nasaq-mcp",
+ "nasaq-mimar",
  "nasaq-model-gateway",
  "nasaq-pipeline",
+ "nasaq-planner",
  "nasaq-platform",
  "nasaq-policy",
  "nasaq-projects",
@@ -1667,6 +1669,7 @@ dependencies = [
  "rpassword",
  "serde",
  "serde_json",
+ "serde_yaml",
  "sha2 0.11.3",
  "tempfile",
  "tokio",
@@ -1734,6 +1737,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasaq-mimar"
+version = "0.1.0"
+dependencies = [
+ "globset",
+ "nasaq-storage",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "nasaq-model-gateway"
 version = "0.1.0"
 dependencies = [
@@ -1757,6 +1774,25 @@ dependencies = [
  "nasaq-storage",
  "serde",
  "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "nasaq-planner"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "nasaq-domain",
+ "nasaq-events",
+ "nasaq-intake",
+ "nasaq-mimar",
+ "nasaq-pipeline",
+ "nasaq-storage",
+ "serde",
+ "serde_json",
+ "serde_yaml",
  "tempfile",
  "thiserror",
  "tokio",

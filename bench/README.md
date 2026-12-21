@@ -84,3 +84,23 @@ done by the self-test's setup step.
 answer and in files. It isn't a real secret; the root `.gitignore` lets that one file in.
 
 Results of real runs go to `results/` (`history.jsonl`, `REPORT.md`).
+
+## Planning tasks (M4)
+
+`planning/` holds the planner's benchmark: 20 requests, five per planning mode (`tasks/p01.toml`…
+`p20.toml`: id, mode, kind, repo, sources, text), with three small starting repositories
+(`repos/shop-api`, `repos/dash-web`, `repos/legacy-cli`; an empty `repo` is a new product) and the
+attached sources (`sources/`). Hotfixes, features with a spec source, new products, foundation
+changes and Arabic requests are spread over the modes.
+
+```text
+cargo build -p nasaq-cli
+cargo xtask bench plan --model anthropic:claude-haiku-5-5 [--tasks p01,p06] [--max-cost 1.0]
+```
+
+Each task runs `nasaq task … --mode <mode> --cloud never`, then `nasaq plan` (questions, if any, are
+skipped), in a fresh folder under `target/bench-plan/<run>/` with its own `NASAQ_DATA`; `--model`
+binds the `mukhattit` role in that folder's `.nasaq/project.toml`, so your own settings don't change.
+The score is the MIMAR validator's: errors and warnings per task, with the rules they broke, pillar and
+brick counts, model calls, tokens, cost and time. It stops before the next task once `--max-cost`
+(default $2) is spent; `--run <stamp>` adds tasks to an earlier run's table. Rows go to `results/planning.jsonl`; `results/PLANNING.md` has a table per run.
