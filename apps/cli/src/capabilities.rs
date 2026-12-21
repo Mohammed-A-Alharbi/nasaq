@@ -98,7 +98,7 @@ pub(crate) fn is_local(p: &ProviderConnection) -> bool {
 }
 
 /// The capabilities NASAQ knows `model` on `p` has, from the cached model list and the manifest.
-fn model_caps(cfg: &Config, p: &ProviderConnection, model: &str) -> Vec<String> {
+pub(crate) fn model_caps(cfg: &Config, p: &ProviderConnection, model: &str) -> Vec<String> {
     let cache =
         nasaq_providers::ModelCache::path_for(&p.name).ok().and_then(|path| nasaq_providers::ModelCache::load(&path));
     let info = crate::pricing::lookup(&cfg.prices, p, model, cache.as_ref().and_then(|c| c.get(model)));
@@ -108,7 +108,7 @@ fn model_caps(cfg: &Config, p: &ProviderConnection, model: &str) -> Vec<String> 
 }
 
 /// Candidate models on `p`: its default, the cached list, and the manifest's models.
-fn models_of(p: &ProviderConnection) -> Vec<String> {
+pub(crate) fn models_of(p: &ProviderConnection) -> Vec<String> {
     let mut out: Vec<String> = p.default_model.iter().cloned().collect();
     if let Some(cache) =
         nasaq_providers::ModelCache::path_for(&p.name).ok().and_then(|path| nasaq_providers::ModelCache::load(&path))

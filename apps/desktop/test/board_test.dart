@@ -44,7 +44,7 @@ void main() {
     expect(find.text('Test stage'), findsOneWidget);
     expect(find.text('Intake'), findsOneWidget);
     expect(find.descendant(of: node('plan'), matching: find.text('Plan')), findsOneWidget);
-    expect(find.text('Not built yet'), findsNWidgets(2), reason: 'unavailable stages are labelled');
+    expect(find.text('Not built yet'), findsNWidgets(3), reason: 'unavailable stages are labelled');
     expect(find.text('Not run yet'), findsOneWidget);
     expect(find.text('G1'), findsOneWidget);
     expect(find.byKey(const ValueKey('board-minimap')), findsOneWidget);
@@ -174,7 +174,7 @@ void main() {
   testWidgets('in Arabic the labels are Arabic and the canvas stays left to right', (tester) async {
     await openBoard(tester, language: Language.ar);
     expect(find.text('تشغيل مرحلة الاختبار'), findsOneWidget);
-    expect(find.text('لم تُبنَ بعد'), findsNWidgets(2));
+    expect(find.text('لم تُبنَ بعد'), findsNWidgets(3));
     expect(Directionality.of(tester.element(node('dummy'))), TextDirection.ltr);
     expect(Directionality.of(tester.element(find.text('لم تُبنَ بعد').first)), TextDirection.rtl);
     expect(tester.getTopLeft(node('dummy')).dx, lessThan(tester.getTopLeft(node('plan')).dx));

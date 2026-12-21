@@ -1,0 +1,559 @@
+mimar: 1
+meta:
+  rev: 1
+  parent_rev: null
+  request: REQ-0002
+  mode: shamil
+  state: valid
+  planner:
+    role: mukhattit@1
+    model: anthropic:claude-haiku-5-5
+    input_tokens: 39532
+    output_tokens: 21776
+    cost_usd: 0.01363655
+    calls: 4
+  validator:
+    errors: 0
+    warnings: 0
+  cause:
+    kind: planner
+    by: role:mukhattit
+    summary: Planned REQ-0002 (shamil)
+    proposal: null
+  created_unix: 1797855205
+project:
+  title: Clinic booking web app (REQ-0002)
+  vision: Small Gulf clinics (1-10 doctors) let patients book a slot on a phone, receive an email reminder, and cancel online; reception sees the day per doctor and doctors block time off. Arabic first, English second, data hosted in the UAE, payments out of scope for v1.
+  outcomes:
+  - id: O1
+    text: Patients can book and cancel a slot on a phone in Arabic or English without creating an account
+    metric: Guest booking and cancel flows pass end-to-end tests on mobile viewports in both languages
+  - id: O2
+    text: Patients receive an email reminder before their appointment
+    metric: Reminder email is sent for 100% of confirmed bookings at the configured lead time in staging
+  - id: O3
+    text: Reception sees the day per doctor and doctors can block time off
+    metric: Day view lists each doctor's bookings and blocks; blocks prevent new bookings in tests
+  - id: O4
+    text: All patient data is stored and hosted in the UAE region
+    metric: Infrastructure definition pins all data stores to a UAE region; deployment checklist signed off
+  constraints:
+  - Hosted in the UAE region (data residency)
+  - Arabic first (RTL), English second
+  - Must work on phones (responsive web)
+  - No payments in v1
+  - Email reminders only in v1; WhatsApp/SMS deferred
+  non_goals:
+  - Payments or deposits
+  - WhatsApp or SMS reminders and messaging
+  - Patient accounts or login in v1 (guest booking with cancel link only)
+  - Native mobile apps
+  - Multi-clinic marketplace or patient search across clinics
+  assumptions:
+  - 'Email reminders only, with the WhatsApp/SMS integration deferred to a later release. (assumed; question skipped: Which reminder channel should v1 use: SMS, WhatsApp, or email? The brief mentions WhatsApp for booking today, but reminders could go through a different provider.)'
+  - 'Guest booking with a cancel link sent by email, with no patient accounts in v1. (assumed; question skipped: Does patient login need phone-number OTP, or is a guest booking with a confirmation link enough for v1?)'
+  - 'A UAE-region managed cloud with infrastructure-as-code, set up by a spike brick before any production deployment. (assumed; question skipped: Which hosting option is required for UAE data residency, and is an existing cloud account available?)'
+  open_questions:
+  - 'Which UAE-region hosting option and cloud account are available? (assumed: managed UAE cloud, decided by spike)'
+  - Which email provider is used for transactional mail?
+  - Default reminder lead time (assumed 24 hours, configurable per clinic)
+  sources:
+  - id: SRC1
+    path: external
+    gives: 'Product brief: scope, users, languages, hosting and payment constraints'
+  risks:
+  - text: UAE hosting option and cloud account not yet confirmed
+    mitigation: Spike brick evaluates UAE-region managed options before any production deployment
+  - text: Double booking under concurrent requests
+    mitigation: Transactional slot reservation with a uniqueness constraint and tests for concurrent booking
+  - text: Email deliverability for reminders and cancel links
+    mitigation: Use a transactional email provider with SPF/DKIM; test delivery in staging
+  - text: Patient personal data (names, phones) handled by the booking service
+    mitigation: Booking and data-model bricks rated medium with review; hosting config gated approve_before
+cycles:
+- id: C1
+  goal: Foundation and guest booking core
+  review_capacity_min: 1800
+  bricks:
+  - 0.1.1.1
+  - 0.1.1.2
+  - 0.1.1.3
+  - 0.1.1.4
+  - 1.1.1.1
+  - 1.1.1.2
+- id: C2
+  goal: Hosting spike and UI for booking, then cancel by link
+  review_capacity_min: 1800
+  bricks:
+  - 2.1.1.1
+  - 3.1.1.1
+  - 3.1.1.2
+tree:
+- id: '0'
+  type: pillar
+  title: Asas
+  status: draft
+  description: 'Project foundation: rules, conventions, layout, contracts, test strategy.'
+  asas: true
+  children:
+  - id: '0.1'
+    type: feature
+    title: Project foundation
+    status: draft
+    priority: must
+    value: Every later brick follows the same rules, layout and contracts.
+    children:
+    - id: 0.1.1
+      type: story
+      title: Project rules and conventions
+      status: draft
+      statement: To enable consistent delivery, the system needs NASAQ.md, coding conventions, i18n/RTL rules and folder layout documented.
+      acceptance:
+      - text: Given an empty repo, When foundation bricks are done, Then NASAQ.md, conventions and layout exist and are referenced by all later bricks
+      children:
+      - id: 0.1.1.1
+        type: brick
+        title: NASAQ.md project rules and folder layout
+        status: draft
+        acceptance:
+        - text: NASAQ.md exists at repo root and lists folder layout, language rules and test strategy
+          check: test -f NASAQ.md && grep -q 'Arabic' NASAQ.md && grep -q 'RTL' NASAQ.md
+        kind: doc
+        deliverable: NASAQ.md with project rules, conventions (error and logging conventions, folder layout, test strategy) at repo root and docs/conventions/
+        context:
+          sources:
+          - SRC1
+          notes: Brief says Arabic first, English second, phones, UAE hosting. Include RTL and i18n key rules.
+        touches:
+        - NASAQ.md
+        - docs/conventions/**
+        hints:
+          suggested_role: tech lead
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 6
+          review_min: 20
+          human_hours: 1.0
+          confidence: high
+      - id: 0.1.1.2
+        type: brick
+        title: Design tokens and i18n/RTL conventions
+        status: draft
+        acceptance:
+        - text: Design tokens and i18n rules documented with mobile breakpoints and ar/en locale layout
+          check: grep -q 'ar' docs/conventions/i18n.md && grep -q 'breakpoint' docs/conventions/design-tokens.md
+        kind: doc
+        deliverable: docs/conventions/design-tokens.md and docs/conventions/i18n.md defining mobile breakpoints, colour and spacing tokens, locale file layout (ar default, en), and RTL rules
+        context:
+          files:
+          - NASAQ.md
+          sources:
+          - SRC1
+          notes: Arabic first (RTL), English second, must work on phones.
+        touches:
+        - docs/conventions/design-tokens.md
+        - docs/conventions/i18n.md
+        depends_on:
+        - 0.1.1.1
+        hints:
+          needs:
+          - b1
+          suggested_role: designer
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 20
+          human_hours: 1.0
+          confidence: high
+      - id: 0.1.1.3
+        type: brick
+        title: API and data contract documents for booking domain
+        status: draft
+        acceptance:
+        - text: Contracts cover booking, cancel, reception day view, doctor blocks and error envelope
+          check: grep -q 'POST /bookings' docs/contracts/booking-api.md && grep -q 'cancel' docs/contracts/booking-api.md && grep -q 'block' docs/contracts/data-model.md && grep -q 'reminder' docs/contracts/data-model.md && grep -qi 'error' docs/contracts/booking-api.md
+        kind: doc
+        deliverable: docs/contracts/booking-api.md and docs/contracts/data-model.md defining slot, booking, block, reminder entities, REST endpoints (POST /bookings, cancel, reception day view, doctor blocks) and the error envelope
+        context:
+          files:
+          - NASAQ.md
+          - docs/conventions/i18n.md
+          sources:
+          - SRC1
+          notes: Guest booking with cancel token; no patient accounts in v1. Cancel token is sent by email.
+        touches:
+        - docs/contracts/**
+        depends_on:
+        - 0.1.1.1
+        - 0.1.1.2
+        hints:
+          needs:
+          - b1
+          - b2
+          suggested_role: architect
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 8
+          review_min: 30
+          human_hours: 2.0
+          confidence: medium
+      - id: 0.1.1.4
+        type: brick
+        title: Test strategy and repo scaffold
+        status: draft
+        acceptance:
+        - text: Test command runs and returns success on the empty scaffold
+          check: npm test --silent
+        kind: infra
+        deliverable: Monorepo scaffold with lint, unit and e2e test runners, app shell under src/app/ and tests/setup/, and CI config stub
+        context:
+          files:
+          - NASAQ.md
+          - docs/contracts/booking-api.md
+          sources:
+          - SRC1
+          notes: 'Keep stack simple: TypeScript web app with server and browser tests. Test targets follow the contracts from b3.'
+        touches:
+        - package.json
+        - tsconfig.json
+        - src/app/**
+        - tests/setup/**
+        - .github/**
+        depends_on:
+        - 0.1.1.1
+        - 0.1.1.3
+        hints:
+          needs:
+          - b1
+          - b3
+          suggested_role: developer
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 8
+          review_min: 30
+          human_hours: 2.0
+          confidence: medium
+- id: '1'
+  type: pillar
+  title: Booking
+  status: draft
+  outcomes:
+  - O1
+  children:
+  - id: '1.1'
+    type: feature
+    title: Guest slot booking
+    status: draft
+    priority: must
+    value: Patients book a slot without an account.
+    children:
+    - id: 1.1.1
+      type: story
+      title: Book a slot as a guest
+      status: draft
+      statement: As a patient, I want to book a free slot with a doctor, so that I get an appointment without creating an account.
+      acceptance:
+      - text: Given a free slot, When I submit my name and phone, Then the slot is booked and a confirmation email with a cancel link is sent
+      children:
+      - id: 1.1.1.1
+        type: brick
+        title: Slot reservation service with double-booking guard
+        status: draft
+        acceptance:
+        - text: Two concurrent bookings for the same slot result in exactly one success
+          check: npm test -- booking-concurrency
+        kind: code
+        deliverable: Booking service that creates a booking inside a transaction with a unique constraint on doctor+slot, plus the unique-constraint migration
+        context:
+          files:
+          - docs/contracts/booking-api.md
+          - docs/contracts/data-model.md
+          sources:
+          - SRC1
+          notes: 'Core of the no-double-booking promise. Patient name and phone are personal data: store only what the contract lists.'
+        touches:
+        - src/booking/**
+        - tests/booking/**
+        hints:
+          needs:
+          - b3
+          - b4
+          suggested_role: developer
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 12
+          review_min: 40
+          human_hours: 3.0
+          confidence: medium
+      - id: 1.1.1.2
+        type: brick
+        title: Cancel token issuance and confirmation email with cancel link
+        status: draft
+        acceptance:
+        - text: Confirmed booking produces one confirmation email containing a cancel link with a valid token
+          check: npm test -- confirmation-email
+        kind: code
+        deliverable: Cancel token generation, email provider adapter, and confirmation email with cancel link sent after a booking is confirmed
+        context:
+          files:
+          - docs/contracts/booking-api.md
+          sources:
+          - SRC1
+          notes: Email provider is an open question; use an adapter so the provider can be swapped. Use SPF/DKIM-ready sender config.
+        touches:
+        - src/notify/**
+        - tests/notify/**
+        depends_on:
+        - 1.1.1.1
+        hints:
+          needs:
+          - b5
+          suggested_role: developer
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 10
+          review_min: 40
+          human_hours: 3.0
+          confidence: medium
+  - id: '1.2'
+    type: feature
+    title: Cancel by link
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: Patients free a slot from their email without calling the clinic.
+    children:
+    - id: 1.2.1
+      type: story
+      title: Cancel booking via emailed link
+      status: draft
+      rolling_wave: true
+      statement: As a patient, I want to cancel my booking from the link in my email, so that I free the slot without calling the clinic.
+      acceptance:
+      - text: Given a confirmed booking, When I open the cancel link, Then the booking is cancelled and the slot is freed
+- id: '2'
+  type: pillar
+  title: Patient booking UI (mobile, Arabic/English)
+  status: draft
+  outcomes:
+  - O1
+  children:
+  - id: '2.1'
+    type: feature
+    title: Bilingual responsive booking screens
+    status: draft
+    priority: must
+    value: Patients on phones book in Arabic or English.
+    children:
+    - id: 2.1.1
+      type: story
+      title: Mobile Arabic booking screens
+      status: draft
+      statement: As a patient on a phone, I want booking screens in Arabic with RTL layout, so that I can book in my language.
+      acceptance:
+      - text: Given a phone viewport and Arabic locale, When I open booking, Then the layout is RTL and text is Arabic
+      children:
+      - id: 2.1.1.1
+        type: brick
+        title: Booking screens with RTL layout and ar/en strings
+        status: draft
+        acceptance:
+        - text: Booking flow passes on mobile viewport in Arabic and English
+          check: npm test -- booking-ui
+        kind: code
+        deliverable: Responsive slot picker and booking form at /book with Arabic/English strings and RTL layout, calling POST /bookings
+        context:
+          files:
+          - docs/conventions/i18n.md
+          - docs/conventions/design-tokens.md
+          sources:
+          - SRC1
+          notes: Must work on phones; Arabic is default locale.
+        touches:
+        - src/web/book/**
+        - src/i18n/**
+        - tests/web/book/**
+        depends_on:
+        - 1.1.1.1
+        hints:
+          needs:
+          - b5
+          - b2
+          suggested_role: developer
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 12
+          review_min: 40
+          human_hours: 3.0
+          confidence: medium
+- id: '3'
+  type: pillar
+  title: UAE hosting and deployment
+  status: draft
+  outcomes:
+  - O4
+  children:
+  - id: '3.1'
+    type: feature
+    title: UAE-region hosting
+    status: draft
+    priority: must
+    value: Data stays in the UAE.
+    children:
+    - id: 3.1.1
+      type: story
+      title: Choose and document UAE hosting option
+      status: draft
+      statement: To enable data residency, the system needs a confirmed UAE-region hosting option documented and reproducible infrastructure.
+      acceptance:
+      - text: Given the hosting options, When the spike completes, Then one UAE-region option is chosen and recorded
+      children:
+      - id: 3.1.1.1
+        type: brick
+        title: 'Spike: UAE-region hosting option decision record'
+        status: draft
+        acceptance:
+        - text: Decision record names one UAE-region option and lists data stores pinned to UAE
+          check: grep -q 'UAE' docs/decisions/hosting.md && grep -qi 'chosen' docs/decisions/hosting.md
+        kind: spike
+        deliverable: docs/decisions/hosting.md comparing UAE-region managed options and recording the chosen one with data-store region pinning notes
+        context:
+          sources:
+          - SRC1
+          notes: 'Open question: which UAE-region hosting option and cloud account are available. Assumed managed UAE cloud.'
+        touches:
+        - docs/decisions/hosting.md
+        hints:
+          suggested_role: architect
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 30
+          human_hours: 2.0
+          confidence: medium
+      - id: 3.1.1.2
+        type: brick
+        title: Infrastructure-as-code pinning data stores to UAE region
+        status: draft
+        acceptance:
+        - text: IaC config pins every data store to the UAE region and the checklist is signed off
+          check: grep -rq 'uae' infra/ && test -f docs/deploy-checklist.md
+        kind: infra
+        deliverable: IaC definitions under infra/ that pin all data stores to the chosen UAE region, with a deployment checklist
+        context:
+          files:
+          - docs/decisions/hosting.md
+          sources:
+          - SRC1
+          notes: 'Production config: approve before. Low confidence until the spike names the provider.'
+        touches:
+        - infra/**
+        - docs/deploy-checklist.md
+        depends_on:
+        - 3.1.1.1
+        hints:
+          needs:
+          - b8
+          suggested_role: devops
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 10
+          review_min: 40
+          human_hours: 3.0
+          confidence: low
+- id: '4'
+  type: pillar
+  title: Reception and doctors
+  status: draft
+  outcomes:
+  - O3
+  children:
+  - id: '4.1'
+    type: feature
+    title: Reception day view
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: Reception sees each doctor's day at a glance.
+    children:
+    - id: 4.1.1
+      type: story
+      title: Per-doctor day view for reception
+      status: draft
+      rolling_wave: true
+      statement: As reception staff, I want to see today's bookings per doctor, so that I can manage the clinic day.
+      acceptance:
+      - text: Given bookings exist for a day, When I open the day view, Then each doctor's bookings are listed in time order
+  - id: '4.2'
+    type: feature
+    title: Doctor time-off blocks
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: Doctors block time so patients cannot book it.
+    children:
+    - id: 4.2.1
+      type: story
+      title: Block time off
+      status: draft
+      rolling_wave: true
+      statement: As a doctor, I want to block time off in my calendar, so that patients cannot book those slots.
+      acceptance:
+      - text: Given a block, When a patient views slots, Then blocked times are not offered
+- id: '5'
+  type: pillar
+  title: Email reminders
+  status: draft
+  outcomes:
+  - O2
+  children:
+  - id: '5.1'
+    type: feature
+    title: Reminder emails
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: Fewer missed appointments.
+    children:
+    - id: 5.1.1
+      type: story
+      title: Send email reminder before appointment
+      status: draft
+      rolling_wave: true
+      statement: As a patient, I want an email reminder before my appointment, so that I do not forget it.
+      acceptance:
+      - text: Given a confirmed booking, When the reminder lead time is reached, Then a reminder email is sent once
+- id: '6'
+  type: pillar
+  title: Arabic-first web experience
+  status: draft
+  outcomes:
+  - O1
+  children:
+  - id: '6.1'
+    type: feature
+    title: Bilingual responsive UI
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: Patients on phones use the app in Arabic or English.
+    children:
+    - id: 6.1.1
+      type: story
+      title: Mobile Arabic booking screens
+      status: draft
+      rolling_wave: true
+      statement: As a patient on a phone, I want booking screens in Arabic with RTL layout, so that I can book in my language.
+      acceptance:
+      - text: Given a phone viewport and Arabic locale, When I open booking, Then the layout is RTL and text is Arabic

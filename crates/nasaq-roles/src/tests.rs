@@ -11,7 +11,8 @@ fn built_in_roles_load_and_the_planner_and_test_roles_run() {
     let ids: Vec<_> = roles.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["mukhattit", "muwazzi", "muassis", "test"]);
     let runnable: Vec<_> = roles.iter().filter(|r| r.available).map(|r| r.id.as_str()).collect();
-    assert_eq!(runnable, ["mukhattit", "test"]);
+    assert_eq!(runnable, ["mukhattit", "muwazzi", "test"]);
+    assert_eq!(get("muwazzi").unwrap().output.unwrap().name, "difficulty_review");
     let planner = get("mukhattit").unwrap();
     let steps: Vec<_> = planner.steps.keys().map(String::as_str).collect();
     assert_eq!(steps, ["critic", "patch", "plan", "questions"]);
@@ -127,7 +128,7 @@ async fn giving_up_after_the_last_attempt_keeps_the_errors_and_the_tokens() {
 #[tokio::test]
 async fn roles_whose_stage_isnt_built_dont_run() {
     let conn = connection("http://127.0.0.1:9".into());
-    let err = run(&reqwest::Client::new(), &conn, "m", &get("muwazzi").unwrap(), "x", |_| {}).await.unwrap_err();
+    let err = run(&reqwest::Client::new(), &conn, "m", &get("muassis").unwrap(), "x", |_| {}).await.unwrap_err();
     assert!(matches!(err, RoleError::NotAvailable(_)));
 }
 

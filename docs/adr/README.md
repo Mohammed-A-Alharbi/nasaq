@@ -35,3 +35,4 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 | [0017](0017-intake-source-storage.md) | Intake keeps the source index committed and the copies in `.nasaq/local/` | accepted |
 | [0018](0018-plan-storage.md) | Plans live in `.nasaq/plans/`: the live plan, every revision, proposals and G1 | accepted |
 | [0019](0019-structured-output-without-forced-tool-choice.md) | Structured output on models that refuse a forced tool call | accepted |
+| [0020](0020-assignment-storage-and-rules.md) | MIMAR+ lives next to the plan; assignment is computed, delta, and reviewed once | accepted |

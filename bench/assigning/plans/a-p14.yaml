@@ -1,0 +1,537 @@
+mimar: 1
+meta:
+  rev: 1
+  parent_rev: null
+  request: REQ-0001
+  mode: mufassal
+  state: valid
+  planner:
+    role: mukhattit@1
+    model: anthropic:claude-haiku-5-5
+    input_tokens: 72884
+    output_tokens: 42101
+    cost_usd: 0.02695227
+    calls: 4
+  validator:
+    errors: 0
+    warnings: 0
+  cause:
+    kind: planner
+    by: role:mukhattit
+    summary: Planned REQ-0001 (mufassal)
+    proposal: null
+  created_unix: 1797854778
+project:
+  title: 'REQ-0001: Move records store from CSV to SQLite with migration, import/export, and recs query'
+  vision: The records store runs on SQLite. Existing CSV data is migrated into it without loss, import and export keep working, and users can filter records from the CLI with `recs query`.
+  outcomes:
+  - id: O1
+    text: All existing CSV record data is imported into SQLite with no row loss.
+    metric: Row counts per record type match the source CSV files after migration (verified by a fixture comparison and by a read-only run against the real CSV directory).
+  - id: O2
+    text: Import and export commands work on the SQLite store, with export still producing CSV.
+    metric: Import/export round-trip tests pass; exported CSV matches the column names of the source CSV files.
+  - id: O3
+    text: Users can query records with field filters and choose table or CSV output.
+    metric: '`recs query` tests cover equality filters combined with AND, unknown-field rejection and both --format values; all pass.'
+  constraints:
+  - 'Migration touches production-like data: it must be reversible and must never modify or delete the source CSV files.'
+  - Keep the change proportional to size S; no new services.
+  non_goals:
+  - Removing CSV files or the CSV format.
+  - Range, regex or OR filters in `recs query`.
+  - Write operations through `recs query`.
+  assumptions:
+  - 'A directory of CSV files, one per record type, with a header row; the migration reads them as-is and the importer keeps the same column names. (assumed; question skipped: Where does the CSV data live today (a single file or a directory of per-record CSVs), and what is its schema? Are there any existing CSV files whose exact layout the migration must read?)'
+  - 'CSV files are kept untouched as a read-only backup; export continues to write CSV, now generated from SQLite; nothing is deleted. (assumed; question skipped: Should the CSV files be removed or kept after the migration, and is CSV still expected as an export format?)'
+  - 'Read-only; equality filters on each record field combined with AND, plus a --format flag for table or CSV output. (assumed; question skipped: What filters must `recs query` support (fields, operators, output format), and is it required to be read-only?)'
+  open_questions:
+  - Exact CSV layout and location of existing record files (assumed directory of per-type CSVs with header rows).
+  - Whether CSV files stay as backup after migration (assumed yes).
+  sources: []
+  risks:
+  - text: Migration could lose or mangle rows (types, quoting, encoding) when moving to SQLite.
+    mitigation: CSV stays untouched; migration is idempotent with fixture and real-data row-count verification gated before switch-over.
+  - text: Actual CSV schema is unknown; assumed layout may not match real files.
+    mitigation: Spike profiles real CSV files first; contract is written after the spike.
+  - text: Existing import/export behaviour may change subtly when backed by SQLite.
+    mitigation: Round-trip tests check export column names and values against the source CSV.
+cycles:
+- id: C1
+  goal: Spike the real CSV layout, then define the contract and build the SQLite store.
+  review_capacity_min: 1800
+  bricks:
+  - 0.2.1.1
+  - 0.2.1.2
+  - 1.1.1.1
+- id: C2
+  goal: Build the migration, verify it on real data, and gate the switch-over.
+  review_capacity_min: 1800
+  bricks:
+  - 1.1.1.2
+  - 1.1.1.3
+  - 1.1.1.4
+- id: C3
+  goal: Move import and export onto SQLite with round-trip test.
+  review_capacity_min: 1800
+  bricks:
+  - 2.1.1.1
+  - 2.1.1.2
+  - 2.1.1.3
+- id: C4
+  goal: Add recs query with filters and output formats, then end-to-end test.
+  review_capacity_min: 1800
+  bricks:
+  - 3.1.1.1
+  - 3.1.1.2
+  - 3.1.1.3
+tree:
+- id: '0'
+  type: pillar
+  title: Asas
+  status: draft
+  description: 'Foundation: project rules, conventions, layout and contracts.'
+  asas: true
+  children:
+  - id: '0.1'
+    type: feature
+    title: Project rules and conventions
+    status: draft
+    priority: must
+    value: Shared rules let all later bricks work consistently.
+    children:
+    - id: 0.1.1
+      type: story
+      title: Project foundation
+      status: draft
+      statement: To enable consistent AI-executed work, the system needs a NASAQ.md with project rules, coding conventions, folder layout, and test and error conventions.
+      acceptance:
+      - text: Given the repo, when NASAQ.md is read, then it has sections for rules, conventions, layout of cmd/ and store/, test strategy and error handling.
+      children:
+      - id: 0.1.1.1
+        type: brick
+        title: Write NASAQ.md with project rules, layout and test conventions
+        status: draft
+        acceptance:
+        - text: NASAQ.md has headings for rules, conventions, layout, test strategy and error handling
+          check: grep -nE '^#+ .*(Rules|Conventions|Layout|Test|Error)' NASAQ.md
+        kind: doc
+        deliverable: NASAQ.md at repo root with headings for rules, conventions, folder layout (cmd/, store/), test strategy and error handling.
+        context:
+          files:
+          - README.md
+          - main.go
+          notes: Keep it short.
+        touches:
+        - NASAQ.md
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 15
+          human_hours: 0.5
+          confidence: high
+  - id: '0.2'
+    type: feature
+    title: Data contract for the records store
+    status: draft
+    priority: must
+    value: The schema contract is based on the real CSV layout, so later bricks build on verified facts.
+    children:
+    - id: 0.2.1
+      type: story
+      title: Records schema contract
+      status: draft
+      statement: To enable the migration and store bricks, the system needs a verified CSV profile and a records store contract.
+      acceptance:
+      - text: Given the real CSV directory, when the spike runs, then every file and header is listed before the contract is written.
+      children:
+      - id: 0.2.1.1
+        type: brick
+        title: 'Spike: profile real CSV record files'
+        status: draft
+        acceptance:
+        - text: Spike note lists every CSV file found and its header
+          check: test -s docs/spikes/csv-layout.md
+        kind: spike
+        deliverable: docs/spikes/csv-layout.md listing each CSV file, header row, column types, quoting and encoding observed.
+        context:
+          notes: Read-only inspection of the data directory.
+        touches:
+        - docs/spikes/csv-layout.md
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 15
+          human_hours: 0.5
+          confidence: high
+      - id: 0.2.1.2
+        type: brick
+        title: Define records store and CSV schema contract
+        status: draft
+        acceptance:
+        - text: Contract lists every record type with its CREATE TABLE statement, columns and SQL types
+          check: grep -c 'CREATE TABLE' docs/contracts/records-store.md
+        kind: design
+        deliverable: docs/contracts/records-store.md defining the SQLite table per record type, column names, types and the CSV-to-table mapping.
+        context:
+          files:
+          - cmd/import.go
+          - cmd/export.go
+          - docs/spikes/csv-layout.md
+          notes: Written after the spike answers the real CSV layout.
+        touches:
+        - docs/contracts/records-store.md
+        hints:
+          needs:
+          - b1
+          - b3
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 4
+          review_min: 20
+          human_hours: 1.0
+          confidence: medium
+- id: '1'
+  type: pillar
+  title: Records storage
+  status: draft
+  description: SQLite store and CSV-to-SQLite migration.
+  outcomes:
+  - O1
+  - O2
+  children:
+  - id: '1.1'
+    type: feature
+    title: CSV-to-SQLite migration with row-count verification
+    status: draft
+    priority: must
+    value: Records live in SQLite and CSV data is migrated without loss.
+    children:
+    - id: 1.1.1
+      type: story
+      title: CSV-to-SQLite migration with row-count verification
+      status: draft
+      statement: As a records user, I want existing CSV data imported into SQLite, so that I keep all my records in the new store.
+      acceptance:
+      - text: Given CSV files with headers, when the migration runs, then every row appears in SQLite with identical values and the CSV files are unchanged.
+      - text: Given the migration has run, when it is rolled back, then the migrated tables are removed and the CSV files are unchanged.
+      children:
+      - id: 1.1.1.1
+        type: brick
+        title: SQLite store package with open and schema creation
+        status: draft
+        acceptance:
+        - text: Opening a fresh database creates all tables
+          check: go test ./store/... -run TestOpenCreatesTables
+        kind: code
+        deliverable: store/store.go opening a SQLite database and creating tables from the records contract.
+        context:
+          contracts:
+          - docs/contracts/records-store.md
+          notes: 'Schema change to the records store: high risk. Use a pure-Go SQLite driver if no CGO is in use.'
+        touches:
+        - store/store.go
+        - store/store_test.go
+        hints:
+          needs:
+          - b1
+          - b2
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 6
+          review_min: 35
+          human_hours: 1.5
+          confidence: medium
+      - id: 1.1.1.2
+        type: brick
+        title: Import CSV files into SQLite idempotently with fixture verification
+        status: draft
+        acceptance:
+        - text: Migrating the fixture CSVs yields identical row counts and values
+          check: go test ./store/... -run TestMigrateFixture
+        - text: Source CSV files are not modified
+          check: go test ./store/... -run TestMigrateLeavesCSVUntouched
+        - text: Rollback removes migrated tables and leaves CSV untouched
+          check: go test ./store/... -run TestMigrateRollback
+        kind: code
+        deliverable: store/migrate.go importing CSV files into SQLite idempotently, reporting row counts per table, with a rollback that drops the imported tables.
+        context:
+          files:
+          - docs/spikes/csv-layout.md
+          contracts:
+          - docs/contracts/records-store.md
+          notes: Must be re-runnable and must not touch source CSV.
+        touches:
+        - store/migrate.go
+        - store/migrate_test.go
+        depends_on:
+        - 1.1.1.1
+        hints:
+          needs:
+          - b2
+          - b3
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 7
+          review_min: 40
+          human_hours: 2.0
+          confidence: medium
+      - id: 1.1.1.3
+        type: brick
+        title: Migrate command with row-count report and dry-run
+        status: draft
+        acceptance:
+        - text: recs migrate --dry-run prints row counts and writes no SQLite file
+          check: go test ./cmd/... -run TestMigrateCommandDryRun
+        kind: code
+        deliverable: cmd/migrate.go wiring store.Migrate to the CLI, printing row counts per record type and supporting a --dry-run flag.
+        context:
+          files:
+          - store/migrate.go
+          notes: CLI wiring only.
+        touches:
+        - cmd/migrate.go
+        - cmd/migrate_test.go
+        depends_on:
+        - 1.1.1.2
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 20
+          human_hours: 0.5
+          confidence: high
+      - id: 1.1.1.4
+        type: brick
+        title: Verify migration against the real CSV directory (read-only run)
+        status: draft
+        acceptance:
+        - text: Per-table row counts from SQLite equal source CSV row counts for every file
+          check: test -s docs/verification/migration-real-data.md && grep -c 'MATCH' docs/verification/migration-real-data.md
+        kind: infra
+        deliverable: docs/verification/migration-real-data.md recording row counts from a migration run on a copy of the real CSV directory, compared with source line counts.
+        context:
+          notes: Run against a copy of the data directory; source CSV is never written.
+        touches:
+        - docs/verification/migration-real-data.md
+        depends_on:
+        - 1.1.1.3
+        risk: critical
+        human_gate:
+        - approve_before
+        - approve_after
+        estimate:
+          ai_turns: 2
+          review_min: 30
+          human_hours: 1.0
+          confidence: medium
+- id: '2'
+  type: pillar
+  title: Import and export on SQLite
+  status: draft
+  description: Import and export commands read and write through the SQLite store.
+  outcomes:
+  - O2
+  children:
+  - id: '2.1'
+    type: feature
+    title: Import and export read and write through SQLite
+    status: draft
+    priority: must
+    value: Import and export keep working on the new store, with export still writing CSV.
+    children:
+    - id: 2.1.1
+      type: story
+      title: Import and export through SQLite
+      status: draft
+      statement: As a records user, I want import and export to read and write through SQLite, so that my workflow is unchanged.
+      acceptance:
+      - text: Given records in SQLite, when export runs, then a CSV with the original column names is written; when import runs, then rows are stored in SQLite.
+      children:
+      - id: 2.1.1.1
+        type: brick
+        title: Switch import command to write through the SQLite store
+        status: draft
+        acceptance:
+        - text: Import stores rows in SQLite
+          check: go test ./cmd/... -run TestImportWritesSQLite
+        kind: code
+        deliverable: cmd/import.go writing rows via store/ instead of CSV files.
+        context:
+          files:
+          - cmd/import.go
+          contracts:
+          - docs/contracts/records-store.md
+        touches:
+        - cmd/import.go
+        - cmd/import_test.go
+        depends_on:
+        - 1.1.1.4
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 5
+          review_min: 30
+          human_hours: 1.5
+          confidence: medium
+      - id: 2.1.1.2
+        type: brick
+        title: Switch export command to generate CSV from the SQLite store
+        status: draft
+        acceptance:
+        - text: Export output has the source column names and row values
+          check: go test ./cmd/... -run TestExportMatchesFixtureCSV
+        kind: code
+        deliverable: cmd/export.go reading rows from store/ and writing CSV with original column names.
+        context:
+          files:
+          - cmd/export.go
+          contracts:
+          - docs/contracts/records-store.md
+        touches:
+        - cmd/export.go
+        - cmd/export_test.go
+        depends_on:
+        - 1.1.1.4
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 30
+          human_hours: 1.5
+          confidence: medium
+      - id: 2.1.1.3
+        type: brick
+        title: 'Round-trip test: import then export matches source CSV columns'
+        status: draft
+        acceptance:
+        - text: Round-trip test passes on fixture data
+          check: go test ./cmd/... -run TestRoundTripImportExport
+        kind: test
+        deliverable: cmd/roundtrip_test.go verifying import followed by export reproduces the source CSV column names and row values.
+        context:
+          notes: Covers O2.
+        touches:
+        - cmd/roundtrip_test.go
+        depends_on:
+        - 2.1.1.1
+        - 2.1.1.2
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 20
+          human_hours: 0.5
+          confidence: high
+- id: '3'
+  type: pillar
+  title: Record querying
+  status: draft
+  description: recs query with AND equality filters and table or CSV output.
+  outcomes:
+  - O3
+  children:
+  - id: '3.1'
+    type: feature
+    title: recs query with AND equality filters and output formats
+    status: draft
+    priority: must
+    value: Users can filter records from the CLI in table or CSV form.
+    children:
+    - id: 3.1.1
+      type: story
+      title: recs query with AND equality filters and output formats
+      status: draft
+      statement: As a records user, I want to run recs query with field filters, so that I can find matching records quickly.
+      acceptance:
+      - text: Given records in SQLite, when recs query --field=value is run, then only rows matching all filters are printed in the chosen format.
+      - text: Given an unknown field name, when recs query runs, then it exits with an error and prints nothing.
+      children:
+      - id: 3.1.1.1
+        type: brick
+        title: Store query function with AND equality filters on record fields
+        status: draft
+        acceptance:
+        - text: Filters combine with AND, use bound parameters and unknown fields are rejected
+          check: go test ./store/... -run TestQueryAndFilters
+        kind: code
+        deliverable: store/query.go building parameterised SELECT with AND equality filters per table, rejecting unknown field names.
+        context:
+          contracts:
+          - docs/contracts/records-store.md
+          notes: Only equality; read-only; reject unknown field names.
+        touches:
+        - store/query.go
+        - store/query_test.go
+        depends_on:
+        - 1.1.1.1
+        - 1.1.1.2
+        hints:
+          needs:
+          - b2
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 30
+          human_hours: 1.0
+          confidence: medium
+      - id: 3.1.1.2
+        type: brick
+        title: recs query command with --format table or csv output
+        status: draft
+        acceptance:
+        - text: --format table and --format csv both print matching rows
+          check: go test ./cmd/... -run TestQueryFormats
+        kind: code
+        deliverable: cmd/query.go wiring recs query flags to store.Query and printing table or CSV.
+        context:
+          files:
+          - main.go
+          notes: Read-only command.
+        touches:
+        - cmd/query.go
+        - cmd/query_test.go
+        depends_on:
+        - 3.1.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 4
+          review_min: 25
+          human_hours: 1.0
+          confidence: medium
+      - id: 3.1.1.3
+        type: brick
+        title: End-to-end CLI test for import, export and query on fixture data
+        status: draft
+        acceptance:
+        - text: End-to-end test passes
+          check: go test ./cmd/... -run TestE2EImportExportQuery
+        kind: test
+        deliverable: cmd/e2e_test.go running import, export and query commands in sequence on fixture CSVs.
+        context:
+          notes: Integration check across all commands.
+        touches:
+        - cmd/e2e_test.go
+        depends_on:
+        - 2.1.1.3
+        - 3.1.1.2
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 25
+          human_hours: 0.5
+          confidence: high

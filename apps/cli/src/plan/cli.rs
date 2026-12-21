@@ -221,6 +221,11 @@ pub async fn run(http: &reqwest::Client, args: PlanArgs) -> Result<()> {
     plan_and_report(http, &root, &request, input, args.json).await
 }
 
+/// Plans `request` again with `feedback` (after a send-back at G2) and prints the result.
+pub async fn replan(http: &reqwest::Client, root: &Path, request: &str, feedback: &str, json_out: bool) -> Result<()> {
+    plan_and_report(http, root, request, json!({ "request": request, "feedback": feedback }), json_out).await
+}
+
 async fn plan_and_report(
     http: &reqwest::Client,
     root: &Path,

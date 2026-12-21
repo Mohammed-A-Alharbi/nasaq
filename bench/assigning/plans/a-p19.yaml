@@ -1,0 +1,613 @@
+mimar: 1
+meta:
+  rev: 1
+  parent_rev: null
+  request: REQ-0001
+  mode: shamil
+  state: valid
+  planner:
+    role: mukhattit@1
+    model: anthropic:claude-haiku-5-5
+    input_tokens: 68051
+    output_tokens: 44778
+    cost_usd: 0.02834495
+    calls: 3
+  validator:
+    errors: 0
+    warnings: 0
+  cause:
+    kind: planner
+    by: role:mukhattit
+    summary: Planned REQ-0001 (shamil)
+    proposal: null
+  created_unix: 1797855510
+project:
+  title: تطبيق إدارة الأوقاف الخيرية
+  vision: 'منصة عربية تمكّن النظارة والمحاسبين والمراجعين والمستفيدين من إدارة الأوقاف الخيرية بشفافية: تسجيل الأصول الوقفية وإيراداتها، وتوزيع الريع وفق شروط الواقف، وإصدار تقارير للنظارة والجهات الرقابية، وبوابة للمستفيدين تعرض استحقاقاتهم.'
+  outcomes:
+  - id: O1
+    text: تسجيل الأصول الوقفية وإيراداتها ومصروفاتها في سجل واحد موثوق
+    metric: 100% من الأصول والإيرادات والمصروفات المسجلة لها وقف وتاريخ وقيد، ويجتاز اختبار الاتساق الشهري بلا فروقات
+  - id: O2
+    text: توزيع الريع على المستفيدين وفق شروط الواقف بدقة
+    metric: كل توزيع مجموع نسبه 100% ومطابق لشروط الواقف المسجلة، مع سجل تدقيق لكل قرار اعتماد
+  - id: O3
+    text: إصدار تقارير للنظارة والجهات الرقابية بالعربية
+    metric: تقارير الأصول والإيرادات والتوزيعات والفروقات متاحة بصيغتي PDF وXLSX خلال دقيقة لأي فترة محددة
+  - id: O4
+    text: تمكين المستفيدين من متابعة استحقاقاتهم عبر بوابة آمنة
+    metric: المستفيد المعتمد يرى استحقاقاته وتاريخ صرفها بعد التحقق برمز من الجوال أو البريد، ولا يرى بيانات غيره
+  constraints:
+  - الواجهة عربية فقط في المرحلة الأولى (RTL)
+  - لا تنفيذ لتحويلات مالية ولا تخزين لأرقام حسابات بنكية كاملة
+  - بيانات المستفيدين الشخصية تُعامل كبيانات حساسة بمستوى مخاطر medium
+  - 'أربعة أدوار: ناظر، محاسب، مراجع، مسؤول النظام'
+  - لا ترحيل بيانات؛ تسجيل من الصفر
+  non_goals:
+  - تنفيذ التحويلات المالية أو ربط بنكي
+  - واجهة إنجليزية أو متعددة اللغات في المرحلة الأولى
+  - التحقق من الهوية عبر جهات وطنية خارجية
+  - قوالب تقارير رسمية لجهة رقابية بعينها
+  - ترحيل بيانات من أنظمة قائمة
+  - الإطلاق على الإنتاج ضمن هذه الخطة
+  assumptions:
+  - التطبيق يسجل استحقاقات الصرف ويصدر كشوفات، دون تنفيذ تحويلات مالية ولا تخزين أرقام حسابات بنكية كاملة؛ تُعامل بيانات المستفيدين كبيانات شخصية حساسة بمستوى مخاطر medium. (assumed)
+  - 'شروط الواقف تُسجَّل كقواعد منظمة بسيطة: نسب مئوية وفئات مستفيدين ومدة، ويتحقق النظام من أن مجموع النسب 100%، والحالات المعقدة تُدار يدويًا مع ملاحظة. (assumed)'
+  - 'أربعة أدوار: ناظر (اعتماد وتقارير)، محاسب (تسجيل الإيرادات والتوزيع)، مراجع (قراءة فقط للتقارير والسجل)، ومسؤول النظام؛ المصادقة بالبريد وكلمة المرور مع صلاحيات حسب الدور. (assumed)'
+  - تقارير عامة قابلة للتصدير بصيغة PDF وXLSX بالعربية (الأصول، الإيرادات، التوزيعات، الفروقات)، دون قالب رسمي لجهة بعينها. (assumed)
+  - تسجيل بالجوال أو البريد مع رمز تحقق ثم اعتماد يدوي من الناظر لكل مستفيد؛ دون تكامل مع جهات هوية خارجية. (assumed)
+  - لا يوجد ترحيل بيانات؛ يُسجَّل كل شيء من الصفر، والإطلاق الأول على بيئة تجريبية ثم مراجعة قبل الإنتاج خارج نطاق هذه الخطة. (assumed)
+  - 'التطبيق يسجل استحقاقات الصرف ويصدر كشوفات، دون تنفيذ تحويلات مالية ولا تخزين أرقام حسابات بنكية كاملة؛ تُعامل بيانات المستفيدين كبيانات شخصية حساسة بمستوى مخاطر medium. (assumed; question skipped: هل تُدار بيانات المستفيدين الشخصية والمالية (هوية، حسابات بنكية، صرف مدفوعات فعلي) داخل التطبيق، أم يقتصر التطبيق على التسجيل والحساب والتقارير دون تنفيذ تحويلات مالية؟)'
+  - 'شروط الواقف تُسجَّل كقواعد منظمة بسيطة: نسب مئوية وفئات مستفيدين ومدة، ويتحقق النظام من أن مجموع النسب 100%، والحالات المعقدة تُدار يدويًا مع ملاحظة. (assumed; question skipped: هل تُعتمد شروط الواقف كقواعد منظّمة قابلة للتكوين (نسب توزيع، فئات مستفيدين، أولويات، أوقاف متعددة الشروط)، أم يكفي تسجيلها كنص حر يوزّعه المحاسب يدويًا؟)'
+  - 'أربعة أدوار: ناظر (اعتماد وتقارير)، محاسب (تسجيل الإيرادات والتوزيع)، مراجع (قراءة فقط للتقارير والسجل)، ومسؤول النظام؛ المصادقة بالبريد وكلمة المرور مع صلاحيات حسب الدور. (assumed; question skipped: من هم المستخدمون الداخليون الأساسيون، وهل يحتاج الفصل بين الأدوار (ناظر، محاسب، مراجع، مسؤول النظام) إلى صلاحيات مختلفة داخل النظام؟)'
+  - 'تقارير عامة قابلة للتصدير بصيغة PDF وXLSX بالعربية (الأصول، الإيرادات، التوزيعات، الفروقات)، دون قالب رسمي لجهة بعينها. (assumed; question skipped: ما الجهات الرقابية التي تحتاج تقارير بصيغة محددة، وهل لديها قالب أو متطلبات رسمية (مثل نماذج هيئة الأوقاف) يجب الالتزام بها؟)'
+  - 'تسجيل بالجوال أو البريد مع رمز تحقق ثم اعتماد يدوي من الناظر لكل مستفيد؛ دون تكامل مع جهات هوية خارجية. (assumed; question skipped: هل تُربط بوابة المستفيدين بمعرّف وطني أو هوية رسمية للتحقق من الهوية، أم يكفي حساب بالبريد أو الجوال مع اعتماد يدوي من الناظر؟)'
+  - 'لا يوجد ترحيل بيانات؛ يُسجَّل كل شيء من الصفر، والإطلاق الأول على بيئة تجريبية ثم مراجعة قبل الإنتاج خارج نطاق هذه الخطة. (assumed; question skipped: هل المطلوب إطلاق النظام على بيئة إنتاج فعلية ضمن هذا النطاق، أم إنتاج نسخة تجريبية/مرحلية أولًا (مع بيانات أولية أو ترحيل من جداول قائمة)؟)'
+  open_questions: []
+  sources: []
+  risks:
+  - text: تعقيد شروط الواقف يتجاوز القواعد المنظمة المبسطة
+    mitigation: دعم النسب والفئات والمدة فقط، والحالات المعقدة تُدار يدويًا مع ملاحظة ظاهرة
+  - text: تسريب بيانات المستفيدين الشخصية عبر البوابة
+    mitigation: سياسة الحقول الحساسة في العقود، رمز تحقق لمرة واحدة، فحص صلاحيات على كل مسار، واختبار عزل بيانات المستفيد
+  - text: متطلبات الجهات الرقابية الرسمية غير معروفة
+    mitigation: بحث قصير قبل دورة التقارير لتحديد المتطلبات، وتقارير عامة قابلة للتعديل
+  - text: مخاطر المشروع الإجمالية أعلى من low بسبب الصلاحيات والمال والبيانات الشخصية
+    mitigation: تصنيف المشروع medium، مع بوابات اعتماد على الأجزاء عالية المخاطر
+  - text: تحميل مفرط لحزم المصادقة والصلاحيات
+    mitigation: تقسيم حزم الصلاحيات والدخول إلى حزم أصغر ببوابات مستقلة
+cycles:
+- id: C1
+  goal: 'إرساء الأساس: قواعد المشروع والبنية والعقود والتصميم'
+  review_capacity_min: 1800
+  bricks:
+  - 0.1.1.1
+  - 0.2.1.1
+  - 0.3.1.1
+  - 0.3.1.2
+  - 0.4.1.1
+- id: C2
+  goal: 'المرحلة الثانية: الأدوار والدخول وتسجيل الأوقاف'
+  review_capacity_min: 1800
+  bricks:
+  - 1.1.1.1
+  - 1.1.1.2
+  - 1.2.1.1
+  - 1.2.1.2
+  - 2.1.1.1
+tree:
+- id: '0'
+  type: pillar
+  title: الأساس
+  status: draft
+  description: قواعد المشروع والاتفاقيات والبنية والعقود والتصميم التي تعتمد عليها بقية الحزم.
+  asas: true
+  children:
+  - id: '0.1'
+    type: feature
+    title: قواعد المشروع والاتفاقيات
+    status: draft
+    priority: must
+    value: تضمن أن كل من يعمل على المشروع يتبع القواعد نفسها من اليوم الأول.
+    children:
+    - id: 0.1.1
+      type: story
+      title: قواعد المشروع في NASAQ.md
+      status: draft
+      statement: To enable التنفيذ المتسق، the system needs ملف NASAQ.md يحدد القواعد والاتفاقيات واللغة العربية RTL.
+      acceptance:
+      - text: Given مستودع فارغ، When يُنشأ NASAQ.md، Then يحتوي أقسام القواعد والاتفاقيات واللغة والاختبار والأمان.
+      children:
+      - id: 0.1.1.1
+        type: brick
+        title: كتابة NASAQ.md لقواعد المشروع العربية
+        status: draft
+        acceptance:
+        - text: 'الملف موجود ويحتوي أقسام: اللغة، الاتفاقيات، الاختبار، الأمان، البيانات الحساسة.'
+          check: grep -E '^## ' NASAQ.md | wc -l ≥ 5
+        kind: doc
+        deliverable: ملف NASAQ.md في جذر المستودع يصف القواعد والاتفاقيات واللغة العربية RTL وسياسة الاختبار وسياسة الحقول الحساسة للمستفيدين (لا أرقام حسابات بنكية كاملة، إخفاء جزئي، لا تسجيل لكلمات المرور أو الرموز).
+        context:
+          notes: 'المرجع: المقدمة والافتراضات في هذه الخطة.'
+        touches:
+        - NASAQ.md
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 25
+          human_hours: 1.0
+          confidence: high
+  - id: '0.2'
+    type: feature
+    title: تخطيط المستودع والاتفاقيات
+    status: draft
+    priority: must
+    value: تقلل التعارضات بين الحزم وتجعل الكود قابلاً للقراءة.
+    children:
+    - id: 0.2.1
+      type: story
+      title: بنية المجلدات وتسمية الملفات
+      status: draft
+      statement: To enable العمل المتوازي، the system needs بنية مجلدات موثقة وقواعد تسمية وشكل موحد للأخطاء والسجلات.
+      acceptance:
+      - text: Given الخطة، When تُنشأ البنية، Then تتطابق المجلدات مع الحزم ويوجد وصف شكل الخطأ.
+      children:
+      - id: 0.2.1.1
+        type: brick
+        title: إنشاء بنية المجلدات وتوثيق اتفاقية الأخطاء والسجلات
+        status: draft
+        acceptance:
+        - text: المجلدات الأساسية موجودة والوثيقة تصف شكل الخطأ.
+          check: test -d apps/web && test -d apps/api && test -d packages/shared && test -d docs && grep -q 'message_ar' docs/conventions/errors-logging.md
+        kind: infra
+        deliverable: هيكل المجلدات (apps/web, apps/api, packages/shared, docs) مع README قصير، و docs/conventions/errors-logging.md يحدد شكل الخطأ (code, message_ar, details) ومستويات السجل.
+        context:
+          files:
+          - NASAQ.md
+          notes: لا يُضاف كود تطبيقي. رسائل المستخدم بالعربية، والسجلات الداخلية بالإنجليزية.
+        touches:
+        - apps/**
+        - packages/shared/**
+        - docs/**
+        depends_on:
+        - 0.1.1.1
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 30
+          human_hours: 1.0
+          confidence: high
+  - id: '0.3'
+    type: feature
+    title: العقود والبيانات الأساسية
+    status: draft
+    priority: must
+    value: تحدد نماذج البيانات والعقود التي تبني عليها الحزم الأخرى.
+    children:
+    - id: 0.3.1
+      type: story
+      title: عقد نموذج البيانات الأساسي
+      status: draft
+      statement: To enable تسجيل الأوقاف والأصول والإيرادات والتوزيعات وسجل التدقيق، the system needs مخطط بيانات موثق وعقد واجهة REST.
+      acceptance:
+      - text: Given مخطط البيانات، When يُراجع، Then يغطي الوقف والأصل والإيراد والمصروف والشرط والمستفيد والتوزيع والمستخدم وسجل التدقيق.
+      children:
+      - id: 0.3.1.1
+        type: brick
+        title: توثيق مخطط البيانات والعلاقات للأوقاف
+        status: draft
+        acceptance:
+        - text: يغطي الكيانات المطلوبة بما فيها الأصل وسجل التدقيق والمصروف.
+          check: grep -c -E 'waqf|asset|revenue|expense|condition|beneficiary|distribution|user|audit' docs/contracts/data-model.md ≥ 9
+        kind: design
+        deliverable: docs/contracts/data-model.md يصف الجداول والعلاقات والحقول الحساسة، ويشمل الوقف والأصل والإيراد والمصروف وشرط الواقف والمستفيد والتوزيع والمستخدم وسجل التدقيق (من قرر، متى، ماذا).
+        context:
+          notes: تحديد الحقول الحساسة للمستفيدين دون أرقام حسابات بنكية كاملة، وشروط الواقف كقواعد نسب مجموعها 100%.
+        touches:
+        - docs/contracts/data-model.md
+        depends_on:
+        - 0.2.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 4
+          review_min: 35
+          human_hours: 1.5
+          confidence: medium
+      - id: 0.3.1.2
+        type: brick
+        title: عقد واجهة REST للأوقاف والأصول والإيرادات والمصروفات
+        status: draft
+        acceptance:
+        - text: الوثيقة تصف المسارات الأساسية.
+          check: grep -c '^### ' docs/contracts/api-v1.md ≥ 8
+        kind: design
+        deliverable: docs/contracts/api-v1.md يصف مسارات الأوقاف والأصول والإيرادات والمصروفات مع أشكال الطلب والاستجابة وأكواد الأخطاء.
+        context:
+          notes: يُكمل لاحقًا بمسارات التوزيع والتقارير والبوابة.
+        touches:
+        - docs/contracts/api-v1.md
+        depends_on:
+        - 0.3.1.1
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 30
+          human_hours: 1.0
+          confidence: medium
+  - id: '0.4'
+    type: feature
+    title: التصميم البصري والواجهة العربية
+    status: draft
+    priority: must
+    value: واجهة عربية RTL متسقة لكل الشاشات.
+    children:
+    - id: 0.4.1
+      type: story
+      title: رموز التصميم وقاعدة RTL
+      status: draft
+      statement: To enable واجهة عربية متسقة، the system needs رموز تصميم وقاعدة RTL وخط عربي.
+      acceptance:
+      - text: Given تطبيق الويب، When يُفتح، Then يكون الاتجاه RTL والخط العربي مطبقًا.
+      children:
+      - id: 0.4.1.1
+        type: brick
+        title: رموز التصميم وقاعدة RTL والخط العربي للواجهة
+        status: draft
+        acceptance:
+        - text: الاتجاه RTL والخط العربي مضبوطان في الجذر.
+          check: pnpm --filter web test -- rtl
+        kind: code
+        deliverable: packages/shared/design-tokens وأنماط أساسية RTL للواجهة مع خط عربي.
+        context:
+          notes: 'Asas: رموز تصميم فقط، دون شاشات أعمال.'
+        touches:
+        - packages/shared/design-tokens/**
+        - apps/web/src/styles/**
+        depends_on:
+        - 0.2.1.1
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 30
+          human_hours: 1.0
+          confidence: medium
+- id: '1'
+  type: pillar
+  title: الأدوار والصلاحيات والدخول
+  status: draft
+  description: كل مستخدم داخلي يرى ويعدّل ما يخص دوره فقط، والمستفيد يدخل ببياناته فقط.
+  outcomes:
+  - O4
+  children:
+  - id: '1.1'
+    type: feature
+    title: نموذج الأدوار الأربعة وفحص الصلاحيات
+    status: draft
+    priority: must
+    value: كل دور يصل إلى ما يخصه فقط منذ أول مسار.
+    children:
+    - id: 1.1.1
+      type: story
+      title: فحص الصلاحيات على المسارات
+      status: draft
+      statement: To enable فصل الصلاحيات، the system needs نموذج أدوار (ناظر، محاسب، مراجع، مسؤول النظام) وفحص صلاحيات على كل مسار.
+      acceptance:
+      - text: Given مستخدم بدور مراجع، When يحاول تعديل وقف، Then يُرفض الطلب برسالة عربية.
+      children:
+      - id: 1.1.1.1
+        type: brick
+        title: جدول المستخدمين والأدوار الأربعة
+        status: draft
+        acceptance:
+        - text: الأدوار الأربعة معرّفة والمستخدم يحمل دورًا واحدًا.
+          check: pnpm --filter api test -- users.roles
+        kind: code
+        deliverable: جدول المستخدمين وتعريف الأدوار الأربعة مع migration وتعيين الدور.
+        context:
+          files:
+          - docs/contracts/data-model.md
+          - docs/contracts/api-v1.md
+          notes: أربعة أدوار فقط؛ لا تفويض مخصص في هذه الحزمة.
+        touches:
+        - apps/api/src/users/**
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 4
+          review_min: 35
+          human_hours: 1.5
+          confidence: medium
+      - id: 1.1.1.2
+        type: brick
+        title: Middleware فحص الصلاحيات على مسارات API
+        status: draft
+        acceptance:
+        - text: المراجع يُرفض عند محاولة الكتابة.
+          check: pnpm --filter api test -- roles
+        kind: code
+        deliverable: middleware يفحص الدور على كل مسار ويرفض الكتابة للمراجع برسالة عربية.
+        context:
+          notes: اختبار الصلاحيات يرفض مراجعًا يحاول الكتابة.
+        touches:
+        - apps/api/src/auth/roles.ts
+        depends_on:
+        - 1.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 4
+          review_min: 35
+          human_hours: 1.5
+          confidence: medium
+  - id: '1.2'
+    type: feature
+    title: تسجيل الدخول بالبريد وكلمة المرور
+    status: draft
+    priority: must
+    value: وصول الطاقم إلى صلاحيات دوره.
+    children:
+    - id: 1.2.1
+      type: story
+      title: تسجيل دخول الطاقم
+      status: draft
+      statement: As a موظف داخلي, I want تسجيل الدخول ببريدي وكلمة مروري, so that أصل إلى صلاحيات دوري.
+      acceptance:
+      - text: Given مستخدم مسجل، When يدخل بكلمة مرور صحيحة، Then يصل إلى لوحة دوره.
+      children:
+      - id: 1.2.1.1
+        type: brick
+        title: API تسجيل الدخول والخروج مع تجزئة كلمات المرور
+        status: draft
+        acceptance:
+        - text: كلمة مرور خاطئة تُرفض ولا تُنشئ جلسة.
+          check: pnpm --filter api test -- auth.login
+        kind: code
+        deliverable: مسارات login/logout، تجزئة قوية لكلمات المرور، وجلسات منتهية الصلاحية؛ لا تُسجَّل كلمات المرور.
+        context:
+          notes: تجزئة قوية لكلمات المرور، ولا تُسجَّل كلمات المرور في السجلات.
+        touches:
+        - apps/api/src/auth/**
+        depends_on:
+        - 1.1.1.2
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 5
+          review_min: 40
+          human_hours: 2.0
+          confidence: medium
+      - id: 1.2.1.2
+        type: brick
+        title: شاشة تسجيل الدخول العربية
+        status: draft
+        acceptance:
+        - text: الصفحة تعمل ومتاحة بالعربية.
+          check: pnpm --filter web test -- login
+        kind: code
+        deliverable: صفحة دخول عربية RTL تستدعي API الدخول وتوجه كل دور إلى لوحته.
+        context:
+          notes: يعتمد على رموز التصميم في أساس المشروع.
+        touches:
+        - apps/web/src/login/**
+        depends_on:
+        - 1.2.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 25
+          human_hours: 1.0
+          confidence: medium
+- id: '2'
+  type: pillar
+  title: إدارة الأوقاف والأصول
+  status: draft
+  description: سجل موثوق لكل وقف وأصوله، وهو الأساس لكل ما بعده.
+  outcomes:
+  - O1
+  children:
+  - id: '2.1'
+    type: feature
+    title: تسجيل الأوقاف
+    status: draft
+    priority: must
+    value: سجل موثوق لكل وقف ببياناته الأساسية.
+    children:
+    - id: 2.1.1
+      type: story
+      title: تسجيل وقف جديد مع بياناته الأساسية
+      status: draft
+      statement: As a محاسب, I want تسجيل وقف جديد ببياناته, so that يكون له سجل موثوق.
+      acceptance:
+      - text: Given محاسب مسجل الدخول، When يحفظ وقفًا باسم وتاريخ ووصف، Then يظهر الوقف في القائمة.
+      children:
+      - id: 2.1.1.1
+        type: brick
+        title: إنشاء الوقف وعرضه في القائمة مع التحقق من الحقول
+        status: draft
+        acceptance:
+        - text: حفظ وقف باسم وتاريخ ووصف يظهره في القائمة.
+          check: pnpm --filter api test -- waqf.create
+        kind: code
+        deliverable: مسارات إنشاء وقراءة الوقف وشاشة قائمة وإنشاء بالعربية.
+        context:
+          files:
+          - docs/contracts/api-v1.md
+          notes: 'الحقول الإلزامية: الاسم والتاريخ والوصف.'
+        touches:
+        - apps/api/src/waqf/**
+        - apps/web/src/waqf/**
+        depends_on:
+        - 1.1.1.2
+        - 1.2.1.1
+        - 1.2.1.2
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 35
+          human_hours: 1.5
+          confidence: medium
+  - id: '2.2'
+    type: feature
+    title: تسجيل الأصول الوقفية
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: كل أصل مرتبط بوقفه ليُنسب إليه الريع.
+    children:
+    - id: 2.2.1
+      type: story
+      title: تسجيل أصل وقفي وربطه بالوقف
+      status: draft
+      statement: As a محاسب, I want تسجيل أصل وقفي وربطه بوقفه, so that تُنسب إليه إيراداته.
+      acceptance:
+      - text: Given وقف مسجل، When يُضاف أصل إليه، Then يظهر الأصل ضمن أصول الوقف.
+- id: '3'
+  type: pillar
+  title: الإيرادات والمصروفات
+  status: draft
+  description: تتبع ريع الأصول والمصروفات لكل وقف بدقة.
+  outcomes:
+  - O1
+  children:
+  - id: '3.1'
+    type: feature
+    title: تسجيل الإيرادات
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: يتحدد الريع القابل للتوزيع لكل وقف.
+    children:
+    - id: 3.1.1
+      type: story
+      title: تسجيل إيراد لأصل وقفي
+      status: draft
+      statement: As a محاسب, I want تسجيل إيراد من أصل وقفي بتاريخه ومبلغه, so that يتحدد الريع القابل للتوزيع.
+      acceptance:
+      - text: Given أصل مسجل، When يُسجل إيراد بمبلغ موجب، Then يُحدَّث الرصيد القابل للتوزيع.
+  - id: '3.2'
+    type: feature
+    title: تسجيل المصروفات والاتساق الشهري
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: ريع صافٍ دقيق قبل التوزيع.
+    children:
+    - id: 3.2.1
+      type: story
+      title: تسجيل مصروف على وقف واختبار الاتساق الشهري
+      status: draft
+      statement: As a محاسب, I want تسجيل مصروف على وقف وفحص الاتساق الشهري, so that يُحسب الريع الصافي بلا فروقات.
+      acceptance:
+      - text: Given مصروف مسجل، When يُشغَّل فحص الاتساق الشهري، Then تظهر أي فروقات بين الإيرادات والمصروفات والرصيد.
+- id: '4'
+  type: pillar
+  title: شروط الواقف وتوزيع الريع
+  status: draft
+  description: توزيع الريع بعدالة ووفق شروط الواقف مع سجل تدقيق.
+  outcomes:
+  - O2
+  children:
+  - id: '4.1'
+    type: feature
+    title: شروط الواقف كقواعد توزيع
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: يُحسب التوزيع تلقائيًا وفق الشروط المسجلة.
+    children:
+    - id: 4.1.1
+      type: story
+      title: تسجيل شروط الواقف كقواعد توزيع
+      status: draft
+      statement: As a محاسب, I want تسجيل نسب وفئات مستفيدين ومدة لكل وقف, so that يُحسب التوزيع تلقائيًا.
+      acceptance:
+      - text: Given شروط بنسب مجموعها 100%، When تُحفظ، Then تُقبل؛ وإن تجاوزت 100% تُرفض برسالة عربية.
+  - id: '4.2'
+    type: feature
+    title: حساب التوزيع واعتماده
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: لا يُصرف ريع قبل اعتماد الناظر وفق الشروط.
+    children:
+    - id: 4.2.1
+      type: story
+      title: حساب التوزيع واعتماده من الناظر مع سجل التدقيق
+      status: draft
+      statement: As a ناظر, I want اعتماد توزيع الريع قبل صرفه, so that يتم وفق الشروط.
+      acceptance:
+      - text: Given ريع قابل للتوزيع، When يحسب المحاسب التوزيع ويعتمده الناظر، Then يُسجل الاعتماد في سجل التدقيق.
+- id: '5'
+  type: pillar
+  title: المستفيدون وبوابتهم
+  status: draft
+  description: شفافية للمستفيدين واعتماد هوياتهم يدويًا.
+  outcomes:
+  - O4
+  children:
+  - id: '5.1'
+    type: feature
+    title: تسجيل المستفيدين والتحقق
+    status: draft
+    rolling_wave: true
+    priority: should
+    value: المستفيد يدخل ببياناته بعد اعتماد الناظر.
+    children:
+    - id: 5.1.1
+      type: story
+      title: تسجيل المستفيد والتحقق برمز
+      status: draft
+      statement: As a مستفيد, I want تسجيل حسابي بجوالي أو بريدي والتحقق برمز, so that أدخل بوابتي.
+      acceptance:
+      - text: Given مستفيد بجوال صحيح، When يُدخل الرمز المرسل، Then يصل إلى الحالة بانتظار الاعتماد.
+  - id: '5.2'
+    type: feature
+    title: عرض الاستحقاقات للمستفيد
+    status: draft
+    rolling_wave: true
+    priority: should
+    value: شفافية في الاستحقاقات وتواريخ الصرف.
+    children:
+    - id: 5.2.1
+      type: story
+      title: عرض استحقاقات المستفيد المعتمد
+      status: draft
+      statement: As a مستفيد معتمد, I want رؤية استحقاقاتي وتواريخ صرفها, so that أتابع حقوقي.
+      acceptance:
+      - text: Given مستفيد معتمد، When يفتح البوابة، Then يرى استحقاقاته فقط.
+- id: '6'
+  type: pillar
+  title: التقارير والتصدير
+  status: draft
+  description: تقارير للنظارة والجهات الرقابية بالعربية.
+  outcomes:
+  - O3
+  children:
+  - id: '6.1'
+    type: feature
+    title: تقارير الأصول والإيرادات والتوزيعات
+    status: draft
+    rolling_wave: true
+    priority: must
+    value: تقارير قابلة للعرض على الجهات الرقابية.
+    children:
+    - id: 6.1.1
+      type: story
+      title: تقرير الأصول والإيرادات والتوزيعات بالعربية
+      status: draft
+      statement: As a ناظر, I want تقارير للفترة المحددة بصيغة PDF وXLSX, so that أعرضها على الجهات الرقابية.
+      acceptance:
+      - text: Given فترة محددة، When يطلب الناظر التقرير، Then يُصدَّر PDF وXLSX بالعربية.

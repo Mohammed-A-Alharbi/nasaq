@@ -29,7 +29,10 @@ pub fn stage(root: &Path, http: &reqwest::Client, gate: Arc<dyn Gate>) -> Istila
 
 /// The pipeline with the built stages (intake, the planner) in place of the planned ones.
 pub fn pipeline(root: &Path, http: &reqwest::Client, gate: Arc<dyn Gate>) -> Pipeline {
-    Pipeline::builtin().replace(Arc::new(stage(root, http, gate))).replace(Arc::new(crate::plan::stage(http)))
+    Pipeline::builtin()
+        .replace(Arc::new(stage(root, http, gate)))
+        .replace(Arc::new(crate::plan::stage(http)))
+        .replace(Arc::new(crate::assign::stage(http)))
 }
 
 /// The person at this computer, as a request's submitter. Always `user:local`: `request.yaml` is

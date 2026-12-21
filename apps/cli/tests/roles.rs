@@ -220,7 +220,7 @@ fn front_ends_list_set_and_run_roles_through_the_engine() {
     assert_eq!(done["source"], "default", "test's default route:fast");
     assert!(done["cost_usd"].is_null(), "no price known for a fake model");
 
-    send(json!({ "cmd": "run_role", "req": "r4", "role": "muwazzi", "input": "x" }));
+    send(json!({ "cmd": "run_role", "req": "r4", "role": "muassis", "input": "x" }));
     assert_eq!(next(&|m| m["req"] == "r4")["type"], "error", "its stage isn't built");
     let _ = child.kill();
     let _ = child.wait();

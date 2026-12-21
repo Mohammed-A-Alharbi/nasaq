@@ -1340,6 +1340,370 @@ class S {
     'أرسل هذا الطلبَ وكيلٌ، ولا يحق لوكيل أن يقرر بوابة لطلبه. يجب أن يعتمده شخص.',
   );
 
+  // ---- Assignment (Al-Muwazzi, MIMAR+, G2) ----
+  String get assignment => _('Assignment', 'التوزيع');
+  String get assignLead => _(
+    'Al-Muwazzi gives each brick of the approved plan a model, an agent and its tools, groups them into waves and checks the budget. You approve it at G2.',
+    'يعطي الموزِّع كل لبنة في الخطة المعتمدة نموذجًا ووكيلًا وأدواته، ويجمعها في موجات ويتحقق من الميزانية. تعتمده أنت عند G2.',
+  );
+  String assignRevLabel(int rev) => _('MIMAR+ rev $rev', 'مِعْمار+ المراجعة $rev');
+  String forPlanRev(int rev) => _('for plan rev $rev', 'لمراجعة الخطة $rev');
+  String assignState(String st) => switch (st) {
+    'needs_input' => _('Needs you', 'يحتاج إليك'),
+    'sent_back' => _('Sent back to the planner', 'أُعيد إلى المخطِّط'),
+    _ => st,
+  };
+  String get wavesView => _('Waves', 'الموجات');
+  String get tableView => _('Table', 'جدول');
+  String get showSummary => _('Show summary', 'عرض الملخص');
+  String get hideSummary => _('Hide summary', 'إخفاء الملخص');
+  String assignRevisionItem(int rev, String cause, bool current, String summary, double? usd) {
+    final what = switch (cause) {
+      'assign' => _('assigned', 'وُزِّعت'),
+      'pin' => _('pinned', 'ثُبِّت نموذج'),
+      'unpin' => _('unpinned', 'أُزيل التثبيت'),
+      'reassign' => _('re-assigned', 'أُعيد التوزيع'),
+      'option' => _('budget option', 'خيار ميزانية'),
+      'gate_edit' => _('changed at G2', 'عُدِّلت عند G2'),
+      _ => cause,
+    };
+    final parts = [
+      'Rev $rev',
+      what,
+      if (usd != null) this.usd(usd),
+      if (current) _('current', 'الحالية'),
+      if (summary.isNotEmpty) summary,
+    ];
+    return parts.join(' · ');
+  }
+
+  String get assignAgain => _('Run the assigner again', 'تشغيل الموزِّع مجددًا');
+  String get assignStartTitle => _('Assign the plan', 'توزيع الخطة');
+  String get assignStartLead => _(
+    'The assigner scores each brick\'s difficulty, picks a route and model within the pool, chooses its agent, Hiraf and tools, computes the waves and checks the cost against the cap.',
+    'يقدّر الموزِّع صعوبة كل لبنة، ويختار مسارًا ونموذجًا من المتاح، ويختار وكيلها وحِرَفها وأدواتها، ويحسب الموجات ويقارن التكلفة بالسقف.',
+  );
+  String get assignNeedsG1 =>
+      _('The plan has to be approved at G1 before it can be assigned.', 'يجب اعتماد الخطة عند G1 قبل توزيعها.');
+  String get startAssigning => _('Start assigning', 'بدء التوزيع');
+  String get assigning => _('Assigning the plan', 'جارٍ توزيع الخطة');
+  String get assignerStarting => _('Starting the assigner…', 'تشغيل الموزِّع…');
+  String assignFailed(String e) => _('Assigning failed: $e', 'فشل التوزيع: $e');
+  String get openAssignment => _('Open assignment', 'فتح التوزيع');
+  String get reviewAssignment => _('Review assignment', 'مراجعة التوزيع');
+  String alertAssignGate(String request, int? rev) => _(
+    'The assignment for $request${rev == null ? '' : ' (rev $rev)'} waits for you at G2',
+    'توزيع $request${rev == null ? '' : ' (المراجعة $rev)'} بانتظارك عند G2',
+  );
+  String readOnlyAssignRev(int rev) =>
+      _('You are looking at MIMAR+ rev $rev. It is read-only.', 'تعرض مِعْمار+ المراجعة $rev، وهي للقراءة فقط.');
+  String get compareWithCurrent => _('Show changes to current', 'عرض التغييرات حتى الحالية');
+  String compareAssignTitle(int from, int to) => _('Rev $from → rev $to', 'المراجعة $from ← المراجعة $to');
+  String get selectBrickHint => _(
+    'Select a brick to see its assignment, pin a model or re-assign it.',
+    'اختر لبنة لترى توزيعها، أو تثبّت لها نموذجًا، أو تعيد توزيعها.',
+  );
+  String get coordinator => _('Al-Munassiq', 'المنسِّق');
+  String get noCoordinator => _('Not needed: one brick at a time', 'غير لازم: لبنة واحدة في كل مرة');
+  String get assignerReviewed => _('reviewed', 'رُوجع');
+
+  /// An amount in dollars; kept left to right inside Arabic text.
+  String usd(double v) {
+    final t = '\$${v.toStringAsFixed(v < 10 ? 2 : 0)}';
+    return isArabic ? '\u2066$t\u2069' : t;
+  }
+
+  String wavesCount(int n) => _(n == 1 ? '1 wave' : '$n waves', n == 1 ? 'موجة واحدة' : '$n موجات');
+  String staleCount(int n) => _('$n stale', '$n متقادمة');
+
+  // Waves canvas and table
+  String waveKind(String kind) => switch (kind) {
+    'foundation' => _('Asas: foundation', 'أساس'),
+    'serial' => _('One at a time', 'واحدة تلو الأخرى'),
+    _ => _('In parallel', 'بالتوازي'),
+  };
+  String get offWave => _('Not in a wave', 'خارج الموجات');
+  String reviewMinShort(int m) => _('$m min review', 'مراجعة $m د');
+  String conflictTip(String after, String brick, String reason) =>
+      _('$brick waits for $after: $reason', '$brick ينتظر $after: $reason');
+  String get byPerson => _('A person', 'شخص');
+  String difficultyShort(int score) => '$score/10';
+  String difficultyOf(int score) => _('Difficulty $score of 10', 'الصعوبة $score من 10');
+  String difficultyBase(int base) => _('Rules gave $base', 'أعطت القواعد $base');
+  String difficultyAdjusted(int by, String reason) => _(
+    'The review moved it ${by > 0 ? 'up' : 'down'} by ${by.abs()}${reason.isEmpty ? '' : ': $reason'}',
+    'رفعها المراجع ${by > 0 ? '' : 'سالبًا '}${by.abs()}${reason.isEmpty ? '' : ': $reason'}',
+  );
+  String factorName(String f) => switch (f) {
+    'reasoning' => _('Reasoning', 'التفكير'),
+    'blast' => _('Blast radius', 'نطاق الأثر'),
+    'context' => _('Context', 'السياق'),
+    'novelty' => _('Novelty', 'الجِدّة'),
+    'risk' => _('Risk', 'الخطورة'),
+    'verification' => _('Verification', 'التحقق'),
+    _ => f,
+  };
+  String factorLine(String f, int v, int max) => '${factorName(f)}: $v/$max';
+  String get staleLabel => _('Stale', 'متقادمة');
+  String get pinnedLabel => _('Pinned', 'مثبّت');
+  String pinnedToBinding(String binding) => _('Pinned to $binding', 'مثبّت على $binding');
+  String get notAssigned => _('Not assigned', 'غير موزَّعة');
+  String get deferredLabel => _('Deferred by a budget option', 'أُرجئت بخيار ميزانية');
+  String get cantAssign => _('Can\'t be assigned', 'لا يمكن توزيعها');
+  String get noPrice => _('No price', 'بلا سعر');
+  String get worktreeTip => _('Works in its own git worktree', 'تعمل في شجرة عمل git مستقلة');
+  String get colCode => _('Brick', 'اللبنة');
+  String get colTitle => _('Title', 'العنوان');
+  String get colWave => _('Wave', 'الموجة');
+  String get colDifficulty => _('Difficulty', 'الصعوبة');
+  String get colModel => _('Route and model', 'المسار والنموذج');
+  String get colCost => _('Cost', 'التكلفة');
+  String assignDiffMark(String m) => switch (m) {
+    'added' => _('Assigned', 'وُزِّعت'),
+    'removed' => _('Removed', 'أُزيلت'),
+    _ => _('Changed', 'تغيّرت'),
+  };
+  String onlyBrickChanged(String code) => _('Only $code changed.', 'لم يتغيّر سوى $code.');
+  String alsoChanged(String codes) => _('These changed too: $codes', 'تغيّرت هذه أيضًا: $codes');
+  String get wavesChanged => _('The waves changed.', 'تغيّرت الموجات.');
+  String estimateMoved(double from, double to) =>
+      _('Estimate ${usd(from)} → ${usd(to)}', 'التقدير ${usd(from)} ← ${usd(to)}');
+
+  // Side panel
+  String get brickAssignment => _('Brick assignment', 'توزيع اللبنة');
+  String get openInPlan => _('Open in the Plan view', 'فتحها في عرض الخطة');
+  String get assignFrozen => _(
+    'This brick is done or running, so its assignment can\'t change.',
+    'هذه اللبنة منجزة أو قيد التنفيذ، فلا يتغيّر توزيعها.',
+  );
+  String get staleTitle => _('Out of date with the plan', 'لا تطابق الخطة الحالية');
+  String get staleLead => _(
+    'The plan changed after this was assigned. Re-assign it so the model and tools match.',
+    'تغيّرت الخطة بعد التوزيع. أعد توزيعها ليتوافق النموذج والأدوات.',
+  );
+  String staleBecause(String why) => _('The plan changed: $why', 'تغيّرت الخطة: $why');
+  String get reassignBrick => _('Re-assign', 'إعادة التوزيع');
+  String get pinModel => _('Pin a model', 'تثبيت نموذج');
+  String get changePin => _('Change pin', 'تغيير التثبيت');
+  String get unpinModel => _('Unpin', 'إزالة التثبيت');
+  String get assignStagingNote => _(
+    'Pins and a budget option you pick now are kept and sent with the approval.',
+    'التثبيتات وخيار الميزانية الذي تختاره الآن تُحفظ وتُرسل مع الاعتماد.',
+  );
+  String get assignStaged => _('Kept for the approval.', 'حُفظ للاعتماد.');
+  String get assignConflict => _(
+    'MIMAR+ changed meanwhile. The new revision is loaded; try again.',
+    'تغيّر مِعْمار+ في أثناء ذلك. حُمّلت المراجعة الجديدة؛ حاول مجددًا.',
+  );
+  String newAssignRev(int rev) => _('Now MIMAR+ rev $rev', 'الآن مِعْمار+ المراجعة $rev');
+  String problemLabel(String p) => switch (p) {
+    'capability' => _('Missing capability', 'قدرة ناقصة'),
+    'model' => _('No model can do it', 'لا نموذج يقدر عليها'),
+    'too_large' => _('Too large', 'كبيرة جدًا'),
+    'vague' => _('Too vague', 'غامضة'),
+    'cycle' => _('Dependency cycle', 'اعتماد دائري'),
+    _ => p,
+  };
+  String get problemSendsBack =>
+      _('This goes back to the planner unless it is fixed here.', 'تعود هذه إلى المخطِّط ما لم تُصلح هنا.');
+  String get modelSection => _('Model', 'النموذج');
+  String get fieldRoute => _('Route and model', 'المسار والنموذج');
+  String get fieldFallback => _('Fallback', 'البديل');
+  String get fieldEscalate => _('Escalation', 'التصعيد');
+  String escalateLine(int? after, String to) =>
+      _('After ${after ?? '?'} failed attempts, move to $to', 'بعد ${after ?? '?'} محاولات فاشلة، الانتقال إلى $to');
+  String get fieldPin => _('Pin', 'التثبيت');
+  String get notPinned => _('Not pinned: the rules choose', 'غير مثبّت: تختار القواعد');
+  String get whyThisModel => _('Why this model', 'لماذا هذا النموذج');
+  String get difficultySection => _('Difficulty', 'الصعوبة');
+  String get agentSection => _('Agent', 'الوكيل');
+  String get fieldAgent => _('Agent', 'الوكيل');
+  String get fieldAutonomy => _('Autonomy', 'الاستقلالية');
+  String autonomyLevel(int n) => _('Level $n', 'المستوى $n');
+  String get fieldVerifier => _('Verifier', 'المتحقِّق');
+  String get differentModel => _('Checks with a different model', 'يتحقق بنموذج مختلف');
+  String get fieldWorktree => _('Worktree', 'شجرة العمل');
+  String get worktreeYes => _('Its own git worktree', 'شجرة git مستقلة');
+  String get worktreeNo => _('The project folder', 'مجلد المشروع');
+  String get needsSection => _('What it needs', 'ما تحتاجه');
+  String get fieldCapabilities => _('Capabilities', 'القدرات');
+  String get fieldHiraf => _('Hiraf', 'الحِرَف');
+  String get fieldTools => _('Tools', 'الأدوات');
+  String get fieldMcp => _('MCP servers', 'خوادم MCP');
+  String get fieldConnections => _('Connections', 'الوصلات');
+  String get estimateSection => _('Estimate', 'التقدير');
+  String costLine(double? total, double? model, double? verifier) {
+    String v(double? x) => x == null ? '—' : usd(x);
+    return _(
+      '${v(total)} (model ${v(model)}, verifier ${v(verifier)})',
+      '${v(total)} (النموذج ${v(model)}، المتحقِّق ${v(verifier)})',
+    );
+  }
+
+  String tokensLine(int? turns, int? input, int? cached, int? output) => _(
+    '${turns ?? '?'} turns · ${input ?? '?'} in (${cached ?? 0} cached) · ${output ?? '?'} out tokens',
+    '${turns ?? '?'} أدوار · ${input ?? '?'} رمز داخل (${cached ?? 0} مخزّن) · ${output ?? '?'} رمز خارج',
+  );
+  String get reasons => _('Reasons', 'الأسباب');
+  String get planBrickSection => _('In the plan', 'في الخطة');
+  String historyPinned(String binding) => _('Pinned to $binding', 'ثُبِّت على $binding');
+  String get historyUnpinned => _('Unpinned', 'أُزيل التثبيت');
+  String historyAssigned(String route, String model) => _(
+    'Assigned${route.isEmpty ? '' : ' to $route'}${model.isEmpty ? '' : ' ($model)'}',
+    'وُزِّعت${route.isEmpty ? '' : ' على $route'}${model.isEmpty ? '' : ' ($model)'}',
+  );
+  String pinTitle(String code) => _('Pin a model for $code', 'تثبيت نموذج للَّبنة $code');
+  String get pinLead => _(
+    'Only routes and models in this project\'s pool are offered. Only this brick changes.',
+    'لا تُعرض إلا المسارات والنماذج المتاحة لهذا المشروع. لا تتغيّر إلا هذه اللبنة.',
+  );
+  String get pinRoutes => _('Routes', 'المسارات');
+  String routeHint(String r) => switch (r) {
+    'fast' => _('Quick, cheap work', 'عمل سريع رخيص'),
+    'balanced' => _('Most bricks', 'معظم اللبنات'),
+    'smart' => _('Hard or risky bricks', 'اللبنات الصعبة أو الخطرة'),
+    _ => '',
+  };
+  String get pinModels => _('Models in the pool', 'النماذج المتاحة');
+  String get poolEmpty => _('The engine listed no models.', 'لم يذكر المحرّك أي نموذج.');
+  String get pinHuman => _('A person does it', 'يُنجزها شخص');
+  String get pinHumanHint => _('No model; it waits for a person.', 'بلا نموذج؛ تنتظر شخصًا.');
+  String get pinConfirm => _('Pin and re-assign', 'تثبيت وإعادة التوزيع');
+
+  // Budget
+  String get budgetTitle => _('Budget', 'الميزانية');
+  String get overBudget => _('Over the cap', 'فوق السقف');
+  String get withinBudget => _('Within the cap', 'ضمن السقف');
+  String costVsCap(double? est, double? cap, {bool complete = true}) {
+    final e = est == null ? '—' : '${complete ? '' : '≥ '}${usd(est)}';
+    return cap == null ? _('$e estimated, no cap', 'التقدير $e، بلا سقف') : _('$e of ${usd(cap)}', '$e من ${usd(cap)}');
+  }
+
+  String capSource(String src) => switch (src) {
+    'request' => _('Cap from the request', 'السقف من الطلب'),
+    'project' => _('Cap from the project policy', 'السقف من سياسة المشروع'),
+    'option' => _('Cap raised by an option', 'رُفع السقف بخيار'),
+    _ => _('No cap set', 'لا سقف محدد'),
+  };
+  String unpricedNote(String codes) =>
+      _('No price for $codes, so the estimate is a lower bound.', 'لا سعر لـ $codes، فالتقدير حدّ أدنى.');
+  String overBrickCapNote(double cap, String codes) =>
+      _('Over the ${usd(cap)} per-brick cap: $codes', 'فوق سقف اللبنة ${usd(cap)}: $codes');
+  String get perWave => _('Per wave', 'لكل موجة');
+  String get perRoute => _('Per route', 'لكل مسار');
+  String reviewLoad(int min, int? capacity) => _(
+    'Review: $min min${capacity == null ? '' : ' of $capacity min a day'}',
+    'المراجعة: $min د${capacity == null ? '' : ' من $capacity د يوميًا'}',
+  );
+  String get budgetOptionsTitle => _('Ways to fit the cap', 'طرق للبقاء ضمن السقف');
+  String get budgetOptionsLead => _(
+    'Each option is a new revision; apply one and see what it changed.',
+    'كل خيار مراجعة جديدة؛ طبّق أحدها وانظر ما تغيّر.',
+  );
+  String optionKind(String k) => switch (k) {
+    'cheaper_routes' => _('Cheaper routes', 'مسارات أرخص'),
+    'fewer_bricks' => _('Fewer bricks', 'لبنات أقل'),
+    'raise_cap' => _('Raise the cap', 'رفع السقف'),
+    _ => k,
+  };
+  String get withinCap => _('Fits the cap', 'ضمن السقف');
+  String get stillOver => _('Still over', 'ما زال فوقه');
+  String optionEstimate(double? est, double? saves, double? cap) => [
+    if (est != null) _('New estimate ${usd(est)}', 'التقدير الجديد ${usd(est)}'),
+    if (saves != null && saves > 0) _('saves ${usd(saves)}', 'يوفّر ${usd(saves)}'),
+    if (cap != null) _('cap ${usd(cap)}', 'السقف ${usd(cap)}'),
+  ].join(' · ');
+  String optionDefers(String codes) => _('Defers $codes to a later request', 'يُرجئ $codes إلى طلب لاحق');
+  String get applyOption => _('Apply this option', 'تطبيق هذا الخيار');
+  String raiseCapTo(double cap) => _('Raise the cap to ${usd(cap)}', 'رفع السقف إلى ${usd(cap)}');
+  String get keepOption => _('Keep for the approval', 'حفظه للاعتماد');
+  String get optionKept => _('Kept for the approval', 'محفوظ للاعتماد');
+
+  // Requirements and unassignable
+  String unassignableTitle(int n) => _(
+    n == 1 ? '1 brick can\'t be assigned' : '$n bricks can\'t be assigned',
+    n == 1 ? 'لبنة واحدة لا يمكن توزيعها' : '$n لبنات لا يمكن توزيعها',
+  );
+  String get unassignableLead => _(
+    'Fix each one here, or send the plan back to the planner. G2 can\'t be approved until then.',
+    'أصلح كلًا منها هنا، أو أعد الخطة إلى المخطِّط. لا يُعتمد G2 قبل ذلك.',
+  );
+  String actionKind(String k) => switch (k) {
+    'install_hirfa' => _('Install the Hirfa', 'تثبيت الحِرفة'),
+    'mark_human' => _('A person does it', 'يُنجزها شخص'),
+    'add_provider' => _('Add a provider key', 'إضافة مفتاح مزوّد'),
+    'set_route' => _('Use another route', 'استخدام مسار آخر'),
+    'change_plan' => _('Send back to the planner', 'إعادتها إلى المخطِّط'),
+    'allow_cloud' => _('Allow cloud models', 'السماح بالنماذج السحابية'),
+    _ => k,
+  };
+  String get requirementsTitle => _('What Stage 3 sets up', 'ما تُعدّه المرحلة 3');
+  String get requirementsLead => _(
+    'Al-Muhayyi installs and checks these before any brick runs.',
+    'يثبّت المهيّئ هذه ويتحقق منها قبل تشغيل أي لبنة.',
+  );
+  String get reqIsolation => _('Isolation', 'العزل');
+  String isolationName(String i) => switch (i) {
+    'host' => _('This machine, one worktree per brick', 'هذا الجهاز، شجرة عمل لكل لبنة'),
+    'worktree' => _('Git worktrees', 'أشجار عمل git'),
+    'container' => _('Containers', 'حاويات'),
+    'none' => _('None: the project folder', 'بلا عزل: مجلد المشروع'),
+    _ => i,
+  };
+  String get reqRuntimes => _('Runtimes', 'بيئات التشغيل');
+  String get reqSystemTools => _('System tools', 'أدوات النظام');
+  String get reqServices => _('Services', 'الخدمات');
+  String get reqPorts => _('Ports', 'المنافذ');
+  String toConnectNote(String c) => _('$c isn\'t connected yet.', '$c غير موصول بعد.');
+  String connectService(String c) => _('Connect $c', 'وصل $c');
+  String sentBackToPlanner(String reason) =>
+      _('The assigner sent the plan back to the planner: $reason', 'أعاد الموزِّع الخطة إلى المخطِّط: $reason');
+
+  // Stale
+  String staleCardTitle(int n) => _(
+    n == 1 ? '1 brick is out of date with the plan' : '$n bricks are out of date with the plan',
+    n == 1 ? 'لبنة واحدة لا تطابق الخطة' : '$n لبنات لا تطابق الخطة',
+  );
+  String staleCardLeadRevs(int from, int to) => _(
+    'This was assigned for plan rev $from; the plan is now at rev $to.',
+    'وُزِّع هذا لمراجعة الخطة $from؛ والخطة الآن في المراجعة $to.',
+  );
+  String staleRemoved(String codes) => _('No longer in the plan: $codes', 'لم تعد في الخطة: $codes');
+  String get reassignStale => _('Re-assign the stale bricks', 'إعادة توزيع اللبنات المتقادمة');
+
+  // Gate G2
+  String get g2Title => _('Gate G2: approve the assignment', 'البوابة G2: اعتماد التوزيع');
+  String get g2Bricks => _('Bricks', 'اللبنات');
+  String get g2Waves => _('Waves', 'الموجات');
+  String get g2Parallel => _('Most in parallel', 'أقصى توازٍ');
+  String parallelValue(int n, int? max) => max == null ? '$n' : _('$n (limit $max)', '$n (الحد $max)');
+  String get g2Cost => _('Estimate', 'التقدير');
+  String get g2Unassignable => _('Can\'t be assigned', 'غير قابلة للتوزيع');
+  String get g2Requirements => _('To set up', 'للإعداد');
+  String get g2BlockedTitle => _('Approve waits for these', 'ينتظر الاعتماد ما يلي');
+  String get approveAssignment => _('Approve assignment', 'اعتماد التوزيع');
+  String get approveWithChanges => _('Approve with changes', 'اعتماد مع تغييرات');
+  String approveWithNChanges(int n) => _(
+    n == 1 ? 'Approve with 1 change' : 'Approve with $n changes',
+    n == 1 ? 'اعتماد مع تغيير واحد' : 'اعتماد مع $n تغييرات',
+  );
+  String get dropKeptChanges => _('Drop the kept changes', 'تجاهل التغييرات المحفوظة');
+  String keptChangesTitle(int n) => _(
+    n == 1 ? '1 change kept for the approval' : '$n changes kept for the approval',
+    n == 1 ? 'تغيير واحد محفوظ للاعتماد' : '$n تغييرات محفوظة للاعتماد',
+  );
+  String keptPin(String code, String binding) => _('Pin $code to $binding', 'تثبيت $code على $binding');
+  String keptUnpin(String code) => _('Unpin $code', 'إزالة تثبيت $code');
+  String keptOption(String id) => _('Budget option $id', 'خيار الميزانية $id');
+  String get sendBackToPlanner => _('Send back to the planner', 'إعادة إلى المخطِّط');
+  String get cancelAssign => _('Cancel assignment', 'إلغاء التوزيع');
+  String get cancelAssignTitle => _('Cancel this assignment?', 'إلغاء هذا التوزيع؟');
+  String get cancelAssignBody => _(
+    'The request stops here: nothing is set up or run. MIMAR+ is kept for the record.',
+    'يتوقف الطلب هنا: لا يُعدّ ولا يُشغّل شيء. يبقى مِعْمار+ للسجل.',
+  );
+  String get keepAssignment => _('Keep assignment', 'إبقاء التوزيع');
+
   String get on => _('On', 'مفعّل');
   String get off => _('Off', 'متوقف');
 }

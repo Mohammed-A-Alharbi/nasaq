@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
+import '../../state/assign_model.dart' show assignStageId;
 import '../../state/intake_model.dart';
 import '../../state/plan_model.dart' show planStageId;
 import '../../state/workspace_session.dart';
@@ -14,6 +15,7 @@ import '../widgets/mark.dart';
 import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
 import 'board_intake.dart';
+import 'capabilities_view.dart' show TagChip;
 import 'plan_widgets.dart';
 import 'inspector.dart';
 
@@ -47,7 +49,14 @@ String stageStatusLabel(S s, StageStatus status) => switch (status) {
 /// Under the intake stage (canvas C2) sit the requests (`list_tasks`) and their sources
 /// (`list_sources`), joined to it, read again on `intake.*` events; a click opens the request.
 class BoardView extends StatefulWidget {
-  const BoardView({super.key, required this.session, this.onStageSelected, this.onOpenRequest, this.onOpenPlan});
+  const BoardView({
+    super.key,
+    required this.session,
+    this.onStageSelected,
+    this.onOpenRequest,
+    this.onOpenPlan,
+    this.onOpenAssign,
+  });
   final WorkspaceSession session;
 
   /// Called after a node is selected, so the workspace can open the inspector.
@@ -58,6 +67,9 @@ class BoardView extends StatefulWidget {
 
   /// Opens the Plan view (the plan node), about a request when given.
   final void Function([String? request])? onOpenPlan;
+
+  /// Opens the Assignment view (the assign stage's MIMAR+ node and G2).
+  final VoidCallback? onOpenAssign;
 
   @override
   State<BoardView> createState() => _BoardViewState();
@@ -169,7 +181,11 @@ class _BoardViewState extends State<BoardView> {
     final planRect = planAt < 0 || session.plan.current?.rev == null
         ? null
         : _placed(planSummaryKey, _planHome(rects[planAt], nodeRects)) & planSummarySize;
-    final allRects = [...rects, ...nodeRects, ?planRect];
+    final assignAt = stages == null ? -1 : stages.indexWhere((st) => st.id == assignStageId);
+    final assignRect = assignAt < 0 || session.assign.plus == null
+        ? null
+        : _placed(assignSummaryKey, _planHome(rects[assignAt], [...nodeRects, ?planRect])) & assignSummarySize;
+    final allRects = [...rects, ...nodeRects, ?planRect, ?assignRect];
     return Padding(
       padding: const EdgeInsets.all(NasaqSpace.s6),
       child: Column(
@@ -236,7 +252,7 @@ class _BoardViewState extends State<BoardView> {
                   ? Center(
                       child: Text(s.noStages, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
                     )
-                  : _canvas(context, stages, rects, nodes, nodeRects, planRect),
+                  : _canvas(context, stages, rects, nodes, nodeRects, planRect, assignRect),
             ),
           ),
         ],
@@ -251,11 +267,13 @@ class _BoardViewState extends State<BoardView> {
     List<IntakeNode> nodes,
     List<Rect> nodeRects,
     Rect? planRect,
+    Rect? assignRect,
   ) {
     final s = context.s;
     final t = context.tokens;
-    final all = [...rects, ...nodeRects, ?planRect];
+    final all = [...rects, ...nodeRects, ?planRect, ?assignRect];
     final planAt = stages.indexWhere((st) => st.id == planStageId);
+    final assignAt = stages.indexWhere((st) => st.id == assignStageId);
     final bounds = all.reduce((a, r) => a.expandToInclude(r));
     // Each request joins the intake stage; each source joins the requests it belongs to.
     final intakeAt = stages.indexWhere((st) => isIntakeStage(st.id));
@@ -270,6 +288,7 @@ class _BoardViewState extends State<BoardView> {
           ],
         },
       if (planRect != null && planAt >= 0) (planRect.topCenter, rects[planAt].bottomCenter),
+      if (assignRect != null && assignAt >= 0) (assignRect.topCenter, rects[assignAt].bottomCenter),
     ];
     // Gate G1 sits on the edge out of the plan stage, with its status.
     final g1 = session.plan.gate;
@@ -278,6 +297,14 @@ class _BoardViewState extends State<BoardView> {
         : planAt + 1 < stages.length
         ? Offset((rects[planAt].right + rects[planAt + 1].left) / 2, rects[planAt].center.dy)
         : Offset(rects[planAt].right + 96, rects[planAt].center.dy);
+    // Gate G2 sits on the edge out of the assign stage, like G1.
+    final g2 = session.assign.gate;
+    final g2Status = g2?.status ?? session.assign.current?.gate;
+    final g2At = assignAt < 0 || stages[assignAt].gate != 'G2' || g2Status == null || g2Status == 'none'
+        ? null
+        : assignAt + 1 < stages.length
+        ? Offset((rects[assignAt].right + rects[assignAt + 1].left) / 2, rects[assignAt].center.dy)
+        : Offset(rects[assignAt].right + 96, rects[assignAt].center.dy);
     final size = Size(math.max(2400, bounds.right + 800), math.max(1400, bounds.bottom + 600));
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -324,6 +351,29 @@ class _BoardViewState extends State<BoardView> {
                           ),
                         if (planRect != null)
                           Positioned(left: planRect.left, top: planRect.top, child: _planNode(planRect.topLeft)),
+                        if (assignRect != null)
+                          Positioned(
+                            left: assignRect.left,
+                            top: assignRect.top,
+                            child: _assignNode(assignRect.topLeft),
+                          ),
+                        if (g2At != null)
+                          Positioned(
+                            left: g2At.dx - 80,
+                            top: g2At.dy - 12,
+                            width: 160,
+                            child: Center(
+                              child: Directionality(
+                                textDirection: s.isArabic ? TextDirection.rtl : TextDirection.ltr,
+                                child: InkWell(
+                                  key: const ValueKey('board-g2'),
+                                  onTap: widget.onOpenAssign,
+                                  borderRadius: BorderRadius.circular(NasaqRadius.pill),
+                                  child: GateStatusChip(g2Status!, auto: g2?.auto ?? false, gate: 'G2'),
+                                ),
+                              ),
+                            ),
+                          ),
                         if (g1At != null)
                           Positioned(
                             left: g1At.dx - 80,
@@ -356,6 +406,7 @@ class _BoardViewState extends State<BoardView> {
                     for (final st in stages) st.id == session.selectedStage,
                     for (final _ in nodes) false,
                     if (planRect != null) false,
+                    if (assignRect != null) false,
                   ],
                   viewSize: _viewSize,
                   onJump: _centreOn,
@@ -458,6 +509,32 @@ class _BoardViewState extends State<BoardView> {
       child: MouseRegion(
         cursor: _dragId == planSummaryKey ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
         child: PlanSummaryNode(message: m, gate: session.plan.gate),
+      ),
+    );
+  }
+
+  /// MIMAR+'s node under the assign stage: a click opens the Assignment view, dragging moves it.
+  Widget _assignNode(Offset at) {
+    return GestureDetector(
+      key: const ValueKey('node-$assignSummaryKey'),
+      onTap: widget.onOpenAssign,
+      onPanStart: (_) => setState(() {
+        _dragId = assignSummaryKey;
+        _dragPos = at;
+      }),
+      onPanUpdate: (d) => setState(() {
+        final p = _dragPos + d.delta;
+        _dragPos = Offset(math.max(0, p.dx), math.max(0, p.dy));
+      }),
+      onPanEnd: (_) => _endDrag(),
+      onPanCancel: _endDrag,
+      child: MouseRegion(
+        cursor: _dragId == assignSummaryKey ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: AssignSummaryNode(
+          plus: session.assign.plus!,
+          gate: session.assign.gate?.status ?? session.assign.current?.gate ?? 'none',
+          stale: session.assign.stale.length,
+        ),
       ),
     );
   }
@@ -1007,6 +1084,92 @@ class PlanSummaryNode extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The layout key of MIMAR+'s node on the board, and its size.
+const assignSummaryKey = 'assign:summary';
+const assignSummarySize = Size(240, 112);
+
+/// MIMAR+ on the board, under the assign stage: its revision, how many waves, the estimate against
+/// the cap, stale bricks and G2.
+class AssignSummaryNode extends StatelessWidget {
+  const AssignSummaryNode({super.key, required this.plus, required this.gate, this.stale = 0});
+  final MimarPlus plus;
+  final String gate;
+  final int stale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final appDir = s.isArabic ? TextDirection.rtl : TextDirection.ltr;
+    final b = plus.budget;
+    final waiting = gate == 'awaiting';
+    return Semantics(
+      button: true,
+      label: s.assignment,
+      child: Container(
+        width: assignSummarySize.width,
+        height: assignSummarySize.height,
+        padding: const EdgeInsets.all(NasaqSpace.s3),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(NasaqRadius.md),
+          border: Border.all(color: waiting ? t.warning : t.borderStrong, width: waiting ? 2 : 1),
+        ),
+        child: Directionality(
+          textDirection: appDir,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  NasaqIcon('agent', size: 14, color: t.textMuted),
+                  const SizedBox(width: NasaqSpace.s2),
+                  Flexible(
+                    child: Text(
+                      s.assignRevLabel(plus.meta.rev),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.labelMedium,
+                    ),
+                  ),
+                  const SizedBox(width: NasaqSpace.s2),
+                  Flexible(
+                    child: Text(
+                      s.wavesCount(plus.waves.length),
+                      key: const ValueKey('assign-summary-waves'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: context.text.labelSmall?.copyWith(color: t.textMuted),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                s.costVsCap(b.estimatedUsd, b.capUsd, complete: b.complete),
+                key: const ValueKey('assign-summary-cost'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.labelSmall?.copyWith(color: b.over ? t.danger : t.text),
+              ),
+              const Spacer(),
+              Wrap(
+                spacing: NasaqSpace.s1,
+                runSpacing: 2,
+                children: [
+                  GateStatusChip(gate, gate: 'G2'),
+                  if (stale > 0) TagChip(s.staleCount(stale), bg: t.warningSoft, fg: t.warning),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

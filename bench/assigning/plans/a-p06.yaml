@@ -1,0 +1,278 @@
+mimar: 1
+meta:
+  rev: 1
+  parent_rev: null
+  request: REQ-0001
+  mode: mujaz
+  state: valid
+  planner:
+    role: mukhattit@1
+    model: anthropic:claude-haiku-5-5
+    input_tokens: 4101
+    output_tokens: 3464
+    cost_usd: 0.0018733600000000001
+    calls: 1
+  validator:
+    errors: 0
+    warnings: 0
+  cause:
+    kind: planner
+    by: role:mukhattit
+    summary: Planned REQ-0001 (mujaz)
+    proposal: null
+  created_unix: 1797854051
+project:
+  title: Spend caps per API key on the usage dashboard
+  vision: Owners set a monthly USD spend cap per API key and see, on the usage page, how close each key is to its cap, with warnings at 80% and a clear state at 100%.
+  outcomes:
+  - id: O1
+    text: Owners can set, view and clear a monthly USD cap on each API key from the dashboard.
+    metric: Cap set/clear via the dashboard persists through GET/PUT /keys/{id}/cap in 100% of manual test runs.
+  - id: O2
+    text: The usage page lists every key with this month's spend, cap and a bar, and warns at 80% and marks the key at 100%.
+    metric: Warning state matches spend/cap thresholds (80%, 100%) in all unit test cases.
+  constraints:
+  - Cap is a positive USD amount or none.
+  - Arabic and English labels; numbers formatted in the user's locale.
+  - Only existing GET/PUT /keys/{id}/cap endpoints are used.
+  non_goals:
+  - Per-model caps.
+  - Team-wide caps.
+  - Email warnings (later).
+  assumptions:
+  - 'Spend data is already available per key from the existing API, so the work is UI and cap enforcement check only in the UI layer; no new backend endpoint. (assumed; question skipped: Does the usage page already show per-key spend this month, or must the spend data endpoint be built as well?)'
+  - 'Assume the API already enforces the 402 refusal; the dashboard only sets caps via GET/PUT /keys/{id}/cap and shows warnings and state, so the plan is medium risk. (assumed; question skipped: Is the HTTP 402 refusal already enforced by the API when a key reaches its cap, or must the dashboard work include enforcing it?)'
+  - 'Assume the spend data is already available per key from the existing API, so the work is UI and the cap enforcement check only in the UI layer; no new backend endpoint. (assumed; question skipped: Does the usage page already show per-key spend this month, or must the spend data endpoint be built as well?)'
+  open_questions:
+  - Does the API already return per-key spend this month?
+  - Is HTTP 402 enforced by the API at 100% of the cap?
+  sources:
+  - id: SRC1
+    path: external
+    gives: 'Spend caps spec: goal, requirements (positive USD cap or none, usage list with bar, 80%/100% warnings, Arabic/English locale), out of scope.'
+  risks:
+  - text: Cap enforcement assumed to be in the API; if not, the 402 refusal is missing.
+    mitigation: Confirm with the API owner before release; open question tracked.
+  - text: Spend data per key may not be exposed by the existing API.
+    mitigation: Spike b1 verifies the data source before UI work starts.
+cycles:
+- id: C1
+  goal: Set and clear caps
+  review_capacity_min: 1800
+  bricks:
+  - 1.1.1.1
+  - 1.1.1.2
+  - 1.1.1.3
+- id: C2
+  goal: Show spend and warnings
+  review_capacity_min: 1800
+  bricks:
+  - 1.2.1.1
+  - 1.2.1.2
+tree:
+- id: '1'
+  type: pillar
+  title: Per-key spend caps on the usage dashboard
+  status: draft
+  outcomes:
+  - O1
+  - O2
+  children:
+  - id: '1.1'
+    type: feature
+    title: Set and clear a monthly cap per API key
+    status: draft
+    priority: must
+    value: Owners control how much each key may spend per month.
+    children:
+    - id: 1.1.1
+      type: story
+      title: Owner sets a cap on a key
+      status: draft
+      statement: As a key owner, I want to set a monthly USD cap on an API key, so that its spend cannot exceed what I allow.
+      acceptance:
+      - text: Given a key with no cap, When I enter 50 and save, Then GET /keys/{id}/cap returns 50 and the field shows 50.
+      - text: Given I enter 0 or a negative number, When I save, Then the form shows a validation error and no PUT is sent.
+      children:
+      - id: 1.1.1.1
+        type: brick
+        title: 'Spike: confirm per-key spend and cap endpoint payloads'
+        status: draft
+        acceptance:
+        - text: Note lists the request and response JSON for GET and PUT /keys/{id}/cap.
+          check: File docs/spikes/spend-caps-api.md exists and contains both JSON shapes.
+        - text: Note answers whether per-key spend this month is returned by the API.
+          check: Note has an explicit yes/no answer with the endpoint used.
+        kind: spike
+        deliverable: Written note in docs/spikes/spend-caps-api.md with sample GET/PUT /keys/{id}/cap and per-key spend response shapes, and whether the API returns spend this month.
+        context:
+          files:
+          - js/api.js
+          - NASAQ.md
+          sources:
+          - SRC1
+          notes: Answers the open questions before UI work.
+        touches:
+        - docs/spikes/**
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 15
+          human_hours: 1.0
+          confidence: high
+      - id: 1.1.1.2
+        type: brick
+        title: Cap read/write functions in js/api.js
+        status: draft
+        acceptance:
+        - text: getCap and setCap call the existing endpoints with the right method and body.
+          check: npm test -- tests/api.cap.test.js passes.
+        - text: setCap rejects 0, negative and non-numeric values before any request.
+          check: Unit test asserts no fetch call for invalid input.
+        kind: code
+        deliverable: api.getCap(keyId) and api.setCap(keyId, usd) wrappers that call GET/PUT /keys/{id}/cap and reject non-positive amounts.
+        context:
+          files:
+          - js/api.js
+          sources:
+          - SRC1
+          contracts:
+          - GET/PUT /keys/{id}/cap
+          notes: Use existing fetch helper in api.js.
+        touches:
+        - js/api.js
+        - tests/api.cap.test.js
+        depends_on:
+        - 1.1.1.1
+        hints:
+          needs:
+          - b1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 4
+          review_min: 20
+          human_hours: 1.0
+          confidence: high
+      - id: 1.1.1.3
+        type: brick
+        title: Cap editor form on the usage page
+        status: draft
+        acceptance:
+        - text: Saving a valid cap calls setCap and updates the displayed cap.
+          check: npm test -- tests/usage.test.js -t cap passes.
+        - text: Invalid values show a validation message and send no request.
+          check: Unit test asserts error text rendered and setCap not called.
+        kind: code
+        deliverable: Inline cap editor per key in js/usage.js that sets, changes and clears (none) a cap with validation messages in Arabic and English.
+        context:
+          files:
+          - js/usage.js
+          - index.html
+          sources:
+          - SRC1
+          contracts:
+          - GET/PUT /keys/{id}/cap
+          notes: Labels bilingual; cap is positive USD or none.
+        touches:
+        - js/usage.js
+        - tests/usage.test.js
+        depends_on:
+        - 1.1.1.2
+        hints:
+          needs:
+          - b2
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 25
+          human_hours: 1.5
+          confidence: medium
+  - id: '1.2'
+    type: feature
+    title: Usage list with spend bar and 80%/100% warnings
+    status: draft
+    priority: must
+    value: Owners see at a glance which keys are near or at their cap.
+    children:
+    - id: 1.2.1
+      type: story
+      title: Owner sees per-key spend against cap
+      status: draft
+      statement: As a key owner, I want the usage page to list each key with this month's spend, cap and a bar, so that I can see how close each key is to its cap.
+      acceptance:
+      - text: Given keys with spend and caps, When the usage page loads, Then each key row shows spend, cap and a proportional bar.
+      - text: Given a key with no cap, When the page loads, Then the row shows 'no cap' and no warning.
+      children:
+      - id: 1.2.1.1
+        type: brick
+        title: Per-key spend bar and cap column on usage page
+        status: draft
+        acceptance:
+        - text: Each key row renders spend, cap and bar width equal to spend/cap capped at 100%.
+          check: npm test -- tests/usage.test.js -t bar passes.
+        - text: Numbers use Intl.NumberFormat with the active locale.
+          check: Unit test renders in en and ar locales and asserts formatted output.
+        kind: code
+        deliverable: 'Usage list rendering per key: spend this month, cap, and a percentage bar, with numbers formatted via Intl for the user''s locale.'
+        context:
+          files:
+          - js/usage.js
+          - css/tokens.css
+          sources:
+          - SRC1
+          contracts:
+          - GET/PUT /keys/{id}/cap
+          notes: Uses design tokens for bar colours.
+        touches:
+        - js/usage.js
+        - css/tokens.css
+        - tests/usage.test.js
+        depends_on:
+        - 1.1.1.1
+        - 1.1.1.3
+        hints:
+          needs:
+          - b1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 25
+          human_hours: 1.5
+          confidence: medium
+      - id: 1.2.1.2
+        type: brick
+        title: Warning and limit state at 80% and 100% of cap
+        status: draft
+        acceptance:
+        - text: Spend at 79.9% of cap is ok; 80% is warning; 100% is limit.
+          check: npm test -- tests/capState.test.js passes.
+        - text: Badge text appears in both Arabic and English.
+          check: Unit test checks both locale labels exist.
+        kind: code
+        deliverable: Pure function classifying spend/cap as ok, warning (>=80%) or limit (>=100%), rendered as a badge on the usage page with bilingual labels.
+        context:
+          files:
+          - js/usage.js
+          sources:
+          - SRC1
+          notes: The 402 refusal is enforced by the API (assumed); the UI only shows state.
+        touches:
+        - js/usage.js
+        - js/capState.js
+        - tests/capState.test.js
+        depends_on:
+        - 1.2.1.1
+        hints:
+          needs:
+          - b4
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 4
+          review_min: 20
+          human_hours: 1.0
+          confidence: high

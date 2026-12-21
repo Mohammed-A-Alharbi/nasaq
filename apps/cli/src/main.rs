@@ -1,5 +1,6 @@
 //! `nasaq` — the NASAQ command-line interface.
 
+mod assign;
 mod attach;
 mod capabilities;
 mod chat;
@@ -200,6 +201,9 @@ enum Command {
     /// Plan a request with Al-Mukhattit as a MIMAR plan, answer its questions, look at the plan,
     /// its revisions and diffs, edit it (patches, AI proposals) and decide gate G1.
     Plan(plan::cli::PlanArgs),
+    /// Assign the approved plan with Al-Muwazzi (MIMAR+): models, Hiraf, tools and waves per
+    /// brick, the budget and its cheaper options; pin or re-assign bricks and decide gate G2.
+    Assign(assign::cli::AssignArgs),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -600,6 +604,10 @@ async fn run() -> Result<()> {
         Some(Command::Plan(args)) => match args.cmd {
             Some(cmd) => plan::cli::command(&http, cmd).await,
             None => plan::cli::run(&http, args).await,
+        },
+        Some(Command::Assign(args)) => match args.cmd {
+            Some(cmd) => Box::pin(assign::cli::command(&http, cmd)).await,
+            None => Box::pin(assign::cli::run(&http, args)).await,
         },
         Some(Command::Role(cmd)) => role(&http, cmd).await,
         Some(Command::Route(cmd)) => route(cmd),

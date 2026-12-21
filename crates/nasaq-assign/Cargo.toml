@@ -1,0 +1,26 @@
+[package]
+name = "nasaq-assign"
+description = "Al-Muwazzi, the assigner stage: difficulty, model routes, Hiraf, waves, budget and requirements in MIMAR+, stale tracking and gate G2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nasaq-domain.workspace = true
+nasaq-intake.workspace = true
+nasaq-mimar.workspace = true
+nasaq-pipeline.workspace = true
+nasaq-storage.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+nasaq-events.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

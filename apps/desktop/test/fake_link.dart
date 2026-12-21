@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:nasaq_desktop/engine/engine_link.dart';
 import 'package:nasaq_desktop/engine/protocol.dart';
 
+import 'fake_assign.dart';
 import 'fake_intake.dart';
 import 'fake_plan.dart';
 
@@ -33,6 +34,14 @@ const fakeStages = [
     'consumes': ['request.yaml'],
     'produces': ['mimar.yaml'],
     'gate': 'G1',
+    'available': false,
+  },
+  {
+    'id': 'assign',
+    'title': 'Assign',
+    'consumes': ['mimar.yaml'],
+    'produces': ['mimar-plus.yaml'],
+    'gate': 'G2',
     'available': false,
   },
 ];
@@ -416,6 +425,9 @@ class FakeLink implements EngineLink {
 
   /// The MIMAR plan, its revisions, proposals and G1 (Al-Mukhattit).
   late final plan = FakePlan(this);
+
+  /// MIMAR+ over that plan, its revisions, pins, options and G2 (Al-Muwazzi).
+  late final assign = FakeAssign(this);
 
   /// Why preparing a Hirfa's packages fails, by id.
   final prepareFailures = <String, String>{};
@@ -1217,7 +1229,7 @@ class FakeLink implements EngineLink {
         roleRunning = true;
         return OkMessage(req);
       default:
-        return intake.reply(c, req) ?? plan.reply(c, req) ?? OkMessage(req);
+        return intake.reply(c, req) ?? assign.reply(c, req) ?? plan.reply(c, req) ?? OkMessage(req);
     }
   }
 

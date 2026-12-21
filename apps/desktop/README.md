@@ -95,7 +95,10 @@ handling and rendering (highlighting, Markdown, PDF pages).
     (saved as `request:<id>` / `source:<id>` in the same layout), and a click opens the request.
     The plan sits under the plan stage as one node (its revision, the request it came from, the
     validator's verdict and G1's status; saved as `plan:summary`), and G1's status is a pill on the
-    edge out of the plan stage; a click on either opens the Plan view.
+    edge out of the plan stage; a click on either opens the Plan view. MIMAR+ sits under the assign
+    stage the same way (its revision, how many waves, the estimate against the cap, stale bricks and
+    G2's status; saved as `assign:summary`), with G2's status on the edge out of the assign stage; a
+    click on either opens the Assignment view.
   - **Requests** (Istilam, intake; pipeline.md §5): the requests from `list_tasks`, newest first,
     each with its id, text, status (*Draft*, *Taking in*, *Needs you*, *Ready to plan*, *Failed*),
     size, risk, planning mode, type, source count and a warning with how many sources are flagged;
@@ -168,7 +171,56 @@ handling and rendering (highlighting, Markdown, PDF pages).
       one patch with the decision), *Send back* with a comment (the planner runs again) and
       *Cancel plan* (confirmed) → `decide_plan_gate`. A draft can't be approved. `not_allowed` (an
       agent deciding on its own request) says why. G1 waiting raises a lasting notice with *Review
-      plan*.
+      plan*. Once G1 is approved the card offers *Open assignment*.
+  - **Assignment** (Al-Muwazzi; pipeline.md §7, §14 C6; MIMAR+ is in engine-protocol.md
+    "Assignment"): opened from the rail, from the approved G1 card, from the board's MIMAR+ node or
+    G2 pill, and from the G2 notice. Everything is read from the engine (`get_assignment`,
+    `list_assign_revisions`, `list_assign_stale`, `get_assign_gate`) and kept live from `assign.*`,
+    `plan.*` and G2's `gate.*` events.
+    - **Assigning**: *Start assigning* (only once G1 approved the plan) and *Run the assigner again*
+      send `assign_plan`; the `assign` stage's steps show live until `stage_finished`, then MIMAR+
+      and G2 arrive. A send back (`send_back`, or the assigner finding a brick too large or vague)
+      is followed in the Plan view as the planner's run.
+    - **Waves** (C6): one lane per wave, left to right, on the pan-and-zoom canvas (minimap,
+      *Fit to view*): W0 (Asas, foundation) tinted `primarySoft`, then the parallel and serial
+      waves, and a last lane for bricks in no wave (can't be assigned, or deferred). Each lane says
+      how many bricks, its review minutes and cost, and why bricks moved out of it. Each brick card
+      shows its code, difficulty (its factors on hover or keyboard focus), title, route and model,
+      fallback and escalation, agent, worktree, verifier, Hiraf, MCP, connections and tools, kind
+      and cost; a stale brick is dashed, a pinned brick has a pin. *Dependencies* toggles the plan's
+      edges; a touch-set conflict that split two bricks (`added_dependencies`) is an amber line with
+      a marker giving the reason. Lane headers drag; positions are saved as `assign:<wave>` in the
+      board's layout. Al-Munassiq (the coordinator), its model and why sit above the canvas.
+      *Table* lists the same bricks, sortable by wave, code, difficulty or cost (↑ ↓ move).
+    - **Side panel**: the assignment in full (route, model, fallback, escalation, pin, why this
+      model, difficulty factors, agent, autonomy, verifier, worktree, capabilities, Hiraf, tools,
+      MCP, connections, estimate, reasons), why it is stale or can't be assigned, the plan brick's
+      own fields with *Open in the Plan view*, and its history across MIMAR+ revisions from the
+      `assign.brick.*` events. *Pin a model* offers the routes, the models in the pool and a person
+      (`pin_assign_model`); *Unpin* (`unpin_assign_model`); *Re-assign* (`reassign_brick`, the
+      primary action on a stale brick). Each shows the new revision and its diff, field by field,
+      and says whether only that brick changed. A `not_allowed` or `conflict` reply shows inline.
+    - **Budget**: the estimate against the cap and where the cap comes from, per wave and per
+      route, unpriced bricks and bricks over the per-brick cap; over the cap, each option with its
+      new estimate, savings and the bricks it changes or defers, and *Apply this option* or *Raise
+      the cap to $N* (`choose_assign_option`).
+    - **What Stage 3 sets up** (isolation, runtimes, system tools, Hiraf, MCP servers, connections,
+      services, ports; connections not made yet with *Connect*) and **what can't be assigned**, each
+      with its actions: a command to copy (`nasaq hirfa install …`), a person does it, a route, the
+      planner (the commands the engine attaches are sent as they are), or the view where a Hirfa, a
+      provider key or the cloud rule is set up.
+    - **Stale**: bricks out of date with the live plan, why, *Re-assign* each, or *Re-assign the
+      stale bricks* (the assigner again, which only redoes those).
+    - **G2** (`assign_gate`): bricks, waves, most in parallel, the estimate against the cap, what
+      can't be assigned and what Stage 3 sets up; why *Approve* waits (`blocked`); *Approve
+      assignment*, *Approve with changes* (pins and a budget option are kept and listed, then sent
+      as `edits`), *Send back to the planner* with a reason and *Cancel assignment* (confirmed) →
+      `decide_assign_gate`. `not_allowed` says why. G2 waiting raises a lasting notice with *Review
+      assignment*.
+    - **Revisions**: the picker shows an older MIMAR+ read-only; *Show changes to current* diffs it
+      (`diff_assignment`) and marks the changed bricks.
+    - The engine doesn't list the model pool yet: the pin dialog offers the routes and the models
+      MIMAR+ already uses (all from the pool), or an `assignment` message's `pool` when it has one.
   - **Roles** (pipeline.md §15.1): one card per role from `list_roles`, in order, with its name in
     the app's language and its purpose; the model it is *set to* (`provider:model` or `route:<name>`)
     and where (*This project*, *Your defaults*, *Role default*); the model it *uses now* and the route it
@@ -256,7 +308,7 @@ handling and rendering (highlighting, Markdown, PDF pages).
   spacing come from the brand theme; the fonts (IBM Plex Sans Arabic, IBM Plex Mono, SIL OFL) and
   icons are bundled.
 
-Not yet: the rest of the canvas (pipeline.md §14: assignment, environment and execution nodes),
+Not yet: the rest of the canvas (pipeline.md §14: environment and execution nodes),
 OS notifications, macOS.
 
 ## How it finds the engine
@@ -309,8 +361,11 @@ state and answers every Hiraf command (install from any source name with a previ
 removal, `verify_hiraf`, `import_mcp`, `test_connection` after a moment), prepares packages in two
 seconds per Hirfa, works out `setup_status` from the provider, packages, search connections and
 projects, answers the intake commands from two requests and the planning commands from a plan
-at rev 2 waiting at G1 (with two questions before planning REQ-0002; `tool/fake_requests.dart` and
-`tool/fake_planning.dart`, the same code the tests use), keeps the layout
+at rev 2 waiting at G1 (with two questions before planning REQ-0002) and the assignment commands
+from MIMAR+ revs 1 and 2 for plan rev 1 (over the $5 cap with two options, one stale brick, one brick
+no Hirfa can build, G2 waiting; the assigner runs again once G1 approves the live plan;
+`tool/fake_requests.dart`, `tool/fake_planning.dart` and `tool/fake_assign.dart`, the same code the
+tests use), keeps the layout
 in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
 `retry` shows a retry, `slow` streams slowly. Projects it creates live in `FAKE_NASAQ_HOME`
 (default: the temp folder); `FAKE_NASAQ_DISCONNECTED=1` starts without a provider to show onboarding.
@@ -417,13 +472,14 @@ lib/
                           reply routing by req), engine_process.dart (child process, engine lookup),
                           projects_cli.dart (nasaq project …)
   state/                  settings.dart, projects_model.dart, setup_model.dart, intake_model.dart (requests,
-                          sources, G0 gates), plan_model.dart (plan, revisions, edits, proposals, G1), workspace_session.dart (the reducer), chat_items.dart
+                          sources, G0 gates), plan_model.dart (plan, revisions, edits, proposals, G1),
+                          assign_model.dart (MIMAR+, revisions, pins, options, stale, G2), workspace_session.dart (the reducer), chat_items.dart
   l10n/strings.dart       English and Arabic side by side
-  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, plan, roles,
+  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, plan, assignment, roles,
                           activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets
-tool/                     fake_engine.dart (with fake_requests.dart, fake_planning.dart), drive_main.dart
+tool/                     fake_engine.dart (with fake_requests.dart, fake_planning.dart, fake_assign.dart), drive_main.dart
 test/                     unit and widget tests
 ```
 

@@ -227,3 +227,38 @@ items:
       moved under a pillar of their own (p08 plans cleanly since), but the largest Shamil task (p17)
       can still fail: Haiku sends the whole pillar list as broken JSON text. Bind a stronger model to
       Al-Mukhattit for Shamil plans. Say if any of this should change.
+
+  - id: A18
+    kind: decision
+    priority: high
+    status: open
+    title: "Assigner: set your routes and a cost cap"
+    detail: >-
+      Al-Muwazzi gives each brick a route by difficulty (fast, balanced, smart) and reads what the
+      routes mean from [routes]. You have none set, so today every brick falls back to your default
+      model (Sonnet 5.5) and its verifier runs on the same model. Suggested, as the benchmark uses:
+      `nasaq route set fast anthropic:claude-haiku-5-5`, `nasaq route set balanced
+      anthropic:claude-sonnet-5-5`, `nasaq route set smart anthropic:claude-opus-5-5`. There is no
+      default cost cap either, so G2 always waits for you; with `[budget] ai_cost_usd_cap = 20` in a
+      project's .nasaq/project.toml, policy approves G2 when every brick is priced, the estimate is
+      within the cap and nothing is missing. Al-Muwazzi's own model is `muwazzi` (default
+      route:balanced); Opus 5.5 reviewed a 14-brick plan for $0.03 and moved 6 scores with reasons.
+      Say which routes and cap you want.
+
+  - id: A19
+    kind: review
+    priority: medium
+    status: open
+    title: "Assigner: what M5 does differently from the plan documents, and what it leaves out"
+    detail: >-
+      The model only reviews difficulty scores (at most ±2, with a reason); routes, Hiraf, waves,
+      budget and requirements are computed by code so that one changed brick re-assigns only itself
+      (ADR 0020). The cost estimate is a formula (turns, context files, a verifier pass, manifest
+      prices), not measured; it should be calibrated against real runs in M7. A connection counts as
+      set up when it is saved in the config (the keychain isn't read while assigning). local_only is
+      a project setting, separate from the cloud privacy setting. Services come from brick hints and
+      kinds, ports are always empty, and the core-agents Hirfa isn't listed in requirements (it is
+      built in). In the six benchmark plans the planner already orders overlapping bricks, so no
+      dependency had to be added, and no plan offered fewer bricks (nearly every feature is `must`).
+      G2 on the canvas (C6) is the desktop's part. Say if any of this should change.
+

@@ -12,4 +12,7 @@ serde_json.workspace = true
 toml.workspace = true
 serde_yaml.workspace = true
 nasaq-platform.workspace = true
+nasaq-assign.workspace = true
+nasaq-mimar.workspace = true
+nasaq-providers.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "process"] }

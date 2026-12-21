@@ -1635,6 +1635,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasaq-assign"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "nasaq-domain",
+ "nasaq-events",
+ "nasaq-intake",
+ "nasaq-mimar",
+ "nasaq-pipeline",
+ "nasaq-storage",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "nasaq-cli"
 version = "0.1.0"
 dependencies = [
@@ -1648,6 +1669,7 @@ dependencies = [
  "futures-util",
  "ignore",
  "nasaq-agent-runtime",
+ "nasaq-assign",
  "nasaq-domain",
  "nasaq-events",
  "nasaq-intake",
@@ -3735,7 +3757,10 @@ dependencies = [
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "nasaq-assign",
+ "nasaq-mimar",
  "nasaq-platform",
+ "nasaq-providers",
  "serde",
  "serde_json",
  "serde_yaml",

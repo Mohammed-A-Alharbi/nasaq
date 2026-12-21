@@ -24,9 +24,12 @@ const _sideBySide = 900.0;
 /// picker shows older revisions read-only; *Compare* diffs any two. Everything is the engine's: this
 /// view sends commands and draws replies.
 class PlanView extends StatefulWidget {
-  const PlanView({super.key, required this.session, this.onOpenRequest});
+  const PlanView({super.key, required this.session, this.onOpenRequest, this.onOpenAssign});
   final WorkspaceSession session;
   final ValueChanged<String>? onOpenRequest;
+
+  /// Opens the Assignment view (after G1 is approved).
+  final VoidCallback? onOpenAssign;
 
   @override
   State<PlanView> createState() => _PlanViewState();
@@ -46,9 +49,27 @@ class _PlanViewState extends State<PlanView> {
   PlanModel get model => session.plan;
 
   @override
+  void initState() {
+    super.initState();
+    _selected = model.takeReveal() ?? _selected;
+    model.addListener(_onModel);
+  }
+
+  @override
   void dispose() {
+    model.removeListener(_onModel);
     _fit.dispose();
     super.dispose();
+  }
+
+  /// Takes a node another view asked to show (the Assignment view's *Open in Plan*).
+  void _onModel() {
+    if (model.revealNode == null || !mounted) return;
+    final code = model.takeReveal();
+    setState(() {
+      _selected = code;
+      _viewRev = null;
+    });
   }
 
   void _toggle(String code) =>
@@ -139,7 +160,7 @@ class _PlanViewState extends State<PlanView> {
           ],
           if (plan != null && !readOnly) ...[
             const SizedBox(height: NasaqSpace.s4),
-            PlanGateCard(model: model, plan: plan, validation: shown!.validation),
+            PlanGateCard(model: model, plan: plan, validation: shown!.validation, onOpenAssign: widget.onOpenAssign),
             ProposalsCard(
               model: model,
               plan: plan,

@@ -137,6 +137,11 @@ The planner has its own set (M4): `cargo xtask bench plan --model anthropic:clau
 the 20 requests in `bench/planning/` and scores each plan with the MIMAR validator; see
 [`bench/README.md`](../../bench/README.md#planning-tasks-m4) and `bench/results/PLANNING.md`.
 
+The assigner has its own (M5): `cargo xtask bench assign` assigns six approved plans in process and
+checks waves, one-brick delta re-assignment and budget options, with no model call; `--live` plans
+and assigns with real models. See [`bench/README.md`](../../bench/README.md#assignment-plans-m5) and
+`bench/results/ASSIGNING.md`.
+
 `--keep` keeps the workspaces for reading afterwards. Real runs use the owner's keys and cost money:
 with Claude Haiku 5.5 a round of b01–b05 is expected to cost well under a dollar per agent. b09's
 self-test takes about three minutes (it creates virtual environments and starts the server).
@@ -195,3 +200,11 @@ the pillar list in all three attempts of the draft call (the stage fails rather 
 plan). With Claude Opus 5.5, p01 (Lamha, $0.05) and p11 (Mufassal, $0.58) both gave valid plans.
 The M4 exit criterion (zero validator errors on all 20) is met by the plans made, not yet by every
 task on Haiku.
+
+Assignment (M5), 2026-12-21, from [`bench/results/ASSIGNING.md`](../../bench/results/ASSIGNING.md): all
+six plans (64 bricks) pass the three checks; changing any one brick re-assigned only that brick in 64
+of 64 cases, and every plan over a half-estimate cap got a cheaper-routes option 16–63% lower that
+kept its estimate when applied. No plan produced a fewer-bricks option: the planner marked almost every
+feature `must`, and the one `should` brick has a `must` brick depending on it. Live: Claude Haiku 5.5
+planned p01 and reviewed it as Al-Muwazzi for $0.0012 in all; Claude Opus 5.5 reviewed the same kind of
+plan for $0.011, and the 14-brick a-p12 fixture for $0.03, moving 6 of 14 scores by one with reasons.

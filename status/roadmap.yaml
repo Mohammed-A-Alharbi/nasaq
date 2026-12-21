@@ -127,11 +127,13 @@ milestones:
     goal: Assign models, Hiraf and waves to every brick, inside the budget.
     exit: Changing one brick re-assigns only that brick; an over-budget plan offers cheaper options.
     items:
-      - { title: "Difficulty scoring; route selection with fallback and escalation", status: todo }
-      - { title: "Hirfa and connection matching; coordinator selection", status: todo }
-      - { title: "Deterministic wave computation with touch-set conflicts", status: todo }
-      - { title: "Budget check; requirements; unassignable; send-back", status: todo }
-      - { title: "Stale tracking; gate G2; canvas C6", status: todo }
+      - { title: "Difficulty scoring; route selection with fallback and escalation", status: done, note: "nasaq-assign; the muwazzi role reviews scores (at most ±2), code enforces the hard rules after it" }
+      - { title: "Hirfa and connection matching; coordinator selection", status: done }
+      - { title: "Deterministic wave computation with touch-set conflicts", status: done }
+      - { title: "Budget check; requirements; unassignable; send-back", status: done, note: "Cost formula and settings in ADR 0020" }
+      - { title: "Stale tracking; gate G2", status: done, note: "Engine, `nasaq assign`, protocol (engine-protocol.md, Assignment); MIMAR+ in .nasaq/plans/ (ADR 0020)" }
+      - { title: "Canvas C6", status: done, note: "Desktop Assignment view: waves lanes, brick cards, conflicts, budget panel, requirements, stale bricks, G2" }
+      - { title: "Assignment benchmark", status: done, note: "cargo xtask bench assign: 6 plans, 64/64 one-brick delta checks, waves and budget options pass (bench/results/ASSIGNING.md)" }
 
   - id: M6
     title: Al-Muassis and environment setup

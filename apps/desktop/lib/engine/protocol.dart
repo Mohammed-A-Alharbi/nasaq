@@ -5,6 +5,7 @@
 
 import 'dart:convert';
 
+part 'protocol_assign.dart';
 part 'protocol_intake.dart';
 part 'protocol_plan.dart';
 
@@ -78,6 +79,8 @@ sealed class EngineMessage {
     if (intake != null) return intake;
     final plan = _planMessage(type, j);
     if (plan != null) return plan;
+    final assign = _assignMessage(type, j);
+    if (assign != null) return assign;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -1912,6 +1915,57 @@ final class EngineCommand {
 
   /// Ask for the planning modes → `planning_modes`.
   factory EngineCommand.listPlanningModes() => const EngineCommand('list_planning_modes');
+
+  /// Run the assigner (Al-Muwazzi) on the live plan, which G1 approved → `ok` with `run`, then
+  /// `stage_*` messages for `assign`, then `assignment` and `assign_gate`. [review]: the `muwazzi`
+  /// model reviews the scores; [dryRun]: nothing is saved and no model is called.
+  factory EngineCommand.assignPlan({bool? review, bool? dryRun, bool? replan}) =>
+      EngineCommand('assign_plan', {'review': ?review, 'dry_run': ?dryRun, 'replan': ?replan});
+
+  /// Ask for assignment revision [rev] (default the current one) → `assignment`; with [brick] →
+  /// `brick_assignment`.
+  factory EngineCommand.getAssignment({int? rev, String? format, String? brick}) =>
+      EngineCommand('get_assignment', {'rev': ?rev, 'format': ?format, 'brick': ?brick});
+
+  /// Ask for every assignment revision → `assign_revisions`.
+  factory EngineCommand.listAssignRevisions() => const EngineCommand('list_assign_revisions');
+
+  /// What changes between two assignment revisions → `assign_diff`.
+  factory EngineCommand.diffAssignment(int from, int to) => EngineCommand('diff_assignment', {'from': from, 'to': to});
+
+  /// Pin [brick] to [binding] (`route:<name>`, `provider:model` or `human`) → `assign_edited`;
+  /// `error` with code `not_allowed` outside the pool, `conflict` when [baseRev] isn't current.
+  factory EngineCommand.pinAssignModel(String brick, String binding, {int? baseRev}) =>
+      EngineCommand('pin_assign_model', {'brick': brick, 'binding': binding, 'base_rev': ?baseRev});
+
+  /// Remove [brick]'s pin and assign it again by the rules → `assign_edited`.
+  factory EngineCommand.unpinAssignModel(String brick, {int? baseRev}) =>
+      EngineCommand('unpin_assign_model', {'brick': brick, 'base_rev': ?baseRev});
+
+  /// Assign [brick] again (its pin stays) → `assign_edited`.
+  factory EngineCommand.reassignBrick(String brick, {bool? review, int? baseRev}) =>
+      EngineCommand('reassign_brick', {'brick': brick, 'review': ?review, 'base_rev': ?baseRev});
+
+  /// Apply budget option [option] (`O1`) → `assign_edited`.
+  factory EngineCommand.chooseAssignOption(String option, {int? baseRev}) =>
+      EngineCommand('choose_assign_option', {'option': option, 'base_rev': ?baseRev});
+
+  /// Ask which bricks are stale against the live plan → `assign_stale`.
+  factory EngineCommand.listAssignStale() => const EngineCommand('list_assign_stale');
+
+  /// Ask for gate G2 → `assign_gate`.
+  factory EngineCommand.getAssignGate() => const EngineCommand('get_assign_gate');
+
+  /// Decide gate G2: [decision] `approve`, `approve_with_edits` (with [edits]), `send_back` (with
+  /// [comment]) or `cancel` → `assign_gate`; `error` with code `not_allowed` when the submitter is
+  /// an agent deciding on its own request.
+  factory EngineCommand.decideAssignGate(String decision, {String? comment, AssignGateEdits? edits, bool? replan}) =>
+      EngineCommand('decide_assign_gate', {
+        'decision': decision,
+        if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+        if (edits != null) 'edits': edits.toJson(),
+        'replan': ?replan,
+      });
 
   /// Stop the running request.
   factory EngineCommand.stop() => const EngineCommand('stop');

@@ -82,7 +82,8 @@ fn parse(root: &Path, args: &[String]) -> Result<Opts, String> {
     Ok(o)
 }
 
-fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+/// Copies the folder `from` to `to`.
+pub(crate) fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
     for e in fs::read_dir(from).map_err(|e| e.to_string())?.filter_map(Result::ok) {
         let (src, dst) = (e.path(), to.join(e.file_name()));

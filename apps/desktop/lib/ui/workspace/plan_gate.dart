@@ -16,8 +16,11 @@ import 'plan_widgets.dart';
 /// planner runs again) or *Cancel*. When the engine refuses (an agent deciding on its own request)
 /// it says why.
 class PlanGateCard extends StatefulWidget {
-  const PlanGateCard({super.key, required this.model, required this.plan, required this.validation});
+  const PlanGateCard({super.key, required this.model, required this.plan, required this.validation, this.onOpenAssign});
   final PlanModel model;
+
+  /// Opens the Assignment view (offered once G1 is approved).
+  final VoidCallback? onOpenAssign;
   final MimarPlan plan;
   final PlanValidation validation;
 
@@ -177,6 +180,13 @@ class _PlanGateCardState extends State<PlanGateCard> {
                   ],
                 ),
               ),
+              if (status == 'approved' && widget.onOpenAssign != null)
+                OutlinedButton.icon(
+                  key: const ValueKey('g1-open-assign'),
+                  onPressed: widget.onOpenAssign,
+                  icon: NasaqIcon('agent', size: 14, color: t.text),
+                  label: Text(s.openAssignment),
+                ),
               TextButton(
                 key: const ValueKey('g1-details'),
                 onPressed: () => setState(() => _details = !_details),

@@ -26,6 +26,7 @@ nasaq-mcp = 2
 nasaq-intake = 3
 nasaq-mimar = 4
 nasaq-planner = 4
+nasaq-assign = 5
 nasaq-tools = 7          # execution prototype; re-planned with L7
 nasaq-agent-runtime = 7  # execution prototype; becomes the role runner's base
 nasaq-cli = 8

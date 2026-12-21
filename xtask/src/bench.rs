@@ -96,9 +96,11 @@ pub fn main(root: &Path, args: &[String]) -> ExitCode {
         Some("run") => parse_run(args).and_then(|o| run(root, &o)),
         Some("report") => report(root),
         Some("plan") => crate::bench_plan::main(root, &args[1..]),
+        Some("assign") => crate::bench_assign::main(root, &args[1..]),
         _ => Err("usage: cargo xtask bench selftest [suite…] | run --agent nasaq|claude [--model M] \
                   [--suite all|b01,b02] [--runs N] [--keep] [--max-cost USD] [--program PATH] | report \
-                  | plan [--tasks all|p01,p02] [--model provider:model] [--max-cost USD] [--program PATH] [--label TEXT] [--run STAMP]"
+                  | plan [--tasks all|p01,p02] [--model provider:model] [--max-cost USD] [--program PATH] [--label TEXT] [--run STAMP] \
+                  | assign [--plans all|a-p06,a-p12] [--label TEXT] [--live --task p01|--plan a-p12 --planner M --assigner M --max-cost USD]"
             .into()),
     };
     match result {

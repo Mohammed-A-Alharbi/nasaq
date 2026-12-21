@@ -130,6 +130,7 @@ Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
 `nasaq project new | list | add | open | remove`, `nasaq task [list | show]`,
 `nasaq source list | show | read | search | approve`,
 `nasaq plan [answer | show | validate | revisions | diff | edit | propose | proposals | accept | reject | gate | modes]`,
+`nasaq assign [show | waves | budget | pin | unpin | reassign | stale | revisions | diff | gate]`,
 `nasaq stage list | run`, `nasaq role list | set | reset | run`,
 `nasaq route list | set | reset`, `nasaq sessions`,
 `nasaq skills`, `nasaq events`,
@@ -318,11 +319,62 @@ request it submitted. The modes are data: a project changes or adds them in `.na
 The planner runs on the model bound to `mukhattit` (`nasaq role set mukhattit anthropic:claude-opus-5-5`),
 else on the mode's route (`fast` for Lamha, `balanced` for Mujaz, `smart` for Mufassal and Shamil).
 
+## Assignment (Al-Muwazzi)
+
+`nasaq assign` assigns the live plan, once G1 has approved it, and writes MIMAR+ next to it in
+`.nasaq/plans/` (pipeline.md §7, ADR 0020). For each brick it computes a difficulty score (1–10, with
+the factors behind it) and picks a route by it (`fast`, `balanced`, `smart`, mapped by `[routes]`),
+only from the models your keys reach and `[pool]` allows: high and critical risk never get less than
+`balanced`, bricks that read images get a model that can, a `local_only` project gets local models
+only. It also picks a fallback list and an escalation rule, a verifier on a different model, the Hiraf,
+tools, MCP servers and connections the brick needs, the waves (Asas first, then by dependency, with
+overlapping touch sets split apart), the coordinator, the estimated cost, and what Stage 3 must set up.
+The `muwazzi` role's model then reviews the scores once and may move each by at most 2, with a reason;
+if that call fails the computed scores stand. Gate G2 approves the result.
+
+```text
+nasaq assign                            # assign the approved plan (only stale bricks on later runs)
+nasaq assign --dry-run                  # what it would write: nothing saved, no model call
+nasaq assign --no-review                # no model call
+nasaq assign show [1.2.1.3] [--rev 3] [--md | --json]
+nasaq assign waves
+nasaq assign budget [--choose O1]       # the estimate, the cap, and the cheaper options when over
+nasaq assign pin 1.2.1.3 route:smart    # or provider:model, or human; kept on later runs
+nasaq assign unpin 1.2.1.3
+nasaq assign reassign 1.2.1.3 [--review]
+nasaq assign stale                      # bricks the live plan changed under, and why
+nasaq assign revisions | diff 2 3
+nasaq assign gate                       # where G2 stands
+nasaq assign gate approve | send-back --comment "…" | cancel
+nasaq assign gate approve-with-edits --option O1 --pin 1.2.1.3=route:fast
+```
+
+When the plan changes, only bricks whose own fields changed (or whose dependency went away, or whose
+model left the pool) are assigned again; every other assignment stays as it was, and `done` bricks are
+never touched. A brick too large for one session or too vague to assign sends the plan back to the
+planner with the reason (a send-back at G2 does the same with your comment). Project settings in
+`.nasaq/project.toml`:
+
+```toml
+local_only = false              # true: local models only
+isolation = "host"              # or "container"
+[budget]
+ai_cost_usd_cap = 20.0          # a request's own cap wins
+per_brick_cap_usd = 3.0
+[assign]
+max_parallel_agents = 4
+review_min_per_wave = 60
+```
+
+Policy approves G2 on its own only when there is a cap, every brick has a price, the estimate is within
+the cap, and nothing is unassignable, stale or waiting to be connected; an agent can never decide G2
+on a request it submitted.
+
 ## Pipeline stages
 
 The pipeline turns a request into a ready project in stages (istilam, plan, assign, init; pipeline.md
 §3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it.
-`istilam` and `plan` are built (`nasaq task` and `nasaq plan` run them); the others come in later milestones, and the `dummy`
+`istilam`, `plan` and `assign` are built (`nasaq task`, `nasaq plan` and `nasaq assign` run them); the others come in later milestones, and the `dummy`
 test stage is there so the whole path can be tried now:
 
 ```text

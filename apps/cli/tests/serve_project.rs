@@ -125,7 +125,7 @@ fn stages_run_live_and_their_events_stream_to_subscribers() {
     assert_eq!(ev["item"]["payload"]["run"], run.as_str());
     assert_eq!(ev["item"]["stage"], "dummy");
 
-    let refused = e.ask("assign", json!({ "cmd": "run_stage", "stage": "assign" }));
+    let refused = e.ask("init", json!({ "cmd": "run_stage", "stage": "init" }));
     assert_eq!(refused["type"], "error");
     assert!(refused["message"].as_str().unwrap().contains("isn't built yet"));
 }

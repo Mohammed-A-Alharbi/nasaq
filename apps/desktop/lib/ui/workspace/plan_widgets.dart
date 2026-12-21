@@ -256,11 +256,12 @@ class ValidatorSummary extends StatelessWidget {
   }
 }
 
-/// G1's status as a chip (`awaiting` in the warning colour).
+/// A pipeline gate's status as a chip (`awaiting` in the warning colour): G1 unless [gate] says.
 class GateStatusChip extends StatelessWidget {
-  const GateStatusChip(this.status, {super.key, this.auto = false});
+  const GateStatusChip(this.status, {super.key, this.auto = false, this.gate = 'G1'});
   final String status;
   final bool auto;
+  final String gate;
 
   @override
   Widget build(BuildContext context) {
@@ -273,14 +274,14 @@ class GateStatusChip extends StatelessWidget {
       _ => (t.raised, t.textMuted, 'clock'),
     };
     return Container(
-      key: ValueKey('gate-status-$status'),
+      key: ValueKey(gate == 'G1' ? 'gate-status-$status' : '${gate.toLowerCase()}-status-$status'),
       padding: const EdgeInsetsDirectional.fromSTEB(NasaqSpace.s2, 1, NasaqSpace.s2, 1),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(NasaqRadius.pill)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'G1',
+            gate,
             style: context.mono(color: fg, size: 11, weight: FontWeight.w500),
           ),
           const SizedBox(width: NasaqSpace.s1),

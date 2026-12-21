@@ -30,13 +30,19 @@
 // (`plan_request`, `answer_plan_questions`, `get_plan`, `validate_plan`, `list_plan_revisions`,
 // `diff_plan`, `edit_plan`, `propose_plan_edit`, `list_plan_proposals`, `accept_plan_proposal`,
 // `reject_plan_proposal`, `get_plan_gate`, `decide_plan_gate`, `list_planning_modes`): a plan for
-// REQ-0001 at rev 2 waiting at G1, and three questions before planning REQ-0002. Both are kept in
-// memory (tool/fake_requests.dart, tool/fake_planning.dart; the desktop tests use the same code).
+// REQ-0001 at rev 2 waiting at G1, and three questions before planning REQ-0002. The assignment
+// commands (`assign_plan`, `get_assignment`, `list_assign_revisions`, `diff_assignment`,
+// `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`,
+// `list_assign_stale`, `get_assign_gate`, `decide_assign_gate`) start from MIMAR+ rev 2 for plan
+// rev 1: four waves, one brick pinned, one stale, one unassignable, over the $5 cap, G2 waiting.
+// All are kept in memory (tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart;
+// the desktop tests use the same code).
 
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'fake_assign.dart';
 import 'fake_planning.dart';
 import 'fake_requests.dart';
 
@@ -172,6 +178,11 @@ class FakeServer {
             'default': 'No: add one',
           },
         ];
+
+  /// MIMAR+ over that plan (Al-Muwazzi).
+  late final assigning = FakeAssigning(emit: emit, record: record, planning: planning)
+    ..stepDelay = const Duration(milliseconds: 600)
+    ..seed();
 
   static String _newId() {
     final r = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
@@ -748,7 +759,10 @@ class FakeServer {
         if (cmd == 'submit_task') {
           requests.beforeSubmit();
         }
-        final reply = requests.answer(cmd, fields, req) ?? planning.answer(cmd, fields, req);
+        final reply =
+            requests.answer(cmd, fields, req) ??
+            assigning.answer(cmd, fields, req) ??
+            planning.answer(cmd, fields, req);
         if (reply == null) {
           err('unknown command');
         } else {
@@ -2006,7 +2020,7 @@ const _stages = [
     'consumes': ['mimar.yaml'],
     'produces': ['mimar-plus.yaml'],
     'gate': 'G2',
-    'available': false,
+    'available': true,
   },
   {
     'id': 'init',

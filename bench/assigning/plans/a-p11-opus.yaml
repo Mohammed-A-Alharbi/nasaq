@@ -1,0 +1,593 @@
+mimar: 1
+meta:
+  rev: 1
+  parent_rev: null
+  request: REQ-0001
+  mode: mufassal
+  state: valid
+  planner:
+    role: mukhattit@1
+    model: anthropic:claude-opus-5-5
+    input_tokens: 28825
+    output_tokens: 22971
+    cost_usd: 0.5520264
+    calls: 3
+  validator:
+    errors: 0
+    warnings: 0
+  cause:
+    kind: planner
+    by: role:mukhattit
+    summary: Planned REQ-0001 (mufassal)
+    proposal: null
+  created_unix: 1797855776
+project:
+  title: 'Returns module: return requests, staff review, refund records, restock and email notifications'
+  vision: Customers can return items within 30 days of delivery without contacting support. Staff approve or reject each request in one place. An approved return creates an internal refund record and puts the items back in stock in a single step. The customer gets an email at each step.
+  outcomes:
+  - id: O1
+    text: Customers can request a full or partial return within 30 days of delivery. Requests outside the window, or for more than was delivered, are refused.
+    metric: All window and quantity rule tests in tests/test_return_rules.py and tests/test_returns.py pass, including the boundary cases at day 30 and day 31.
+  - id: O2
+    text: Staff approve or reject returns. Every approval creates exactly one refund record and restocks exactly the returned quantities.
+    metric: In tests, 100% of approved returns have 1 linked refund record and a matching stock increase. Rejected returns have 0 refunds and no stock change. Non-staff calls get 403.
+  - id: O3
+    text: 'The customer gets an email at each step of a return: requested, approved (with refund), and rejected.'
+    metric: In tests, the in-memory mailer records exactly 1 email per transition, sent to the order's customer address.
+  constraints:
+  - 'Keep the existing project layout: handlers in shop/handlers/, persistence in shop/store.py, routes wired in shop/server.py.'
+  - 'Approving a return, creating the refund record and restocking must happen together: all of it or none of it.'
+  - Email sending must not block or roll back a state transition. A failed send is logged.
+  - SMTP credentials come only from environment variables and are never committed.
+  - Tests use the in-memory fake mailer and never open a network connection.
+  non_goals:
+  - Moving money through a payment provider (for example, Stripe refunds).
+  - A staff admin UI. Only API endpoints are in scope.
+  - Exchanges, store credit, or return shipping labels.
+  - Transactional email providers other than SMTP (SendGrid, SES, etc.).
+  assumptions:
+  - 'Only an internal refund record (amount, status, link to the return) is created in shop/store.py. No money moves through an external provider. (assumed; question skipped: Should an approved return only create a refund record in our store, or should it also send the money back through a payment provider (for example, a Stripe refund)?)'
+  - 'Orders don''t store a delivery date yet. The plan adds a delivered_at field to orders, set when the status changes to ''delivered'', and the 30-day check uses it. (assumed; question skipped: Do orders already store a delivery date (such as delivered_at or a ''delivered'' status), so we can check the 30-day window?)'
+  - 'There''s no email infrastructure. The plan adds an email interface with an SMTP adapter, configured through environment variables, and a fake/in-memory version for tests. (assumed; question skipped: Is there already a way to send email in the project, and if not, which provider or method should we use (SMTP, SendGrid, etc.)?)'
+  - 'Partial returns are allowed per item and quantity. The plan assumes auth.py has no staff role yet, so it adds an is_staff flag and an authorization check on the approve and reject endpoints. Because this is an authorization change, it is treated as high risk, with approve_before + review. (assumed; question skipped: Can a customer return only some items or quantities from an order, or only the whole order? And how do we tell staff from customers: does shop/handlers/auth.py already have a staff role?)'
+  - The refund amount is the unit price paid on the order line multiplied by the returned quantity.
+  - Orders delivered before delivered_at existed have no delivery date, so returns for them are refused as ineligible.
+  - The customer's email address is found through order.customer_id → the user record's email field in shop/store.py.
+  - 'Partial returns are allowed per item and quantity. The plan assumes auth.py has no staff role yet, so it adds an is_staff flag and an authorization check on the approve and reject endpoints, treated as medium risk with review. (assumed; question skipped: Can a customer return only some items or quantities from an order, or only the whole order? And how do we tell staff from customers: does shop/handlers/auth.py already have a staff role?)'
+  open_questions:
+  - Should staff also get an email when a new return is requested? The plan currently emails only the customer.
+  - Can a customer file several return requests against the same order, as long as the total quantities stay within what was delivered? The plan assumes yes.
+  - Should the customer have to give a reason for the return (free text or a fixed list)? The plan stores an optional free-text reason.
+  - Does the user model in shop/store.py already store an email address? The plan assumes it does. If it doesn't, a brick to add it is needed before b13.
+  sources: []
+  risks:
+  - text: Adding is_staff to users could weaken existing auth if the default or the check is wrong.
+    mitigation: is_staff defaults to False. require_staff returns 401 to unauthenticated callers and 403 to anyone without the flag. Brick b5 is high risk with an approve_before + review gate and negative tests.
+  - text: A partial failure during approval could create a refund without restocking, or restock without a refund.
+    mitigation: A single store-level transaction function, with a test that injects a failure and checks nothing changed.
+  - text: Double approval or concurrent approval could create duplicate refunds.
+    mitigation: 'State-machine guard: only ''requested'' returns can be approved or rejected. Each return has at most one refund.'
+  - text: SMTP misconfiguration in production causes silent email loss.
+    mitigation: Send errors are logged with the return id. The adapter checks its required environment variables at startup.
+  - text: The user record may have no email address, so notifications cannot be sent.
+    mitigation: This is an open question. b13 checks for the field and stops to escalate instead of guessing.
+cycles:
+- id: C1
+  goal: Customers can request returns within 30 days, and the email infrastructure is in place.
+  review_capacity_min: 1800
+  bricks:
+  - 1.1.1.1
+  - 1.1.2.1
+  - 1.1.3.1
+  - 1.1.3.2
+  - 1.2.1.1
+  - 2.1.1.1
+  - 2.1.1.2
+- id: C2
+  goal: Staff approve or reject returns with refund and restock, and customers get an email at each step.
+  review_capacity_min: 1800
+  bricks:
+  - 1.2.2.1
+  - 1.2.3.1
+  - 1.2.3.2
+  - 1.2.3.3
+  - 2.2.1.1
+  - 2.2.1.2
+tree:
+- id: '1'
+  type: pillar
+  title: Return lifecycle
+  status: draft
+  description: Data, rules and endpoints for requesting, reviewing and completing returns, including the refund record and restock.
+  outcomes:
+  - O1
+  - O2
+  children:
+  - id: '1.1'
+    type: feature
+    title: Return requests within the 30-day window
+    status: draft
+    priority: must
+    value: Customers can return delivered items on their own, and the shop enforces its 30-day policy automatically.
+    children:
+    - id: 1.1.1
+      type: story
+      title: Record delivery date on orders
+      status: draft
+      statement: To enable the 30-day return window, the system needs each order to record when it was delivered.
+      acceptance:
+      - text: Given an order, when its status changes to 'delivered', then delivered_at is set to the current UTC time.
+      - text: Given an order already delivered, when its status is set to 'delivered' again, then delivered_at is not overwritten.
+      children:
+      - id: 1.1.1.1
+        type: brick
+        title: delivered_at field on orders, set on transition to 'delivered'
+        status: draft
+        acceptance:
+        - text: Changing an order's status to 'delivered' sets delivered_at.
+          check: pytest tests/test_orders.py -k delivered_at
+        - text: Existing order tests still pass, and older orders load with delivered_at=None.
+          check: pytest tests/test_orders.py
+        kind: code
+        deliverable: Order model in shop/store.py gains a nullable delivered_at. The status update in shop/handlers/orders.py sets it on the first transition to 'delivered'. Tests are added to tests/test_orders.py.
+        context:
+          files:
+          - shop/store.py
+          - shop/handlers/orders.py
+          - tests/test_orders.py
+          - NASAQ.md
+          notes: Use timezone-aware UTC datetimes. Don't backfill existing orders.
+        touches:
+        - shop/store.py
+        - shop/handlers/orders.py
+        - tests/test_orders.py
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 20
+          review_min: 15
+          human_hours: 0.3
+          confidence: high
+    - id: 1.1.2
+      type: story
+      title: Return and refund data model
+      status: draft
+      statement: To enable returns and refunds to be stored and linked, the system needs Return, ReturnItem and Refund records, plus a restock operation, in the store.
+      acceptance:
+      - text: Given a return with items, when it is saved and loaded, then its items, quantities, status and order link round-trip unchanged.
+      - text: Given a product, when restock(product_id, qty) is called, then its stock rises by qty.
+      children:
+      - id: 1.1.2.1
+        type: brick
+        title: Return, ReturnItem and Refund models with store functions in shop/store.py
+        status: draft
+        acceptance:
+        - text: Models round-trip through the store.
+          check: pytest tests/test_return_store.py -k roundtrip
+        - text: approve_return_with_refund either applies the status change, refund and restock together, or applies nothing when an error is injected.
+          check: pytest tests/test_return_store.py -k atomic
+        - text: A second refund for the same return is refused.
+          check: pytest tests/test_return_store.py -k unique_refund
+        kind: code
+        deliverable: 'Store models: Return (id, order_id, customer_id, status requested|approved|rejected, reason, created_at, decided_at, decided_by), ReturnItem (order_line_id, product_id, quantity), and Refund (id, return_id unique, amount, status, created_at). Store functions: create/get/list returns, a restock helper, and a transactional approve_return_with_refund(return_id, staff_id) that sets the status, creates the refund and restocks atomically.'
+        context:
+          files:
+          - shop/store.py
+          - NASAQ.md
+          notes: The refund amount is the line unit price × the returned quantity, summed over the return's items. Follow the existing store persistence style.
+        touches:
+        - shop/store.py
+        - tests/test_return_store.py
+        depends_on:
+        - 1.1.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 40
+          review_min: 30
+          human_hours: 0.5
+          confidence: medium
+    - id: 1.1.3
+      type: story
+      title: Customer requests a return
+      status: draft
+      statement: As a customer, I want to request a return of some or all items from a delivered order within 30 days, so that I can send back what I don't want.
+      acceptance:
+      - text: Given an order delivered 30 or fewer days ago, when I POST a return with valid items and quantities, then a return in status 'requested' is created and I get 201.
+      - text: Given an order delivered more than 30 days ago, or never delivered, when I request a return, then I get 422 with a clear reason.
+      - text: Given I ask to return more of an item than was delivered minus what earlier returns already claimed, when I submit, then I get 422.
+      - text: Given an order that isn't mine, when I request a return, then I get 404.
+      children:
+      - id: 1.1.3.1
+        type: brick
+        title: Return eligibility rules module (30-day window, per-item quantities)
+        status: draft
+        acceptance:
+        - text: Day 30 is accepted and day 31 is refused, using an injected clock.
+          check: pytest tests/test_return_rules.py -k window
+        - text: Over-quantity, unknown line and undelivered order cases raise a typed ineligibility error.
+          check: pytest tests/test_return_rules.py -k ineligible
+        kind: code
+        deliverable: shop/returns.py with check_eligibility(order, items, now) and request_return(...). They enforce delivered_at within 30 days, that each line belongs to the order, and that the quantity doesn't exceed the delivered quantity minus quantities in earlier non-rejected returns.
+        context:
+          files:
+          - shop/store.py
+          - NASAQ.md
+          notes: Pass `now` in for testability. Rejected returns don't count against the remaining quantity.
+        touches:
+        - shop/returns.py
+        - tests/test_return_rules.py
+        depends_on:
+        - 1.1.2.1
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 30
+          review_min: 20
+          human_hours: 0.3
+          confidence: high
+      - id: 1.1.3.2
+        type: brick
+        title: POST /orders/{id}/returns customer endpoint and route registration
+        status: draft
+        acceptance:
+        - text: A valid request returns 201 with the return body. Ineligible requests return 422, and another customer's order returns 404.
+          check: pytest tests/test_returns.py -k request
+        kind: code
+        deliverable: shop/handlers/returns.py with the customer request handler, which maps ineligibility errors to 422 and other customers' orders to 404, plus route registration in shop/server.py.
+        context:
+          files:
+          - shop/server.py
+          - shop/handlers/orders.py
+          - shop/handlers/auth.py
+          - NASAQ.md
+          notes: Reuse the existing customer authentication used by the orders handlers.
+        touches:
+        - shop/handlers/returns.py
+        - shop/server.py
+        - tests/test_returns.py
+        depends_on:
+        - 1.1.3.1
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 30
+          review_min: 20
+          human_hours: 0.3
+          confidence: high
+  - id: '1.2'
+    type: feature
+    title: Staff review with refund and restock
+    status: draft
+    priority: must
+    value: Staff control which returns are accepted, and every accepted return is refunded and restocked consistently.
+    children:
+    - id: 1.2.1
+      type: story
+      title: Staff role and authorization check
+      status: draft
+      statement: To enable only staff to decide on returns, the system needs an is_staff flag on users and a require_staff check.
+      acceptance:
+      - text: Given a non-staff user, when they call a staff-only endpoint, then they get 403.
+      - text: Given a user with is_staff=True, when they call it, then the request goes through.
+      children:
+      - id: 1.2.1.1
+        type: brick
+        title: is_staff user flag and require_staff check in auth.py
+        status: draft
+        acceptance:
+        - text: Anonymous calls get 401 and non-staff calls get 403. Staff pass.
+          check: pytest tests/test_auth_staff.py
+        - text: Existing users default to non-staff.
+          check: pytest tests/test_auth_staff.py -k default
+        kind: code
+        deliverable: A user is_staff boolean defaulting to False (in shop/store.py), a require_staff helper/decorator in shop/handlers/auth.py, and tests.
+        context:
+          files:
+          - shop/handlers/auth.py
+          - shop/store.py
+          - NASAQ.md
+          notes: 'Authorization change: get approval of the design before implementing. Don''t change existing login or session behaviour. There is no endpoint to grant staff; it is set in the data.'
+        touches:
+        - shop/handlers/auth.py
+        - shop/store.py
+        - tests/test_auth_staff.py
+        depends_on:
+        - 1.1.2.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 25
+          review_min: 30
+          human_hours: 0.6
+          confidence: medium
+    - id: 1.2.2
+      type: story
+      title: Staff see pending returns
+      status: draft
+      statement: As a staff member, I want to list returns waiting for a decision, so that I can review them.
+      acceptance:
+      - text: Given returns in several states, when staff GET /returns?status=requested, then only requested returns are listed, with their items.
+      - text: Given a non-staff user, when they call it, then they get 403.
+      children:
+      - id: 1.2.2.1
+        type: brick
+        title: GET /returns and GET /returns/{id} staff endpoints
+        status: draft
+        acceptance:
+        - text: The status filter works, and the detail view includes items and any refund.
+          check: pytest tests/test_returns.py -k staff_list
+        - text: Non-staff calls get 403.
+          check: pytest tests/test_returns.py -k staff_list_forbidden
+        kind: code
+        deliverable: Staff list (filterable by status) and detail handlers in shop/handlers/returns.py, guarded by require_staff.
+        context:
+          files:
+          - shop/handlers/returns.py
+          - shop/handlers/auth.py
+        touches:
+        - shop/handlers/returns.py
+        - tests/test_returns.py
+        depends_on:
+        - 1.1.3.2
+        - 1.2.1.1
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 20
+          review_min: 15
+          human_hours: 0.2
+          confidence: high
+    - id: 1.2.3
+      type: story
+      title: Staff approve or reject a return
+      status: draft
+      statement: As a staff member, I want to approve or reject a requested return, so that approved items are refunded and restocked and rejected ones are closed.
+      acceptance:
+      - text: Given a requested return, when staff approve it, then its status is 'approved', one refund record links to it, and each item's stock rises by the returned quantity.
+      - text: Given a requested return, when staff reject it, then its status is 'rejected', with no refund and no stock change.
+      - text: Given a return that is already approved or rejected, when staff try to decide again, then they get 409 and nothing changes.
+      - text: Given a non-staff user, when they approve or reject, then they get 403.
+      children:
+      - id: 1.2.3.1
+        type: brick
+        title: approve_return and reject_return services with state guards
+        status: draft
+        acceptance:
+        - text: Approval creates one refund and restocks the exact quantities.
+          check: pytest tests/test_return_rules.py -k approve
+        - text: Rejection leaves stock unchanged and creates no refund. A repeated decision raises InvalidTransition.
+          check: pytest tests/test_return_rules.py -k 'reject or transition'
+        kind: code
+        deliverable: Functions in shop/returns.py. approve_return calls the transactional store function, reject_return records the decision, and both raise InvalidTransition for anything other than 'requested'.
+        context:
+          files:
+          - shop/returns.py
+          - shop/store.py
+          notes: Record decided_by and decided_at.
+        touches:
+        - shop/returns.py
+        - tests/test_return_rules.py
+        depends_on:
+        - 1.1.3.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 25
+          review_min: 20
+          human_hours: 0.3
+          confidence: high
+      - id: 1.2.3.2
+        type: brick
+        title: POST /returns/{id}/approve and /reject staff endpoints
+        status: draft
+        acceptance:
+        - text: Staff approve returns 200 with the refund in the body. Reject returns 200.
+          check: pytest tests/test_returns.py -k decide
+        - text: Non-staff calls get 403, and repeated decisions get 409.
+          check: pytest tests/test_returns.py -k 'decide_forbidden or decide_conflict'
+        kind: code
+        deliverable: Handlers in shop/handlers/returns.py, guarded by require_staff, that map InvalidTransition to 409 and unknown ids to 404.
+        context:
+          files:
+          - shop/handlers/returns.py
+          - shop/returns.py
+          - shop/handlers/auth.py
+        touches:
+        - shop/handlers/returns.py
+        - tests/test_returns.py
+        depends_on:
+        - 1.2.2.1
+        - 1.2.3.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 25
+          review_min: 20
+          human_hours: 0.3
+          confidence: high
+      - id: 1.2.3.3
+        type: brick
+        title: End-to-end returns flow test suite
+        status: draft
+        acceptance:
+        - text: The full flow passes, and stock and refund totals match the expected values.
+          check: pytest tests/test_returns_flow.py
+        kind: test
+        deliverable: 'tests/test_returns_flow.py: order delivered → partial return requested → approved (refund and stock checked) and a second order → rejected, run through the HTTP handlers.'
+        context:
+          files:
+          - tests/test_orders.py
+          - shop/handlers/returns.py
+        touches:
+        - tests/test_returns_flow.py
+        depends_on:
+        - 1.2.3.2
+        risk: low
+        human_gate: none
+        estimate:
+          ai_turns: 20
+          review_min: 15
+          human_hours: 0.2
+          confidence: high
+- id: '2'
+  type: pillar
+  title: Return email notifications
+  status: draft
+  description: An email interface with SMTP and in-memory adapters, plus a customer email at each return step.
+  outcomes:
+  - O3
+  children:
+  - id: '2.1'
+    type: feature
+    title: Email sending infrastructure
+    status: draft
+    priority: must
+    value: Gives the shop a configurable, testable way to send email.
+    children:
+    - id: 2.1.1
+      type: story
+      title: Mailer interface and adapters
+      status: draft
+      statement: To enable notifications, the system needs a Mailer interface with an SMTP adapter configured from environment variables and an in-memory fake for tests.
+      acceptance:
+      - text: Given the fake mailer, when send is called, then the message is recorded in its outbox.
+      - text: Given SMTP environment variables, when the SMTP mailer sends, then it delivers through smtplib with the configured host, port, TLS and credentials.
+      children:
+      - id: 2.1.1.1
+        type: brick
+        title: Mailer interface and InMemoryMailer in shop/email
+        status: draft
+        acceptance:
+        - text: InMemoryMailer records the to, subject and body of each message.
+          check: pytest tests/test_email_fake.py
+        - text: get_mailer() returns the fake when EMAIL_BACKEND=memory.
+          check: pytest tests/test_email_fake.py -k factory
+        kind: code
+        deliverable: shop/email/__init__.py, shop/email/base.py (EmailMessage, Mailer protocol, get_mailer() factory) and shop/email/fake.py (InMemoryMailer with an outbox).
+        context:
+          files:
+          - NASAQ.md
+        touches:
+        - shop/email/__init__.py
+        - shop/email/base.py
+        - shop/email/fake.py
+        - tests/test_email_fake.py
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 20
+          review_min: 15
+          human_hours: 0.2
+          confidence: high
+      - id: 2.1.1.2
+        type: brick
+        title: SMTP mailer adapter configured from environment variables
+        status: draft
+        acceptance:
+        - text: Sending through a mocked smtplib.SMTP uses the configured host, port, login and from address.
+          check: pytest tests/test_email_smtp.py
+        - text: Missing SMTP_HOST raises a config error at construction.
+          check: pytest tests/test_email_smtp.py -k missing_config
+        - text: get_mailer() returns SmtpMailer when EMAIL_BACKEND=smtp.
+          check: pytest tests/test_email_smtp.py -k factory
+        kind: code
+        deliverable: 'shop/email/smtp.py: SmtpMailer reading SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM and SMTP_STARTTLS, which raises a clear config error when required variables are missing. get_mailer() in shop/email/base.py is extended to select it when EMAIL_BACKEND=smtp.'
+        context:
+          files:
+          - shop/email/base.py
+          notes: Never log passwords. The env vars are documented in the module docstring.
+        touches:
+        - shop/email/smtp.py
+        - shop/email/base.py
+        - tests/test_email_smtp.py
+        depends_on:
+        - 2.1.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 22
+          review_min: 20
+          human_hours: 0.3
+          confidence: high
+  - id: '2.2'
+    type: feature
+    title: Customer emails at each return step
+    status: draft
+    priority: must
+    value: Customers always know where their return stands without contacting support.
+    children:
+    - id: 2.2.1
+      type: story
+      title: Notify the customer on request, approval and rejection
+      status: draft
+      statement: As a customer, I want an email when my return is received, approved (with the refund amount) or rejected, so that I know its status.
+      acceptance:
+      - text: Given a return request is created, when it is saved, then one 'return received' email goes to the customer.
+      - text: Given a return is approved, when the refund is created, then one email with the refund amount goes to the customer.
+      - text: Given a return is rejected, then one rejection email goes to the customer.
+      - text: Given the mailer fails, when a transition happens, then the transition still succeeds and the error is logged.
+      children:
+      - id: 2.2.1.1
+        type: brick
+        title: Email templates for return requested, approved and rejected
+        status: draft
+        acceptance:
+        - text: Each template renders its subject and a body containing the return id and items. The approved template includes the refund amount.
+          check: pytest tests/test_email_templates.py
+        kind: code
+        deliverable: shop/email/templates.py with functions that build an EmailMessage for each return event (order id, items, refund amount, reason), taking the recipient address as a parameter.
+        context:
+          files:
+          - shop/email/base.py
+        touches:
+        - shop/email/templates.py
+        - tests/test_email_templates.py
+        depends_on:
+        - 2.1.1.1
+        risk: low
+        human_gate: none
+        estimate:
+          ai_turns: 15
+          review_min: 10
+          human_hours: 0.1
+          confidence: high
+      - id: 2.2.1.2
+        type: brick
+        title: Notification hooks in return services and mailer wiring in server.py
+        status: draft
+        acceptance:
+        - text: Each transition produces exactly one email in the InMemoryMailer, sent to the order customer's stored email address.
+          check: pytest tests/test_return_emails.py
+        - text: A mailer that raises doesn't roll back the transition, and an error is logged.
+          check: pytest tests/test_return_emails.py -k mailer_failure
+        - text: After startup, shop/returns.py uses the mailer returned by get_mailer().
+          check: pytest tests/test_return_emails.py -k wiring
+        kind: code
+        deliverable: shop/returns.py gains a module-level mailer with set_mailer(mailer) and a helper that finds the customer email through order.customer_id → the user record in shop/store.py. It sends the matching email after each successful transition (request, approve, reject), and send failures are caught and logged with the return id. shop/server.py calls returns.set_mailer(get_mailer()) at startup. Handlers are unchanged.
+        context:
+          files:
+          - shop/returns.py
+          - shop/server.py
+          - shop/store.py
+          - shop/handlers/auth.py
+          - shop/email/templates.py
+          - shop/email/base.py
+          notes: Send after the commit, never inside the store transaction. Look up the recipient as store user(order.customer_id).email. If the user model has no email field, stop and raise the open question instead of adding one. Tests call set_mailer(InMemoryMailer()).
+        touches:
+        - shop/returns.py
+        - shop/server.py
+        - tests/test_return_emails.py
+        depends_on:
+        - 1.2.3.2
+        - 2.1.1.2
+        - 2.2.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 30
+          review_min: 20
+          human_hours: 0.3
+          confidence: high

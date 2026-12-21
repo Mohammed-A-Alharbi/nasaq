@@ -94,8 +94,9 @@ to the service is a later step.
 | `rules` | `req`, `items`: `[{"scope","kind","name","path","exists","truncated","starter","inherit"?}]`. `scope: default` items are your defaults for every project, beside `config.json`: `NASAQ.md` and `policy.toml`. `scope: project` items are this project's: `kind` is `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, all read when present, after the default NASAQ.md), `policy` (`.nasaq/policy.toml`, adds to the default rules; `inherit: false` when it ignores them) or `project` (`.nasaq/project.toml`). `starter`: `write_rule` can create it from a starter; `truncated`: longer than the agent reads | Reply to `list_rules` |
 | `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events`; a finished request's events are in the log before its `request_finished` is sent |
 | Planning messages | see [Planning](#planning-al-mukhattit) | `plan`, `plan_questions`, `plan_validation`, `plan_revisions`, `plan_diff`, `plan_edited`, `plan_proposal`, `plan_proposals`, `plan_gate`, `planning_modes` |
+| Assignment messages | see [Assignment](#assignment-al-muwazzi) | `assignment`, `brick_assignment`, `assign_revisions`, `assign_diff`, `assign_edited`, `assign_stale`, `assign_gate` |
 | `ok` | `req` | A command without a list reply succeeded |
-| `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch was made against a revision that is no longer live |
+| `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch or an assignment edit was made against a revision that is no longer current |
 
 ## Front end → engine
 
@@ -142,7 +143,7 @@ to the service is a later step.
 | `subscribe_events` | `after` (optional `seq`; default: only new events) | → `ok`, then `event` messages until `unsubscribe_events` (also while busy) |
 | `unsubscribe_events` | | → `ok` |
 | `list_stages` | | → `stages` (also while busy) |
-| `run_stage` | `stage` (an available stage id: `istilam`, `plan` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
+| `run_stage` | `stage` (an available stage id: `istilam`, `plan`, `assign` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
 | `list_roles` | | → `roles` (also while busy) |
 | `list_routes` | | → `routes` (also while busy) |
 | `set_role` | `role`, `binding` (`provider:model`, `route:<name>`, or `null` for the default), `scope` (`global`, default, or `project`) | → `ok` with `from` (the previous value); recorded as `role.binding_changed` |
@@ -159,6 +160,7 @@ to the service is a later step.
 | `save_layout` | `layout` | → `ok`; written atomically to `.nasaq/canvas/layout.json` (also while busy) |
 | `events` | `after` (seq, default 0), `limit` (default 200) | → `events` |
 | Planning commands | see [Planning](#planning-al-mukhattit) | `plan_request`, `answer_plan_questions`, `get_plan`, `validate_plan`, `list_plan_revisions`, `diff_plan`, `edit_plan`, `propose_plan_edit`, `list_plan_proposals`, `accept_plan_proposal`, `reject_plan_proposal`, `get_plan_gate`, `decide_plan_gate`, `list_planning_modes` |
+| Assignment commands | see [Assignment](#assignment-al-muwazzi) | `assign_plan`, `get_assignment`, `list_assign_revisions`, `diff_assignment`, `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`, `list_assign_stale`, `get_assign_gate`, `decide_assign_gate` |
 | `shutdown` | | Saves and exits |
 
 ## Intake (Istilam)
@@ -337,6 +339,240 @@ Events in the folder's log: `plan.questions_asked`, `plan.questions_answered`,
 draft), `plan.proposal_created`, `plan.proposal_accepted`, `plan.proposal_rejected`,
 `gate.opened` and `gate.decided` (`gate: "G1"`, `request`, `plan_rev`, `decision`, `by`, `comment`),
 besides the stage's `stage.*` events.
+
+## Assignment (Al-Muwazzi)
+
+The assigner stage `assign` (pipeline.md §7) reads the live plan once gate G1 has approved it and
+writes **MIMAR+**: a difficulty score, a model route, Hiraf, tools and connections for every brick,
+the waves, the coordinator, the budget and the requirements for Stage 3. Gate G2 approves it.
+Everything is computed by code; one optional call to the `muwazzi` role reviews the difficulty
+scores (it may move a score by at most 2, with a reason), and the code applies the hard rules again
+after it. If that call fails, the computed result stands. Files (ADR 0020):
+
+| File | What |
+|---|---|
+| `.nasaq/plans/mimar-plus.yaml` | The current MIMAR+: the newest assignment revision |
+| `.nasaq/plans/assign-revisions/rev-NNNN.yaml` | Every assignment revision; never changed after it is written |
+| `.nasaq/plans/gates.yaml` | Gate decisions: G1 and G2 entries, oldest first |
+
+Every change makes a new **assignment revision** with a parent and a cause: an assigner run, a pin,
+an unpin, a re-assignment, a chosen budget option, an edit at G2. MIMAR+ references bricks by code
+and never copies plan content. Assignment revisions are numbered on their own (`meta.rev`);
+`meta.plan_rev` is the plan revision they were made for.
+
+**Delta assignment.** A later run assigns only **stale** bricks: new bricks, bricks whose own
+fields changed (`kind`, `title`, `deliverable`, `acceptance`, `context`, `touches`, `depends_on`,
+`hints`, `risk`, `human_gate`, `estimate`; compared by `fingerprint`), bricks whose dependency was
+superseded or removed, and bricks whose model is no longer in the pool. Every other assignment is
+kept byte for byte. Bricks that are `done` (or dispatched and later) are never re-assigned. Waves,
+the budget, the coordinator and the requirements are computed again on every run. A run on an
+unchanged plan saves nothing.
+
+### MIMAR+ (JSON, same keys as `mimar-plus.yaml`)
+
+```jsonc
+{
+  "mimar_plus": 1,
+  "meta": {
+    "rev": 3, "parent_rev": 2,                 // parent_rev is null for rev 1
+    "plan_rev": 7, "request": "REQ-0007",      // the plan revision assigned, and its request
+    "state": "ready",                          // ready | needs_input (see unassignable) | sent_back
+    "cause": { "kind": "assign", "by": "role:muwazzi", "summary": "Assigned 4 new bricks" },
+             // kind: assign | pin | unpin | reassign | option | gate_edit; by: user:<name>, agent:<name>, role:muwazzi
+    "assigner": { "role": "muwazzi@1", "model": "anthropic:claude-opus-5-5", "reviewed": true,
+                  "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0, "error": null },
+             // model is null and reviewed false when no model call was made (or it failed: error)
+    "created_unix": 1766300000
+  },
+  "coordinator": { "role": "munassiq@1", "route": "smart", "resolved": "anthropic:claude-opus-5-5",
+                   "reason": "M-size plan: 24 bricks in 5 waves" },   // route and resolved null: single-agent run
+  "budget": { /* below */ },
+  "waves": [
+    { "id": "W0", "kind": "foundation", "bricks": ["0.1.1.1", "0.1.1.2"], "review_min": 20 },
+    { "id": "W1", "kind": "parallel", "bricks": ["1.1.1.1", "2.1.1.1"], "review_min": 35,
+      "reasons": ["2.2.1.1 moved to W2: touch sets overlap on src/auth/**"] }
+  ],
+  "added_dependencies": [ { "brick": "2.2.1.1", "after": "1.1.1.1", "reason": "touch sets overlap on src/auth/**" } ],
+  "deferred": [],                              // bricks left out of this cycle (a fewer_bricks option)
+  "assignments": { "1.1.1.1": { /* below */ } },
+  "requirements": { /* below */ },
+  "unassignable": [ /* below */ ],
+  "send_back": null,                           // or { "to": "plan", "reason": "…" }
+  "warnings": ["route:fast isn't set; its bricks use route:balanced (`nasaq route set fast …`)"]
+}
+```
+
+Waves: Wave 0 holds the Asas bricks (`kind: foundation`); the rest are topological layers of
+`depends_on` (every brick implicitly after Asas). Inside a layer, bricks whose touch sets overlap
+(glob-aware: `tests/**` overlaps `tests/a.rs`) go to different waves, and the later one gets an
+entry in `added_dependencies`. A wave holds at most `max_parallel_agents` bricks and, when set,
+`review_min_per_wave` review minutes (a single brick always fits). `kind` is `foundation`,
+`parallel` (more than one brick) or `serial`. `done` and deferred bricks are in no wave.
+
+**An assignment**:
+
+```jsonc
+{
+  "difficulty": {
+    "score": 8,                                // 1–10, what the route is chosen by
+    "base": 7,                                 // the computed score, before the review
+    "factors": { "reasoning": 2, "blast": 2, "context": 1, "novelty": 0, "risk": 2, "verification": 0 },
+    "adjusted": { "by": 1, "reason": "…", "model": "anthropic:claude-opus-5-5" }   // null when not adjusted
+  },
+  "agent": "hirfa:core-agents/implementer@1",  // or "human" when pinned to a person
+  "autonomy": 2,                               // the risk's maximum (mimar.md §4); 2 at most with approve_before
+  "model": {
+    "route": "smart",                          // fast | balanced | smart; null for a person
+    "resolved": "anthropic:claude-opus-5-5",   // provider:model, null when no model qualifies
+    "fallback": ["anthropic:claude-sonnet-5-5"],
+    "escalate": { "after_failures": 2, "to": "smart" },   // to: the next route up, or "human" from smart
+    "pin": null,                               // "route:smart", "provider:model" or "human" when pinned by hand
+    "reasons": ["difficulty 8: smart", "risk high: balanced at least"]
+  },
+  "estimate": { "ai_turns": 25, "input_tokens": 48500, "cached_input_tokens": 714000, "output_tokens": 15000,
+                "model_usd": 0.64, "verifier_usd": 0.08, "ai_cost_usd": 0.72 },   // *_usd null without a price
+  "needs": ["vision"],                         // model capabilities the brick needs
+  "hiraf": ["supabase@0.1.0"], "tools": ["fs_read", "fs_edit", "shell_run"], "mcp": [], "connections": ["supabase"],
+  "worktree": true,                            // writes files: runs in its own Git worktree
+  "verifier": { "agent": "hirfa:core-agents/reviewer@1", "route": "balanced",
+                "resolved": "anthropic:claude-sonnet-5-5", "different_model": true },   // false: no route gives another model
+  "reasons": ["hints.needs supabase: Hirfa supabase", "touches supabase/**: connection supabase"],
+  "fingerprint": "sha256:…",                   // of the brick's fields above, for stale tracking
+  "stale": true                                // only present when true: the live plan changed under it
+}
+```
+
+Difficulty factors (pipeline.md §7.2), from the brick's fields: `reasoning` 0–2 (kind; long
+estimates), `blast` 0–2 (touch-set size, globs, contracts, dependents), `context` 0–1 (context
+files, sources and contracts; three or more dependencies), `novelty` 0–1 (spike or design kind,
+low confidence), `risk` 0–3 (low to critical), `verification` 0–1 (an acceptance item with no
+automated check). `base` = 1 + their sum, at most 10. Routes: 1–3 `fast`, 4–6 `balanced`, 7–10
+`smart`; high and critical risk never below `balanced`; a brick that needs `vision` gets a
+vision-capable model; a `local_only` project uses local models only; models come only from the
+pool (`[pool]`), routes from `[routes]` (pipeline.md §15.1). An unset route falls back to the next
+one up, then down, and says so in `warnings`. A pin is kept on later runs; a pin that breaks the
+risk floor or a capability need is kept with a warning in `model.reasons`; a pin outside the pool
+or a cloud pin in a local-only project is refused.
+
+**Estimated cost** of a brick, with `n` = `estimate.ai_turns` (at least 1) and `k` = its context
+files and contracts (at most 20): context `c = 8000 + 1500·k` tokens; `input_tokens = c + 1500·n`;
+`cached_input_tokens = (n−1)·c + 1500·n(n−1)/2`; `output_tokens = 600·n`; plus one verifier pass of
+`c + 20000` input and `2000` output tokens at the verifier's model. Prices are USD per million
+tokens from the model list (`cached_input` billed as `input` when the model has no cache price).
+A model without a price gives `null`: the brick is listed in `budget.unpriced` and never counted
+as free.
+
+**Budget**:
+
+```jsonc
+{
+  "ai_cost_usd_cap": 20, "cap_source": "project",   // request (its budget), project ([budget]), option (raise_cap) or none
+  "estimated_usd": 13.4, "complete": true,          // complete: false when some bricks have no price
+  "unpriced": [], "per_brick_cap_usd": 3, "over_brick_cap": ["1.1.1.1"],
+  "max_parallel_agents": 4, "review_min": 210, "review_capacity_min": 1800,   // the plan's cycles; null when none
+  "over": false,                                    // estimated_usd above the cap
+  "options": [                                      // only when over: each lowers the estimate or the cap
+    { "id": "O1", "kind": "cheaper_routes", "summary": "Move 3 low-difficulty bricks one route down",
+      "estimated_usd": 18.9, "saves_usd": 4.5, "within_cap": true, "cap_usd": null, "defer": [],
+      "changes": [{ "brick": "1.2.1.1", "from": { "route": "balanced", "model": "…" },
+                    "to": { "route": "fast", "model": "…" }, "saves_usd": 1.1 }] },
+    { "id": "O2", "kind": "fewer_bricks", "summary": "Leave 2 could-have bricks for the next cycle",
+      "estimated_usd": 17.0, "saves_usd": 6.4, "within_cap": true, "cap_usd": null, "defer": ["3.1.1.1", "3.1.1.2"], "changes": [] },
+    { "id": "O3", "kind": "raise_cap", "summary": "Raise the cap to $24", "estimated_usd": 23.4,
+      "saves_usd": 0, "within_cap": true, "cap_usd": 24, "defer": [], "changes": [] }
+  ]
+}
+```
+
+`cheaper_routes` steps the lowest-difficulty bricks (not pinned, not `done`) one route down
+where the rules allow, until the estimate is under the cap or nothing is left; it is offered only
+when it saves money. `fewer_bricks` defers bricks by feature priority (`wont`, then `could`, then
+`should`; never `must` or Asas), dearest first, with everything that depends on them. Choosing an
+option makes a new revision: the route changes become pins (`pin: "route:fast"`), deferred bricks
+leave the waves, a raised cap is kept in this MIMAR+ (`cap_source: "option"`), not written to the
+project.
+
+**Requirements** (read by Al-Muassis, Stage 3):
+
+```jsonc
+{
+  "isolation": "host", "isolation_reason": "the project's setting",   // host | container; never lower than the project
+  "runtimes": { "rust": "1.92", "node": "22" },     // from the project's files and the bricks' touch sets
+  "system_tools": ["git", "cargo"],
+  "hiraf": ["supabase@0.1.0"],                      // installed Hiraf the bricks use (core-agents is built in)
+  "mcp_servers": [], "connections": ["supabase"],
+  "to_connect": ["supabase"],                       // connections not set up yet: Stage 3 asks for them
+  "services": [], "ports": []
+}
+```
+
+**Unassignable** items (pipeline.md §7.3); a missing connection is not one of them, it goes to
+`requirements.to_connect`:
+
+```jsonc
+{ "brick": "2.1.1.3", "problem": "capability",   // capability | model | too_large | vague | cycle
+  "reason": "No Hirfa provides `image.create`",
+  "actions": [
+    { "kind": "install_hirfa", "label": "Install the images Hirfa", "hirfa": "images", "command": "nasaq hirfa install images" },
+    { "kind": "mark_human", "label": "Give this brick to a person", "cmd": { "cmd": "pin_assign_model", "brick": "2.1.1.3", "binding": "human" } }
+  ] }
+```
+
+Action kinds: `install_hirfa` (`hirfa`, `command`), `mark_human` (`cmd`), `add_provider`
+(`command`), `set_route` (`route`, `command`), `change_plan` (edit the brick: `cmd` is a
+`propose_plan_edit`), `allow_cloud` (the project is local-only). `too_large` (more than 100
+`ai_turns` or 60 `review_min`) and `vague` (no deliverable, no acceptance, or no touch set on a
+kind that writes files) send the plan back to Al-Mukhattit: `state: sent_back`, `send_back` says
+why.
+
+### Commands
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `assign_plan` | `review?` (bool, default true: the `muwazzi` model reviews the scores of the bricks being assigned), `dry_run?` (bool), `replan?` (bool, default true) | Runs the stage `assign` on the live plan, which G1 must have approved (else `error`, code `failed`) → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, then `assignment` + `assign_gate`. Outcomes: `done`; `needs_input` (unassignable bricks; `questions` name them); `send_back` (`to: "plan"`, `reason`), after which, with `replan`, the planner runs with the reason as `feedback` (the `plan_request` messages). `dry_run`: no stage run and no model call; replies `assignment` with `dry_run: true`, nothing saved. Shares the one-stage-at-a-time slot (`busy`). Also while busy |
+| `get_assignment` | `rev?` (default the current one), `format?` (`json`, `markdown`), `brick?` (a code) | → `assignment`; with `brick` → `brick_assignment` |
+| `list_assign_revisions` | | → `assign_revisions` |
+| `diff_assignment` | `from`, `to` (assignment revisions) | → `assign_diff` |
+| `pin_assign_model` | `brick`, `binding` (`route:<name>`, `provider:model` or `human`), `base_rev?`, `by?` | The brick keeps this model on later runs → `assign_edited`. `error` with code `not_allowed` for a model outside the pool or a cloud model in a local-only project; `conflict` when `base_rev` isn't current |
+| `unpin_assign_model` | `brick`, `base_rev?`, `by?` | Removes the pin and assigns the brick again by the rules → `assign_edited` |
+| `reassign_brick` | `brick`, `review?` (bool, default false), `base_rev?`, `by?` | Assigns this brick again (its pin stays) → `assign_edited`. A `done` brick gives `error` (code `not_allowed`) |
+| `choose_assign_option` | `option` (`O1`), `base_rev?`, `by?` | Applies a budget option → `assign_edited` |
+| `list_assign_stale` | | → `assign_stale` (also while busy) |
+| `get_assign_gate` | | → `assign_gate` |
+| `decide_assign_gate` | `decision` (`approve`, `approve_with_edits`, `send_back`, `cancel`), `comment?` (required for `send_back`), `edits?` (required for `approve_with_edits`: `{"option"?: "O1", "pins"?: {"1.1.1.1": "route:smart", "1.1.1.2": null}}`), `by?` (default `user:local`), `replan?` (bool, default true) | → `assign_gate`. `approve_with_edits` applies the edits as a new revision first and approves it. `approve` needs `state: ready`, no stale bricks and a plan revision that is still live. `send_back` records the decision and, with `replan`, starts the planner with the comment as `feedback` (the `plan_request` messages follow). An agent can never decide G2 on a request it submitted: `error` with code `not_allowed` |
+
+All of them work while a chat request runs; only `assign_plan` (not `dry_run`) takes the stage slot.
+
+### Messages
+
+| `type` | Fields | When |
+|---|---|---|
+| `assignment` | `req?`, `rev` (`null` when there's none yet, or for a dry run), `plan_rev`, `live_plan_rev`, `state`, `dry_run`, `gate` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `stale` (codes stale against the live plan), `mimar_plus` (the object above with `stale: true` on those assignments, or `null`), `markdown?` (with `format`) | Reply to `get_assignment` and `assign_plan` |
+| `brick_assignment` | `req`, `rev`, `brick`, `title`, `status` (the brick's plan status), `wave` (`W2`, or `null`), `assignment` (or `null`), `stale`, `stale_reasons`, `unassignable` (its items) | Reply to `get_assignment` with `brick` |
+| `assign_revisions` | `req`, `current_rev`, `items`: `[{"rev","parent_rev","plan_rev","request","state","cause","estimated_usd","bricks","created_unix","current"}]`, newest first | Reply to `list_assign_revisions` |
+| `assign_diff` | `req`, `from`, `to`, `plan_rev` (`{"from","to"}`), `added` (codes), `removed` (codes), `changed`: `[{"brick","fields":[{"field","from","to"}]}]` (`field` is a dotted path: `model.resolved`, `difficulty.score`), `waves` (`{"from","to"}` when they differ, else `null`), `budget` (`{"from","to"}` estimated USD), `other`: `[{"field","from","to"}]` (coordinator, requirements, deferred, added dependencies) | Reply to `diff_assignment`; also inside `assign_edited` |
+| `assign_edited` | `req`, `rev`, `parent_rev`, `state`, `cause`, `diff` (from the parent), `budget` | A pin, unpin, re-assignment, option or G2 edit made a new revision |
+| `assign_stale` | `req`, `rev`, `plan_rev` (the MIMAR+'s), `live_plan_rev`, `items`: `[{"brick","reasons":[…]}]` (`new`, `changed: risk, touches`, `dependency 1.1.1.2 superseded`, `model … left the pool`), `removed` (assigned bricks no longer active in the live plan) | Reply to `list_assign_stale` |
+| `assign_gate` | `req?`, `gate` (`G2`), `request`, `rev`, `plan_rev`, `status` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `auto` (true when policy approved it), `blocked` (why `approve` would be refused now: unassignable bricks, stale bricks, a newer live plan; empty when it can be approved), `decisions`: `[{"decision","rev","by","comment","unix"}]` | Reply to `get_assign_gate` and `decide_assign_gate`; also after an assigner run opens G2 |
+
+**G2 policy.** It approves on its own (`by: policy:auto`) only when the cost has a cap
+(`cap_source` `request` or `project`), every brick has a price, the estimate is within the cap,
+nothing is unassignable or stale, and nothing is in `requirements.to_connect` (pipeline.md §4.4).
+Otherwise G2 waits for a person.
+
+**Project settings** (`.nasaq/project.toml`): top-level `local_only` and `isolation` (`host`,
+`container`; default `host`); `[budget] ai_cost_usd_cap`, `per_brick_cap_usd`; `[assign]
+max_parallel_agents` (default 4), `review_min_per_wave` (no cap by default). A request's
+`preferences.budget.ai_cost_usd_cap` wins over the project's cap.
+
+Events in the folder's log: `assign.revision_created` (`rev`, `parent_rev`, `plan_rev`, `request`,
+`state`, `cause`, `estimated_usd`), `assign.brick.assigned` (`brick`, `rev`, `route`, `model`,
+`score`, `why`), `assign.brick.pinned`, `assign.brick.unpinned` (`brick`, `rev`, `binding`, `by`),
+`assign.review` (`model`, `adjusted`: `[{"brick","from","to","reason"}]`, `ignored`: suggestions
+outside the bounds, `error` when the call failed and the computed scores stand), `assign.unassignable`
+(`items`), `assign.send_back` (`reason`), `gate.opened` and `gate.decided` (`gate: "G2"`, `request`,
+`assign_rev`, `plan_rev`, `decision`, `by`, `comment`), besides the stage's `stage.*` and the role's
+`role.*` events.
 
 ## Defaults and projects
 

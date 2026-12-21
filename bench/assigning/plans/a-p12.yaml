@@ -1,0 +1,716 @@
+mimar: 1
+meta:
+  rev: 1
+  parent_rev: null
+  request: REQ-0001
+  mode: mufassal
+  state: valid
+  planner:
+    role: mukhattit@1
+    model: anthropic:claude-haiku-5-5
+    input_tokens: 89239
+    output_tokens: 58001
+    cost_usd: 0.03671552
+    calls: 4
+  validator:
+    errors: 0
+    warnings: 0
+  cause:
+    kind: planner
+    by: role:mukhattit
+    summary: Planned REQ-0001 (mufassal)
+    proposal: null
+  created_unix: 1797854424
+project:
+  title: Spend caps per API key
+  vision: Owners set a monthly USD spend cap per API key. The usage page shows spend, cap and warnings at 80%, and calls are refused with HTTP 402 at 100%. Email warnings, an audit log of cap changes and an admin view of keys above 80% complete the feature.
+  outcomes:
+  - id: O1
+    text: Owners can set, change and clear a monthly USD cap per API key from the usage page.
+    metric: Cap set/clear works for 100% of keys in the usage page acceptance tests.
+  - id: O2
+    text: Owners and admins are warned at 80% of the cap on the usage page and by email, and calls are refused with HTTP 402 at 100%.
+    metric: Warning and 402 acceptance tests pass; email warning sent at most once per key per month in staging.
+  - id: O3
+    text: Every cap change is recorded in an audit log and admins can see all keys above 80%.
+    metric: Each cap change produces one audit row; admin view lists exactly the keys with spend >= 80% of cap, verified by tests.
+  constraints:
+  - Labels are in Arabic and English; numbers are formatted in the user's locale.
+  - A cap is a positive USD amount, or none.
+  - Per-model caps and team-wide caps are out of scope.
+  - Authorization for owner writes, audit history and the admin view is enforced on the server, not only in client JS.
+  non_goals:
+  - Per-model caps
+  - Team-wide caps
+  assumptions:
+  - Email warnings at 80% are included in this request as a must feature, because the request names them explicitly. They are kept separate from the usage page UI. (Assumed. Source SRC1 says email can come later; confirm scope.)
+  - Enforcement at 100% (HTTP 402 refusal) is included in this request, with approve_before and review gates. (Assumed. The source specifies it, but the request does not name it; confirm scope.)
+  - The audit log is a new spend_cap_audit table created by a migration. It is shown to the key owner and to admins, and is rated high risk. (Assumed. Confirm storage choice and who can view it.)
+  - The admin section is part of the existing usage page, visible only to the admin role. Authorization is enforced on the server. The admin role is assumed to be defined in NASAQ.md. (Assumed. Confirm the definition.)
+  - 'تضمين تحذيرات البريد ضمن الخطة كميزة من أولوية should، مع فصلها عن واجهة لوحة الاستخدام. (assumed; question skipped: نطاق البريد الإلكتروني: هل تحذيرات 80% بالبريد مطلوبة ضمن هذا الطلب، أم تُؤجَّل كما يذكر المصدر SRC1 ("email can come later")؟ الطلب يذكر "email warnings" صراحةً، لذا نحتاج تأكيد الأولوية.)'
+  - 'تضمينها ضمن الخطة بمخاطرة high، مع approve_before وreview. (assumed; question skipped: هل تُنفَّذ إجراءات الإيقاف عند 100% (رفض الطلبات بـ HTTP 402) ضمن هذا الطلب؟ المصدر يذكرها، لكن الطلب لا يذكرها صراحةً.)'
+  - 'جدول تدقيق جديد عبر ترحيل، يُعرض للمالك وللمسؤول، ويُصنَّف high. (assumed; question skipped: سجل تدقيق تغييرات الحد: هل يُخزَّن في قاعدة البيانات (ترحيل بيانات) أم في سجل التطبيق؟ وهل يُعرض للمستخدم أم للمسؤول فقط؟)'
+  - 'قسم جديد داخل صفحة الاستخدام يظهر للمسؤولين فقط، يستخدم دور المسؤول الموجود في NASAQ.md. (assumed; question skipped: لوحة المسؤول لعرض المفاتيح فوق 80%: هل تكون صفحة جديدة للمسؤولين فقط، أم قسم داخل صفحة الاستخدام الحالية؟ وهل يُحدَّد دور المسؤول في NASAQ.md أم يحتاج تعريفاً جديداً؟)'
+  open_questions:
+  - Confirm that 402 enforcement at 100% is in this request.
+  - Confirm the audit log storage (database table or application log) and who can view it.
+  - Confirm how the admin role is defined in NASAQ.md.
+  - Confirm the existing mailer/provider and the staging SMTP configuration for email warnings.
+  sources:
+  - id: SRC1
+    path: external
+    gives: 'Spend caps requirements: cap rules, 80% and 100% behavior, usage page listing, warnings, Arabic/English labels, and out-of-scope items.'
+  risks:
+  - text: Enforcement at 100% (HTTP 402) touches the request path and billing data; a bug could block valid calls.
+    mitigation: High-risk gate with approve_before and review; tests on the request path; rollback config flag verified in b5 acceptance.
+  - text: The audit table is a schema migration.
+    mitigation: Separate migration brick with approve_before and review.
+  - text: Email sending may fail or duplicate warnings; sending to owners is an external action.
+    mitigation: Dedupe table created by its own migration brick; high-risk gate with approve_before and review; retries tested in staging.
+  - text: Monthly spend figures feed enforcement, warnings and the admin view; a wrong aggregation gives wrong decisions.
+    mitigation: Single spend read model brick reused by all consumers, with tests for the month boundary and thresholds.
+cycles:
+- id: C1
+  goal: Contracts, spend read model, cap setting, usage display and audit writes
+  review_capacity_min: 1800
+  bricks:
+  - 1.1.1.1
+  - 2.1.1.1
+  - 1.2.1.1
+  - 1.3.1.1
+  - 1.2.1.2
+  - 4.1.1.1
+  - 4.1.1.2
+- id: C2
+  goal: 80% warnings, 402 enforcement, email warnings and audit history
+  review_capacity_min: 1800
+  bricks:
+  - 2.3.1.1
+  - 2.2.1.1
+  - 3.1.1.1
+  - 3.1.1.2
+  - 4.2.1.1
+- id: C3
+  goal: Admin view of keys above 80%
+  review_capacity_min: 1800
+  bricks:
+  - 5.1.1.1
+  - 5.1.1.2
+tree:
+- id: '1'
+  type: pillar
+  title: Cap setting and usage display
+  status: draft
+  description: Contracts first, then owners set caps and see spend against them on the usage page.
+  outcomes:
+  - O1
+  children:
+  - id: '1.1'
+    type: feature
+    title: Spend-cap contracts and conventions
+    status: draft
+    priority: must
+    value: Shared rules and API contracts so all spend-cap bricks agree.
+    children:
+    - id: 1.1.1
+      type: story
+      title: Spend-cap contracts and conventions
+      status: draft
+      statement: To enable spend-cap work, the system needs written contracts for the cap field, the spend shape, the 402 error body, the admin authorization rule and audit entries.
+      acceptance:
+      - text: Given the contracts doc, When a dev reads it, Then the cap field, spend shape, 402 body, admin rule and audit entry shape are defined.
+      children:
+      - id: 1.1.1.1
+        type: brick
+        title: Spend-cap API and data contract document
+        status: draft
+        acceptance:
+        - text: Contract file defines all items listed in the deliverable
+          check: grep -E 'cap|402|audit|label|spend|admin' docs/contracts/spend-caps.md
+        kind: doc
+        deliverable: docs/contracts/spend-caps.md defining the cap field (positive USD or null), monthly spend shape, usage listing shape, 402 error body, audit entry shape, admin and owner authorization rule, and Arabic/English label keys.
+        context:
+          files:
+          - NASAQ.md
+          - js/api.js
+          sources:
+          - SRC1
+          notes: The admin role is referenced from NASAQ.md.
+        touches:
+        - docs/contracts/spend-caps.md
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 20
+          human_hours: 1.0
+          confidence: high
+  - id: '1.2'
+    type: feature
+    title: Owner sets monthly cap per key
+    status: draft
+    priority: must
+    value: Owners set caps and see spend against them on the usage page.
+    children:
+    - id: 1.2.1
+      type: story
+      title: Owner sets monthly cap per key
+      status: draft
+      statement: As an owner, I want to set or clear a monthly USD cap on each API key, so that I control spend.
+      acceptance:
+      - text: Given an owner on the usage page, When they enter a positive USD cap, Then it is saved and shown; When they clear it, Then the cap is none.
+      children:
+      - id: 1.2.1.1
+        type: brick
+        title: Cap validation and storage API for API keys
+        status: draft
+        acceptance:
+        - text: Negative and zero caps are rejected; null clears the cap; a non-owner gets 403
+          check: npm test -- spend-cap-api
+        kind: code
+        deliverable: Server endpoint to set or clear a positive USD cap per key, with validation and server-side owner authorization.
+        context:
+          files:
+          - js/api.js
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+          notes: Auth-protected write endpoint; owner check enforced server-side.
+        touches:
+        - api/spend-caps/cap*.js
+        - tests/spend-cap-api.test.js
+        depends_on:
+        - 1.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 6
+          review_min: 40
+          human_hours: 3.0
+          confidence: medium
+      - id: 1.2.1.2
+        type: brick
+        title: Cap editor control on usage page
+        status: draft
+        acceptance:
+        - text: Usage page shows a cap editor per key and calls the cap API
+          check: npm test -- usage
+        kind: code
+        deliverable: Cap input and clear control per key in js/usage.js, with bilingual labels and locale-formatted numbers, calling the cap API.
+        context:
+          files:
+          - js/usage.js
+          - index.html
+          - css/tokens.css
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+        touches:
+        - js/usage.js
+        - index.html
+        - tests/usage.test.js
+        depends_on:
+        - 1.2.1.1
+        - 1.3.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 5
+          review_min: 35
+          human_hours: 2.0
+          confidence: medium
+  - id: '1.3'
+    type: feature
+    title: Usage list with spend, cap and bar
+    status: draft
+    priority: must
+    value: Owners see each key's spend against its cap.
+    children:
+    - id: 1.3.1
+      type: story
+      title: Usage page lists keys with spend, cap and bar
+      status: draft
+      statement: As an owner, I want to see each key's monthly spend, cap and a usage bar, so that I know where I stand.
+      acceptance:
+      - text: Given keys with spend this month, When the usage page loads, Then each key shows spend, cap and a bar.
+      children:
+      - id: 1.3.1.1
+        type: brick
+        title: Usage list rendering with spend, cap and bar
+        status: draft
+        acceptance:
+        - text: Each key row shows spend, cap and bar percentage
+          check: npm test -- usage
+        kind: code
+        deliverable: js/usage.js renders per-key spend, cap and bar with locale-formatted numbers, reading spend from the spend read model endpoint.
+        context:
+          files:
+          - js/usage.js
+          - js/api.js
+          - css/tokens.css
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+        touches:
+        - js/usage.js
+        - css/tokens.css
+        - tests/usage.test.js
+        depends_on:
+        - 1.1.1.1
+        - 2.1.1.1
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 4
+          review_min: 25
+          human_hours: 1.5
+          confidence: high
+- id: '2'
+  type: pillar
+  title: Enforcement and warnings
+  status: draft
+  description: Monthly spend read model, refusal with HTTP 402 at 100% of cap, and a visible warning at 80%.
+  outcomes:
+  - O2
+  children:
+  - id: '2.1'
+    type: feature
+    title: Current-month spend per key
+    status: draft
+    priority: must
+    value: Enforcement, warnings, email and the admin view all rely on one correct spend figure per key.
+    children:
+    - id: 2.1.1
+      type: story
+      title: Current-month spend per key
+      status: draft
+      statement: To enable enforcement, warnings and the admin view, the system needs a current-month spend figure per key.
+      acceptance:
+      - text: Given usage records in the current month, When spend is requested for a key, Then the sum for that calendar month (UTC) is returned, and zero when there is no usage.
+      children:
+      - id: 2.1.1.1
+        type: brick
+        title: Monthly spend aggregation per key
+        status: draft
+        acceptance:
+        - text: Spend sums current-month usage per key; month boundary handled; no usage returns zero
+          check: npm test -- spend-cap-spend
+        kind: code
+        deliverable: api/spend-caps/spend.js computing current-month spend per key, and a GET endpoint returning it.
+        context:
+          files:
+          - api/spend-caps/
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+          notes: Reads billing data; read-only; high risk.
+        touches:
+        - api/spend-caps/spend*.js
+        - tests/spend-cap-spend.test.js
+        depends_on:
+        - 1.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 5
+          review_min: 40
+          human_hours: 3.0
+          confidence: medium
+  - id: '2.2'
+    type: feature
+    title: Refuse calls at 100% of cap
+    status: draft
+    priority: must
+    value: Calls stop at the cap.
+    children:
+    - id: 2.2.1
+      type: story
+      title: Refuse calls at 100% of cap with HTTP 402
+      status: draft
+      statement: As an owner, I want calls refused with HTTP 402 once a key reaches its cap, so that spend cannot exceed the cap.
+      acceptance:
+      - text: Given a key at 100% of its cap, When a call is made with that key, Then the response is HTTP 402 with the contract body; below 100% calls pass through.
+      children:
+      - id: 2.2.1.1
+        type: brick
+        title: 402 enforcement middleware for capped keys
+        status: draft
+        acceptance:
+        - text: Calls at 100% return 402; calls below 100% pass through; flag off disables refusal
+          check: npm test -- enforce-cap
+        kind: code
+        deliverable: Request middleware returning HTTP 402 for keys at or above 100% of cap, with a config flag to disable enforcement.
+        context:
+          files:
+          - api/middleware/spend-cap.js
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+          notes: 'Open question: confirm 402 enforcement is in scope. Reads spend from b12.'
+        touches:
+        - api/middleware/spend-cap.js
+        - tests/enforce-cap.test.js
+        depends_on:
+        - 1.2.1.1
+        - 2.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 5
+          review_min: 40
+          human_hours: 3.0
+          confidence: medium
+  - id: '2.3'
+    type: feature
+    title: 80% warning on usage page
+    status: draft
+    priority: must
+    value: Owners see a warning before the cap is reached.
+    children:
+    - id: 2.3.1
+      type: story
+      title: Warning state for keys at 80% of cap
+      status: draft
+      statement: As an owner, I want a visible warning when a key reaches 80% of its cap, so that I can act before calls are refused.
+      acceptance:
+      - text: Given a key at 80% or more of its cap, When the usage page loads, Then the key shows a warning state; at 79% it does not.
+      children:
+      - id: 2.3.1.1
+        type: brick
+        title: 80% warning state in usage list
+        status: draft
+        acceptance:
+        - text: Keys at 80% show a warning; keys at 79% do not
+          check: npm test -- usage
+        kind: code
+        deliverable: Warning badge and style for keys at or above 80% of cap in js/usage.js and css/tokens.css.
+        context:
+          files:
+          - js/usage.js
+          - css/tokens.css
+          sources:
+          - SRC1
+        touches:
+        - js/usage.js
+        - css/tokens.css
+        - tests/usage.test.js
+        depends_on:
+        - 1.3.1.1
+        - 1.2.1.2
+        risk: low
+        human_gate: review
+        estimate:
+          ai_turns: 3
+          review_min: 20
+          human_hours: 1.0
+          confidence: high
+- id: '3'
+  type: pillar
+  title: Email warnings at 80%
+  status: draft
+  description: One warning email per key per month when it crosses 80% of its cap, with a dedupe record.
+  outcomes:
+  - O2
+  children:
+  - id: '3.1'
+    type: feature
+    title: Email warning at 80% of cap
+    status: draft
+    priority: must
+    value: Owners get an email before a cap is reached, without waiting on the dashboard.
+    children:
+    - id: 3.1.1
+      type: story
+      title: Send one email warning per key at 80%
+      status: draft
+      statement: As an owner, I want an email when a key reaches 80% of its cap, so that I am warned even when I am not on the dashboard.
+      acceptance:
+      - text: Given a key crosses 80% of its cap, When the threshold check runs, Then one warning email is sent to the owner for that key and month, and a retry does not send a second one.
+      children:
+      - id: 3.1.1.1
+        type: brick
+        title: Dedupe table for spend-cap warning emails
+        status: draft
+        acceptance:
+        - text: Migration applies and rolls back cleanly
+          check: npm run migrate:up && npm run migrate:down
+        kind: infra
+        deliverable: Migration creating the spend_cap_email_sent table keyed by key id and month.
+        context:
+          files:
+          - migrations/
+          sources:
+          - SRC1
+          notes: Schema change; separate from the audit table.
+        touches:
+        - migrations/*spend_cap_email*
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 3
+          review_min: 30
+          human_hours: 2.0
+          confidence: medium
+      - id: 3.1.1.2
+        type: brick
+        title: Email warning job for 80% threshold
+        status: draft
+        acceptance:
+        - text: Each key gets at most one email per month at 80%; a send failure is retried without duplicates
+          check: npm test -- spend-cap-email
+        kind: code
+        deliverable: Scheduled job that sends one 80% warning email per key per month using the existing mailer, recording dedupe rows.
+        context:
+          files:
+          - api/jobs/spend-cap-email.js
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+          notes: External send to owners. Check the existing mailer before building. Staging SMTP config must come from the mailer owners.
+        touches:
+        - api/jobs/spend-cap-email.js
+        - tests/spend-cap-email.test.js
+        depends_on:
+        - 1.2.1.1
+        - 2.1.1.1
+        - 3.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 5
+          review_min: 35
+          human_hours: 2.0
+          confidence: medium
+- id: '4'
+  type: pillar
+  title: Cap change audit trail
+  status: draft
+  description: Record every cap change in an audit table and let owners and admins review history.
+  outcomes:
+  - O3
+  children:
+  - id: '4.1'
+    type: feature
+    title: Record each cap change in an audit table
+    status: draft
+    priority: must
+    value: Every cap change is recorded with actor, key, old and new value.
+    children:
+    - id: 4.1.1
+      type: story
+      title: Record each cap change in an audit table
+      status: draft
+      statement: To enable traceability, the system needs an audit table that records every cap change with actor, key, old and new value, and time.
+      acceptance:
+      - text: Given an owner changes a cap, When the change is saved, Then one audit row is written with actor, key, old and new value.
+      children:
+      - id: 4.1.1.1
+        type: brick
+        title: Migration for spend_cap_audit table
+        status: draft
+        acceptance:
+        - text: Migration applies and rolls back cleanly
+          check: npm run migrate:up && npm run migrate:down
+        kind: infra
+        deliverable: Database migration creating the spend_cap_audit table per the contract.
+        context:
+          files:
+          - migrations/
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+          notes: 'Open question: DB table vs application log.'
+        touches:
+        - migrations/*spend_cap_audit*
+        depends_on:
+        - 1.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 3
+          review_min: 30
+          human_hours: 2.0
+          confidence: medium
+      - id: 4.1.1.2
+        type: brick
+        title: Write audit rows on cap change
+        status: draft
+        acceptance:
+        - text: Each cap change writes one audit row with old and new values
+          check: npm test -- spend-cap-audit
+        kind: code
+        deliverable: The cap set and clear path writes one spend_cap_audit row per change.
+        context:
+          files:
+          - api/spend-caps/
+          sources:
+          - SRC1
+          contracts:
+          - docs/contracts/spend-caps.md
+        touches:
+        - api/spend-caps/cap*.js
+        - api/spend-caps/audit*.js
+        - tests/spend-cap-audit.test.js
+        depends_on:
+        - 1.2.1.1
+        - 4.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 4
+          review_min: 35
+          human_hours: 2.0
+          confidence: medium
+  - id: '4.2'
+    type: feature
+    title: Show cap change history
+    status: draft
+    priority: should
+    value: Owners and admins can review past cap changes.
+    children:
+    - id: 4.2.1
+      type: story
+      title: Audit history endpoint and list view
+      status: draft
+      statement: As an owner or admin, I want to view the cap change history for a key, so that I can see who changed what.
+      acceptance:
+      - text: Given audit rows exist for a key, When the history is requested by an owner of that key or an admin, Then rows are listed newest first; other users get 403.
+      children:
+      - id: 4.2.1.1
+        type: brick
+        title: Audit history endpoint and list view
+        status: draft
+        acceptance:
+        - text: History returns rows newest first for a key; a non-owner non-admin gets 403
+          check: npm test -- spend-cap-history
+        kind: code
+        deliverable: GET endpoint returning audit rows per key with server-side owner/admin authorization, and a history list on the usage page.
+        context:
+          files:
+          - api/spend-caps/
+          - js/usage.js
+          sources:
+          - SRC1
+          notes: Authorization is server-side; the admin role is defined in NASAQ.md.
+        touches:
+        - api/spend-caps/history*.js
+        - js/usage.js
+        - tests/spend-cap-history.test.js
+        depends_on:
+        - 4.1.1.2
+        - 1.2.1.2
+        - 2.3.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 4
+          review_min: 35
+          human_hours: 2.0
+          confidence: medium
+- id: '5'
+  type: pillar
+  title: Admin view of keys above 80%
+  status: draft
+  description: An admin-only section listing keys at or above 80% of cap, enforced on the server.
+  outcomes:
+  - O3
+  children:
+  - id: '5.1'
+    type: feature
+    title: Admin list of keys at or above 80% of cap
+    status: draft
+    priority: must
+    value: Admins see at a glance which keys are near or over their caps.
+    children:
+    - id: 5.1.1
+      type: story
+      title: Admin list of keys at or above 80% of cap
+      status: draft
+      statement: As an admin, I want a section of the usage page listing all keys at or above 80% of cap, so that I can follow up on them.
+      acceptance:
+      - text: Given keys at 80% or more of cap, When an admin opens the usage page, Then those keys are listed in the admin section; Given a non-admin, Then the section is hidden and the admin data endpoint returns 403.
+      children:
+      - id: 5.1.1.1
+        type: brick
+        title: Admin role check and over-80% listing endpoint
+        status: draft
+        acceptance:
+        - text: Admin gets keys at or above 80%; a non-admin gets 403; the boundary at exactly 80% is included
+          check: npm test -- admin-over-cap-api
+        kind: code
+        deliverable: Server endpoint listing keys with spend >= 80% of cap, enforcing the admin role server-side per NASAQ.md, with 403 for non-admins.
+        context:
+          files:
+          - api/spend-caps/
+          - NASAQ.md
+          sources:
+          - SRC1
+          notes: Authorization gate. Confirm the admin role definition in NASAQ.md.
+        touches:
+        - api/spend-caps/admin*.js
+        - tests/admin-over-cap-api.test.js
+        depends_on:
+        - 1.2.1.1
+        - 2.1.1.1
+        risk: high
+        human_gate:
+        - approve_before
+        - review
+        estimate:
+          ai_turns: 4
+          review_min: 35
+          human_hours: 2.0
+          confidence: medium
+      - id: 5.1.1.2
+        type: brick
+        title: Admin-only section listing keys above 80%
+        status: draft
+        acceptance:
+        - text: Admin sees keys at or above 80%; a non-admin does not see the section
+          check: npm test -- usage-admin
+        kind: code
+        deliverable: Admin section in js/usage.js listing keys at or above 80% of cap from the admin endpoint, hidden for non-admins.
+        context:
+          files:
+          - js/usage.js
+          - NASAQ.md
+          sources:
+          - SRC1
+          notes: Visibility toggle only; the server enforces access in b14.
+        touches:
+        - js/usage.js
+        - tests/usage-admin.test.js
+        depends_on:
+        - 2.3.1.1
+        - 4.2.1.1
+        - 5.1.1.1
+        risk: medium
+        human_gate: review
+        estimate:
+          ai_turns: 4
+          review_min: 30
+          human_hours: 2.0
+          confidence: medium

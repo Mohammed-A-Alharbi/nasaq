@@ -124,6 +124,23 @@ class PlanModel extends ChangeNotifier {
     _notify();
   }
 
+  /// A node another view asked the Plan view to select (the Assignment view's *Open in Plan*);
+  /// the Plan view takes it with [takeReveal].
+  String? revealNode;
+
+  /// Asks the Plan view to select node [code].
+  void reveal(String code) {
+    revealNode = code;
+    _notify();
+  }
+
+  /// The node to select, once.
+  String? takeReveal() {
+    final c = revealNode;
+    revealNode = null;
+    return c;
+  }
+
   /// The live plan's revision, if there is one.
   int? get liveRev => current?.liveRev ?? revisions?.where((r) => r.live).firstOrNull?.rev;
 
@@ -437,6 +454,22 @@ class PlanModel extends ChangeNotifier {
     }
     _notify();
     return err;
+  }
+
+  /// Follows a planner run started by someone else (G2 sent the plan back) for [request], whose
+  /// messages answer [req].
+  void expectRun(String request, String? req) {
+    if (planning) return;
+    planningFor = request.isEmpty ? (current?.request ?? '') : request;
+    runError = null;
+    runStartedAt = DateTime.now();
+    _runReq = req;
+    final late = req == null ? null : _lateErrors.remove(req);
+    if (late != null) {
+      planningFor = null;
+      runError = late;
+    }
+    _notify();
   }
 
   /// Forgets the last run error.

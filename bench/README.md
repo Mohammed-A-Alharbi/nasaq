@@ -104,3 +104,32 @@ binds the `mukhattit` role in that folder's `.nasaq/project.toml`, so your own s
 The score is the MIMAR validator's: errors and warnings per task, with the rules they broke, pillar and
 brick counts, model calls, tokens, cost and time. It stops before the next task once `--max-cost`
 (default $2) is spent; `--run <stamp>` adds tasks to an earlier run's table. Rows go to `results/planning.jsonl`; `results/PLANNING.md` has a table per run.
+
+## Assignment plans (M5)
+
+`assigning/plans/` holds six approved MIMAR plans made by Al-Mukhattit in the planning benchmark
+(`a-p06`, `a-p12`, `a-p14`, `a-p16`, `a-p19` from Claude Haiku 5.5, `a-p11-opus` from Claude Opus 5.5;
+5 to 14 bricks, three with Asas).
+
+```text
+cargo xtask bench assign [--plans a-p06,a-p12] [--label TEXT]     # deterministic, free
+cargo xtask bench assign report                                     # rewrite results/ASSIGNING.md
+cargo build -p nasaq-cli
+cargo xtask bench assign --live --task p01 --planner anthropic:claude-haiku-5-5 --assigner anthropic:claude-haiku-5-5
+cargo xtask bench assign --live --plan a-p12 --assigner anthropic:claude-opus-5-5
+```
+
+The deterministic run assigns each plan in process with `nasaq-assign` (a pool of Claude Haiku,
+Sonnet and Opus 5.5 on the three routes, prices read from `providers/anthropic.yaml`; no model call)
+and checks: (a) every dependency runs in an earlier wave, no wave holds two bricks with overlapping
+touch sets, Asas runs first; (b) for every brick in turn, changing that brick in a new plan revision
+re-assigns only it and leaves every other assignment byte for byte the same; (c) with a cap at half
+the estimate the plan is over, the cheaper options' estimates are lower, and applying each option
+gives the estimate it promised. A failed check fails the command (and `cargo test -p xtask`).
+
+`--live` plans a Lamha task (`--task`; policy must approve G1, so pick a low-risk one) or takes a
+fixture plan (`--plan`, approved at G1 in the scratch folder), then runs `nasaq assign` with real
+models, in a fresh folder under `target/bench-assign/<run>/` with its own `NASAQ_DATA`; the roles and
+the bench routes are set in that folder's `.nasaq/project.toml`, so your own settings don't change.
+It records each role's model, calls, tokens and cost and the scores the review moved. Rows go to
+`results/assigning.jsonl`; `results/ASSIGNING.md` has a table per run.

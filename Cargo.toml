@@ -17,6 +17,7 @@ members = [
     "crates/nasaq-intake",
     "crates/nasaq-mimar",
     "crates/nasaq-planner",
+    "crates/nasaq-assign",
     "crates/nasaq-tools",
     "crates/nasaq-agent-runtime",
     "apps/cli",
@@ -46,6 +47,7 @@ nasaq-policy = { path = "crates/nasaq-policy" }
 nasaq-intake = { path = "crates/nasaq-intake" }
 nasaq-mimar = { path = "crates/nasaq-mimar" }
 nasaq-planner = { path = "crates/nasaq-planner" }
+nasaq-assign = { path = "crates/nasaq-assign" }
 nasaq-tools = { path = "crates/nasaq-tools" }
 nasaq-agent-runtime = { path = "crates/nasaq-agent-runtime" }
 

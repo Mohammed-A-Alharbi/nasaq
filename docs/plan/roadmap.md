@@ -12,7 +12,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 10/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 9/9 |
-| [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
+| [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 7/7 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 0/5 |
 | [X Execution prototype (parked)](#x-execution-prototype-parked) | L7 | 3/3 |
@@ -26,6 +26,8 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A15** Intake: where source copies live, and the stage id `istilam` (Review, Medium priority)
 - **A16** Planner: which model Al-Mukhattit runs on, and G1 on the canvas (Decision, High priority)
 - **A17** Planner: what M4 left out or does differently from the plan documents (Review, Medium priority)
+- **A18** Assigner: set your routes and a cost cap (Decision, High priority)
+- **A19** Assigner: what M5 does differently from the plan documents, and what it leaves out (Review, Medium priority)
 
 ## F Foundations
 
@@ -158,11 +160,13 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | Difficulty scoring; route selection with fallback and escalation |  |
-| ⚪ to do | Hirfa and connection matching; coordinator selection |  |
-| ⚪ to do | Deterministic wave computation with touch-set conflicts |  |
-| ⚪ to do | Budget check; requirements; unassignable; send-back |  |
-| ⚪ to do | Stale tracking; gate G2; canvas C6 |  |
+| ✅ done | Difficulty scoring; route selection with fallback and escalation | nasaq-assign; the muwazzi role reviews scores (at most ±2), code enforces the hard rules after it |
+| ✅ done | Hirfa and connection matching; coordinator selection |  |
+| ✅ done | Deterministic wave computation with touch-set conflicts |  |
+| ✅ done | Budget check; requirements; unassignable; send-back | Cost formula and settings in ADR 0020 |
+| ✅ done | Stale tracking; gate G2 | Engine, `nasaq assign`, protocol (engine-protocol.md, Assignment); MIMAR+ in .nasaq/plans/ (ADR 0020) |
+| ✅ done | Canvas C6 | Desktop Assignment view: waves lanes, brick cards, conflicts, budget panel, requirements, stale bricks, G2 |
+| ✅ done | Assignment benchmark | cargo xtask bench assign: 6 plans, 64/64 one-brick delta checks, waves and budget options pass (bench/results/ASSIGNING.md) |
 
 ## M6 Al-Muassis and environment setup
 

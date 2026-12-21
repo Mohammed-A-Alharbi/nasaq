@@ -13,6 +13,7 @@ import '../../engine/protocol.dart';
 import '../../state/draft.dart';
 import '../../state/editor_tabs.dart';
 import '../../state/file_tree.dart';
+import '../../state/assign_model.dart' show assignStageId;
 import '../../state/plan_model.dart' show planStageId;
 import '../../state/settings.dart';
 import '../../state/workspace_session.dart';
@@ -22,6 +23,7 @@ import '../preview/media_view.dart' show PdfViewerBuilder;
 import '../widgets/mark.dart';
 import '../widgets/nasaq_icon.dart';
 import 'activity_view.dart';
+import 'assign_view.dart';
 import 'board_view.dart';
 import 'capabilities_view.dart';
 import 'chat_panel.dart';
@@ -54,6 +56,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
     WorkspaceView.board => ('route', s.board),
     WorkspaceView.requests => ('tasks', s.requests),
     WorkspaceView.plan => ('branch', s.plan),
+    WorkspaceView.assign => ('agent', s.assignment),
     WorkspaceView.roles => ('users', s.roles),
     WorkspaceView.activity => ('runs', s.activity),
     WorkspaceView.skills => ('sparkle', s.skills),
@@ -81,7 +84,7 @@ String absolutePath(String root, String rel) {
 }
 
 /// Where an alert's action goes.
-enum _AlertTarget { chat, board, request, plan }
+enum _AlertTarget { chat, board, request, plan, assign }
 
 /// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session. Laid out like
 /// an editor: the sidebar (views and the project's files) at the start, tabs of files and views
@@ -237,6 +240,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.intake.refreshTasks();
         session.intake.refreshSources();
         session.plan.load();
+        session.assign.load();
         session.watchEvents(who: 'board');
       case WorkspaceView.requests:
         session.intake.refreshTasks();
@@ -251,6 +255,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.intake.refreshTasks();
         session.loadLayout();
         session.watchEvents(who: 'plan');
+      case WorkspaceView.assign:
+        session.assign.loadAll();
+        session.plan.load();
+        session.loadLayout();
+        session.watchEvents(who: 'assign');
       case WorkspaceView.roles:
         session.refreshRoles();
         session.loadReachableModels();
@@ -280,6 +289,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (to is ViewTab) {
       if (to.view == WorkspaceView.board && _alertTarget == _AlertTarget.board) _closeAlertToast();
       if (to.view == WorkspaceView.plan && _alertTarget == _AlertTarget.plan) _closeAlertToast();
+      if (to.view == WorkspaceView.assign && _alertTarget == _AlertTarget.assign) _closeAlertToast();
       // Live events keep coming while the Activity tab is open, so it isn't asked again.
       if (to.view != WorkspaceView.activity || !session.eventsLive) _load(to.view);
     }
@@ -299,6 +309,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       case WorkspaceView.plan:
         session.saveLayoutNow();
         session.unwatchEvents(who: 'plan');
+      case WorkspaceView.assign:
+        session.saveLayoutNow();
+        session.unwatchEvents(who: 'assign');
       default:
     }
   }
@@ -334,7 +347,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       RequestAlert(:final error) => (_AlertTarget.chat, s.alertRequestFailed(error), true, t.danger),
       // The planner's runs are followed in the Plan view (questions, the plan, G1).
       StageAlert(:final stage, :final title, :final status) => (
-        stage == planStageId ? _AlertTarget.plan : _AlertTarget.board,
+        stage == planStageId
+            ? _AlertTarget.plan
+            : stage == assignStageId
+            ? _AlertTarget.assign
+            : _AlertTarget.board,
         s.alertStage(title, stageStatusLabel(s, status)),
         status != StageStatus.done,
         status == StageStatus.done
@@ -350,6 +367,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         t.warning,
       ),
       PlanGateAlert(:final gate) => (_AlertTarget.plan, s.alertPlanGate(gate.request, gate.rev), true, t.warning),
+      AssignGateAlert(:final gate) => (_AlertTarget.assign, s.alertAssignGate(gate.request, gate.rev), true, t.warning),
     };
     final gate = a is GateAlert ? a.gate : null;
     final active = tabs.active;
@@ -358,6 +376,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _AlertTarget.board => tabs.activeView == WorkspaceView.board,
       _AlertTarget.request => active is RequestTab && active.request == gate?.request,
       _AlertTarget.plan => tabs.activeView == WorkspaceView.plan,
+      _AlertTarget.assign => tabs.activeView == WorkspaceView.assign,
     };
     if (showing || session.needsOnboarding) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -385,12 +404,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.request => s.reviewSource,
             _AlertTarget.chat => s.openChat,
             _AlertTarget.plan => s.reviewPlan,
+            _AlertTarget.assign => s.reviewAssignment,
           },
           onPressed: () => switch (target) {
             _AlertTarget.board => tabs.openView(WorkspaceView.board),
             _AlertTarget.request => _openGate(gate!),
             _AlertTarget.chat => _showChat(),
             _AlertTarget.plan => _openPlan(),
+            _AlertTarget.assign => _openAssign(),
           },
         ),
       ),
@@ -410,6 +431,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     if (request != null) session.plan.focus(request);
     tabs.openView(WorkspaceView.plan);
     if (_alertTarget == _AlertTarget.plan) _closeAlertToast();
+  }
+
+  /// Opens the Plan view at brick [code] (the plan as a whole when null).
+  void _openPlanAt(String? code) {
+    if (code != null) session.plan.reveal(code);
+    tabs.openView(WorkspaceView.plan);
+  }
+
+  /// Opens the Assignment view.
+  void _openAssign() {
+    tabs.openView(WorkspaceView.assign);
+    if (_alertTarget == _AlertTarget.assign) _closeAlertToast();
   }
 
   /// Opens the request a G0 gate belongs to, at its source (the request list when the gate names none).
@@ -538,6 +571,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       },
       onOpenRequest: (id, {focus}) => tabs.openRequest(id, focus: focus),
       onOpenPlan: _openPlan,
+      onOpenAssign: _openAssign,
     ),
     WorkspaceView.requests => RequestsView(
       session: session,
@@ -547,7 +581,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onOpenRequest: (id) => tabs.openRequest(id),
       onOpenSource: _openSource,
     ),
-    WorkspaceView.plan => PlanView(session: session, onOpenRequest: (id) => tabs.openRequest(id)),
+    WorkspaceView.plan => PlanView(
+      session: session,
+      onOpenRequest: (id) => tabs.openRequest(id),
+      onOpenAssign: _openAssign,
+    ),
+    WorkspaceView.assign => AssignView(session: session, onOpenPlan: _openPlanAt, onOpenView: tabs.openView),
     WorkspaceView.roles => RolesView(session: session),
     WorkspaceView.activity => ActivityView(session: session),
     WorkspaceView.skills => SkillsView(session: session),

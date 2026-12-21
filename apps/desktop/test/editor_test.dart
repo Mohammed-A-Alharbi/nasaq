@@ -15,19 +15,31 @@ import 'fake_link.dart';
 Finder row(String path) => find.byKey(ValueKey('tree-$path'));
 Finder tab(String id) => find.byKey(ValueKey('tab-$id'));
 
+/// Scrolls the explorer until [path]'s row is built and on screen (a short window shows few rows).
+Future<void> _reveal(WidgetTester tester, String path) async {
+  if (row(path).evaluate().isEmpty) {
+    final list = find.ancestor(of: find.byKey(const ValueKey('tree-README.md')), matching: find.byType(Scrollable));
+    if (list.evaluate().isNotEmpty) {
+      await tester.scrollUntilVisible(row(path), -56, scrollable: list.first, maxScrolls: 40);
+    }
+  }
+  await tester.ensureVisible(row(path));
+  await tester.pump();
+}
+
 /// Opens [path] from the explorer with one click, expanding the folders on the way.
 Future<void> open(WidgetTester tester, String path, {bool pin = false}) async {
   final parts = path.split('/');
   for (var i = 1; i < parts.length; i++) {
     final dir = parts.take(i).join('/');
     if (find.byKey(ValueKey('tree-${parts.take(i + 1).join('/')}')).evaluate().isEmpty) {
+      await _reveal(tester, dir);
       await tester.tap(row(dir));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
     }
   }
-  await tester.ensureVisible(row(path));
-  await tester.pump();
+  await _reveal(tester, path);
   await tester.tap(row(path));
   await tester.pump();
   if (pin) {
