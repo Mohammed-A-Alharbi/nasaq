@@ -6,6 +6,7 @@ import '../../state/plan_model.dart';
 import '../context.dart';
 import '../widgets/mark.dart';
 import '../widgets/nasaq_icon.dart';
+import 'existing_widgets.dart' show PlanDeltaSection;
 import 'intake_widgets.dart' show InlineNote, agoUnix;
 import 'plan_view.dart' show PlanCard, askSendBackComment;
 import 'plan_widgets.dart';
@@ -195,6 +196,7 @@ class _PlanGateCardState extends State<PlanGateCard> {
             ],
           ),
           if (awaiting || _details) ...[const SizedBox(height: NasaqSpace.s2), summary],
+          if ((awaiting || _details) && gate?.delta != null) PlanDeltaSection(delta: gate!.delta!, plan: plan),
           if (awaiting) ...[
             if (draft) ...[const SizedBox(height: NasaqSpace.s3), InlineNote(s.draftCantApprove)],
             if (model.staging) ...[

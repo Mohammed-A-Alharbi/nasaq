@@ -5,6 +5,9 @@ import '../engine/protocol.dart';
 /// The workspace views that open as tabs in the editor area, beside files.
 enum WorkspaceView {
   board,
+
+  /// Adopting a folder that isn't a NASAQ project yet; in the sidebar only while it isn't.
+  adopt,
   requests,
   plan,
   assign,

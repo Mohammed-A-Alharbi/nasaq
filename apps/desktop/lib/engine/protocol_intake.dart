@@ -67,21 +67,53 @@ final class TaskPreferences {
   };
 }
 
-/// How intake sized a request: [size] `XS`…`XL`, [risk] `low` / `medium` / `high`, its [type],
-/// the planning [mode] it picked, and [why].
+/// How intake sized a request: [size] `XS`…`XL`, [risk] `low` / `medium` / `high`, its [type]
+/// (`hotfix`, `addition`, `new_feature`, `change`, `scope_change`, `foundation_change`,
+/// `new_project`), the planning [mode] it picked, and [why]. On an existing project also who
+/// decided the type ([decidedBy] `rules` or `model:<provider:model>`), the plan nodes the words
+/// [matches], and the [lane] (`fast` or `normal`) with one reason per check in [laneWhy].
 final class TaskClassification {
-  const TaskClassification({this.size = '', this.risk = '', this.type = '', this.mode = '', this.why = ''});
+  const TaskClassification({
+    this.size = '',
+    this.risk = '',
+    this.type = '',
+    this.mode = '',
+    this.why = '',
+    this.decidedBy,
+    this.matches = const [],
+    this.lane,
+    this.laneWhy = const [],
+  });
   factory TaskClassification.fromJson(Map<String, dynamic> j) => TaskClassification(
     size: _str(j, 'size'),
     risk: _str(j, 'risk'),
     type: _str(j, 'type'),
     mode: _str(j, 'mode'),
     why: j['why'] is List ? _strings(j, 'why').join(' ') : _str(j, 'why'),
+    decidedBy: _optText(j, 'decided_by'),
+    matches: [for (final m in _objects(j, 'matches')) ClassificationMatch.fromJson(m)],
+    lane: _optText(j, 'lane'),
+    laneWhy: j['lane_why'] is String
+        ? [
+            for (final l in (j['lane_why'] as String).split(RegExp(r'\n|; ')))
+              if (l.trim().isNotEmpty) l.trim(),
+          ]
+        : _textList(j['lane_why']),
   );
   final String size, risk, type, mode, why;
+  final String? decidedBy;
+  final List<ClassificationMatch> matches;
+  final String? lane;
+  final List<String> laneWhy;
 
   /// Whether intake has classified the request yet.
   bool get isEmpty => size.isEmpty && risk.isEmpty && type.isEmpty && mode.isEmpty;
+
+  /// The request may take the hotfix fast lane.
+  bool get fastLane => lane == 'fast';
+
+  /// The role's model decided the type, not the rules.
+  bool get byModel => decidedBy != null && decidedBy!.startsWith('model:');
 }
 
 /// Who sent a request: [kind] `human` or `agent`, and their [id] (`user:ibrahim`).

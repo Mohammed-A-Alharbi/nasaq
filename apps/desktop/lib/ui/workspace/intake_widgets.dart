@@ -73,8 +73,11 @@ class RequestStatusChip extends StatelessWidget {
 
 /// Size, risk and planning mode as chips; nothing for what isn't known yet.
 class ClassificationChips extends StatelessWidget {
-  const ClassificationChips(this.c, {super.key});
+  const ClassificationChips(this.c, {super.key, this.showType = true});
   final TaskClassification c;
+
+  /// Shows the change type and the fast lane (false where [ClassificationDetail] shows them).
+  final bool showType;
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +95,9 @@ class ClassificationChips extends StatelessWidget {
         if (c.size.isNotEmpty) TagChip(s.sizeLabel(c.size), bg: t.raised, fg: t.text),
         if (c.risk.isNotEmpty) TagChip(s.riskLabel(c.risk), bg: riskBg, fg: riskFg),
         if (c.mode.isNotEmpty) TagChip(s.modeName(c.mode), bg: t.primarySoft, fg: t.onPrimarySoft),
-        if (c.type.isNotEmpty) TagChip(c.type, bg: t.raised, fg: t.textMuted),
+        if (showType && c.type.isNotEmpty) TagChip(s.changeType(c.type), bg: t.raised, fg: t.textMuted),
+        if (showType && c.fastLane)
+          TagChip(s.laneLabel('fast'), key: const ValueKey('chip-fast-lane'), bg: t.successSoft, fg: t.success),
       ],
     );
   }

@@ -25,6 +25,8 @@ pub fn default_cloud(root: &Path) -> SourcesCloud {
 pub fn stage(root: &Path, http: &reqwest::Client, gate: Arc<dyn Gate>) -> Istilam {
     let reader = reader::CapReader::new(root, http);
     Istilam::new(Some(Arc::new(reader)), gate, default_cloud(root))
+        .with_snapshot(Arc::new(crate::existing::reconciler(http)))
+        .with_classifier(Arc::new(crate::existing::RoleClassifier { http: http.clone() }))
 }
 
 /// The pipeline with the built stages (intake, the planner) in place of the planned ones.

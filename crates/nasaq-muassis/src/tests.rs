@@ -162,6 +162,29 @@ async fn a_new_folder_is_planned_gated_applied_locked_and_planned_again_as_nothi
     let drift = crate::drift::check(&root, &host).await.unwrap();
     assert_eq!(drift.items[0].what, "runtime:node");
     assert_eq!(drift.items[0].kind, "changed");
+
+    // A new request adds a Hirfa while node has drifted below what is needed: the diff fixes the
+    // drift first.
+    host.state().tools.insert("node".into(), "v20.11.0".into());
+    host.state().hiraf.insert(
+        "pdf-tools".into(),
+        HirfaState { id: "pdf-tools".into(), bundled: true, packages: vec![], ..Default::default() },
+    );
+    testkit::approved_plus(
+        &root,
+        requirements(json!({ "runtimes": { "node": "22", "python": "3.12" }, "hiraf": ["core-tools@1", "pdf-tools@1"],
+                             "connections": ["github"] })),
+    );
+    let delta = apply::plan_now(&root, &host, false, &quiet).await.unwrap();
+    let order: Vec<&str> = ids(&delta.plan);
+    let fix = order.iter().position(|s| *s == "runtime:node").unwrap();
+    let add = order.iter().position(|s| *s == "hirfa:pdf-tools").unwrap();
+    assert!(fix < add, "{order:?}");
+    let lines = crate::plan::diff_lines(&delta.plan);
+    assert_eq!((lines[0].sign.as_str(), lines[0].kind.as_str()), ("~", "fix"), "{lines:#?}");
+    assert!(lines.iter().any(|l| l.sign == "+" && l.kind == "install" && l.step.as_deref() == Some("hirfa:pdf-tools")));
+    assert!(lines.iter().any(|l| l.kind == "unchanged"));
+    assert!(!gate::view(&root).unwrap().diff.is_empty());
 }
 
 #[tokio::test]

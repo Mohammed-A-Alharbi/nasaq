@@ -100,7 +100,12 @@ fn parent_of(plan: &Plan, code: &str) -> Option<String> {
     plan.walk().into_iter().find(|w| w.node.id == code).and_then(|w| w.parent.map(String::from))
 }
 
+/// Marks `n` and everything under it superseded, except bricks that are frozen (dispatched or
+/// later): their record never changes (pipeline.md §9.3); they stay under the superseded branch.
 fn supersede_all(n: &mut Node) {
+    if n.node_type == NodeType::Brick && n.status.frozen() {
+        return;
+    }
     n.status = Status::Superseded;
     for c in &mut n.children {
         supersede_all(c);
@@ -390,6 +395,12 @@ mod tests {
         assert!(out.find("1.1.1.1").unwrap().status == Status::Superseded);
         assert_eq!(out.find("1.1.1").unwrap().superseded_reason.as_deref(), Some("Dropped"));
         assert!(codes(&out).contains("1.1.1.2"), "nothing is deleted");
+        let mut done = plan();
+        done.find_mut("1.1.1.1").unwrap().status = Status::Done;
+        let (out, _) = apply(&done, &p, &BTreeSet::new()).unwrap();
+        assert_eq!(out.find("1.1.1.1").unwrap().status, Status::Done, "a done brick's record never changes");
+        assert_eq!(out.find("1.1.1.2").unwrap().status, Status::Superseded);
+        assert!(validate(&out, Check { previous: Some(&done), ..Default::default() }).rule("E09").is_empty());
         let bad =
             apply(&plan(), &patch(json!([{ "op": "supersede", "code": "1.1.1", "reason": " " }])), &BTreeSet::new());
         assert!(bad.is_err());

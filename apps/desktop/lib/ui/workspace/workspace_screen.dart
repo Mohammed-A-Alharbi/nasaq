@@ -32,6 +32,7 @@ import 'chat_panel.dart';
 import 'composer.dart';
 import 'editor_area.dart';
 import 'engine_down.dart';
+import 'adopt_view.dart';
 import 'env_view.dart';
 import 'file_explorer.dart';
 import 'onboarding.dart';
@@ -57,6 +58,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
   final s = context.s;
   return switch (v) {
     WorkspaceView.board => ('route', s.board),
+    WorkspaceView.adopt => ('repo', s.adoptShort),
     WorkspaceView.requests => ('tasks', s.requests),
     WorkspaceView.plan => ('branch', s.plan),
     WorkspaceView.assign => ('agent', s.assignment),
@@ -249,7 +251,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ..load()
           ..loadGate()
           ..loadReadiness();
+        // The project as it is now (case B), or the offer to adopt it (case C).
+        session.existing.refresh();
         session.watchEvents(who: 'board');
+      case WorkspaceView.adopt:
+        session.existing
+          ..loadProposal()
+          ..refresh();
+        session.watchEvents(who: 'adopt');
       case WorkspaceView.requests:
         session.intake.refreshTasks();
         session.refreshSettings();
@@ -260,12 +269,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ..refreshRevisions()
           ..refreshProposals()
           ..loadModes();
+        // Canvas C7: the history for the scrubber and compare, the facets for the filters.
+        session.history
+          ..load()
+          ..loadFacets();
         session.intake.refreshTasks();
         session.loadLayout();
         session.watchEvents(who: 'plan');
       case WorkspaceView.assign:
         session.assign.loadAll();
         session.plan.load();
+        session.history.loadFacets();
         session.loadLayout();
         session.watchEvents(who: 'assign');
       case WorkspaceView.env:
@@ -331,6 +345,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       case WorkspaceView.env:
         session.saveLayoutNow();
         session.unwatchEvents(who: 'env');
+      case WorkspaceView.adopt:
+        session.unwatchEvents(who: 'adopt');
       default:
     }
   }
@@ -462,6 +478,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _openPlanAt(String? code) {
     if (code != null) session.plan.reveal(code);
     tabs.openView(WorkspaceView.plan);
+  }
+
+  /// Opens the view where gate [gate] (`G1`, `G2`, `G3`) is decided.
+  void _openPipelineGate(String gate) {
+    switch (gate) {
+      case 'G2':
+        _openAssign();
+      case 'G3':
+        _openEnv();
+      default:
+        _openPlan();
+    }
   }
 
   /// Opens the Assignment view.
@@ -604,6 +632,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onOpenPlan: _openPlan,
       onOpenAssign: _openAssign,
       onOpenEnv: _openEnv,
+      onAdopt: () => tabs.openView(WorkspaceView.adopt),
+    ),
+    WorkspaceView.adopt => AdoptView(
+      session: session,
+      onOpenBoard: () => tabs.openView(WorkspaceView.board),
+      onOpenPlan: () => _openPlan(),
     ),
     WorkspaceView.requests => RequestsView(
       session: session,
@@ -689,8 +723,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         onOpenPath: (p, {reveal = false}) => session.openPath(p, reveal: reveal),
         onOpenFile: (p) => tabs.openFile(p),
       ),
-      buildRequest: (tab) =>
-          RequestDetailView(session: session, tab: tab, onOpenSource: _openSource, onOpenPlan: _openPlan),
+      buildRequest: (tab) => RequestDetailView(
+        session: session,
+        tab: tab,
+        onOpenSource: _openSource,
+        onOpenPlan: _openPlan,
+        onOpenNode: _openPlanAt,
+        onOpenGate: _openPipelineGate,
+      ),
       buildSource: (tab) => SourceViewerView(session: session, tab: tab),
       onMenu: _tabMenu,
     );
@@ -875,22 +915,23 @@ class _Sidebar extends StatelessWidget {
                           ),
                         ),
                         for (final v in WorkspaceView.values)
-                          Padding(
-                            padding: const EdgeInsets.only(left: NasaqSpace.s2, right: NasaqSpace.s2, top: 2),
-                            child: Builder(
-                              builder: (context) {
-                                final (icon, label) = viewLabel(context, v);
-                                return _RailItem(
-                                  key: ValueKey('rail-${v.name}'),
-                                  icon: icon,
-                                  label: label,
-                                  selected: active == v,
-                                  compact: collapsed,
-                                  onTap: () => onView(v),
-                                );
-                              },
+                          if (v != WorkspaceView.adopt || session.existing.needsAdoption || active == v)
+                            Padding(
+                              padding: const EdgeInsets.only(left: NasaqSpace.s2, right: NasaqSpace.s2, top: 2),
+                              child: Builder(
+                                builder: (context) {
+                                  final (icon, label) = viewLabel(context, v);
+                                  return _RailItem(
+                                    key: ValueKey('rail-${v.name}'),
+                                    icon: icon,
+                                    label: label,
+                                    selected: active == v,
+                                    compact: collapsed,
+                                    onTap: () => onView(v),
+                                  );
+                                },
+                              ),
                             ),
-                          ),
                       ],
                     ),
                   ),

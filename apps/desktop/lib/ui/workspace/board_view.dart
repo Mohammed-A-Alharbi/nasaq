@@ -18,6 +18,7 @@ import '../widgets/nasaq_icon.dart';
 import 'board_intake.dart';
 import 'capabilities_view.dart' show TagChip;
 import 'plan_widgets.dart';
+import 'project_status.dart';
 import 'inspector.dart';
 
 /// The size of a stage node on the board, in canvas units.
@@ -58,8 +59,12 @@ class BoardView extends StatefulWidget {
     this.onOpenPlan,
     this.onOpenAssign,
     this.onOpenEnv,
+    this.onAdopt,
   });
   final WorkspaceSession session;
+
+  /// Opens the adoption of a folder that isn't a NASAQ project yet.
+  final VoidCallback? onAdopt;
 
   /// Called after a node is selected, so the workspace can open the inspector.
   final VoidCallback? onStageSelected;
@@ -247,6 +252,22 @@ class _BoardViewState extends State<BoardView> {
             },
           ),
           const SizedBox(height: NasaqSpace.s4),
+          if (session.existing.supported &&
+              (session.existing.state != null || session.existing.stateError != null)) ...[
+            // Details scroll inside, so the canvas keeps most of the room.
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: SingleChildScrollView(
+                child: ProjectStatusCard(
+                  model: session.existing,
+                  onAdopt: widget.onAdopt,
+                  onOpenEnv: widget.onOpenEnv,
+                  onOpenAssign: widget.onOpenAssign,
+                ),
+              ),
+            ),
+            const SizedBox(height: NasaqSpace.s3),
+          ],
           Expanded(
             child: Container(
               clipBehavior: Clip.antiAlias,

@@ -1672,6 +1672,7 @@ dependencies = [
  "nasaq-assign",
  "nasaq-domain",
  "nasaq-events",
+ "nasaq-existing",
  "nasaq-intake",
  "nasaq-mcp",
  "nasaq-mimar",
@@ -1723,11 +1724,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasaq-existing"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "nasaq-assign",
+ "nasaq-domain",
+ "nasaq-intake",
+ "nasaq-mimar",
+ "nasaq-muassis",
+ "nasaq-planner",
+ "nasaq-projects",
+ "nasaq-storage",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "nasaq-intake"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
+ "ignore",
  "nasaq-domain",
  "nasaq-events",
  "nasaq-pipeline",
@@ -1845,6 +1869,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "toml",
 ]
 
 [[package]]

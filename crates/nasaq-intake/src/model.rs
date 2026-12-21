@@ -508,18 +508,84 @@ pub struct Classification {
     pub mode: PlanningMode,
     /// Why each was chosen, in order: size, risk, type, mode.
     pub why: Vec<String>,
+    /// Whether the request may take the hotfix fast lane (decided by policy, [`crate::lane`]).
+    #[serde(default)]
+    pub lane: Lane,
+    /// Why the lane, one line per check.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lane_why: Vec<String>,
+    /// `rules`, or `model:<provider:model>` when the `istilam` role decided the type.
+    #[serde(default = "rules")]
+    pub decided_by: String,
+    /// Plan nodes the request's words match, best first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub matches: Vec<NodeMatch>,
+}
+
+fn rules() -> String {
+    "rules".into()
+}
+
+/// The hotfix fast lane or the normal one (pipeline.md §9.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lane {
+    Fast,
+    #[default]
+    Normal,
+}
+
+impl Lane {
+    /// The lane's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Normal => "normal",
+        }
+    }
+}
+
+/// A plan node whose title shares words with a request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NodeMatch {
+    pub code: String,
+    #[serde(rename = "type")]
+    pub node_type: String,
+    pub title: String,
+    /// The share of the title's words the request has (0–1).
+    pub score: f64,
 }
 
 impl Classification {
-    /// `{size, risk, type, mode}` for lists.
-    pub fn short(&self) -> serde_json::Value {
-        serde_json::json!({ "size": self.size.name(), "risk": self.risk.name(), "type": self.kind.name(), "mode": self.mode.name() })
+    /// A classification decided by the rules, in the normal lane.
+    pub fn new(size: Size, risk: Risk, kind: ChangeType, mode: PlanningMode, why: Vec<String>) -> Self {
+        Self {
+            classification: CLASSIFICATION_SCHEMA,
+            size,
+            risk,
+            kind,
+            mode,
+            why,
+            lane: Lane::Normal,
+            lane_why: Vec::new(),
+            decided_by: rules(),
+            matches: Vec::new(),
+        }
     }
 
-    /// `{size, risk, type, mode, why}`.
+    /// `{size, risk, type, mode, lane}` for lists.
+    pub fn short(&self) -> serde_json::Value {
+        serde_json::json!({ "size": self.size.name(), "risk": self.risk.name(), "type": self.kind.name(),
+                            "mode": self.mode.name(), "lane": self.lane.name() })
+    }
+
+    /// `{size, risk, type, mode, lane, why, lane_why, decided_by, matches}`.
     pub fn full(&self) -> serde_json::Value {
         let mut v = self.short();
         v["why"] = serde_json::json!(self.why.join("; "));
+        v["lane_why"] = serde_json::json!(self.lane_why);
+        v["decided_by"] = serde_json::json!(self.decided_by);
+        v["matches"] = serde_json::json!(self.matches);
         v
     }
 }

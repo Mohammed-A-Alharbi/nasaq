@@ -12,6 +12,7 @@ import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
 import 'board_view.dart' show GateChip;
 import 'capabilities_view.dart' show TagChip;
+import 'existing_widgets.dart';
 import 'intake_widgets.dart';
 import 'requests_view.dart' show OpenSource;
 
@@ -26,6 +27,8 @@ class RequestDetailView extends StatefulWidget {
     required this.tab,
     required this.onOpenSource,
     this.onOpenPlan,
+    this.onOpenNode,
+    this.onOpenGate,
   });
   final WorkspaceSession session;
   final RequestTab tab;
@@ -33,6 +36,12 @@ class RequestDetailView extends StatefulWidget {
 
   /// Opens the Plan view about this request (*Plan this request*, or its plan).
   final ValueChanged<String>? onOpenPlan;
+
+  /// Opens the Plan view at a node the request matches or touches.
+  final ValueChanged<String>? onOpenNode;
+
+  /// Opens the view of a gate a flow stopped at (`G1`, `G2`, `G3`).
+  final ValueChanged<String>? onOpenGate;
 
   @override
   State<RequestDetailView> createState() => _RequestDetailViewState();
@@ -50,6 +59,16 @@ class _RequestDetailViewState extends State<RequestDetailView> {
     super.initState();
     session.intake.loadTask(id);
     if (widget.onOpenPlan != null) session.plan.refreshRevisions();
+    // After this frame: both notify the session at once.
+    Future.microtask(_loadExisting);
+  }
+
+  /// On an existing project, what this request touches (`get_impact`).
+  Future<void> _loadExisting() async {
+    final ex = session.existing;
+    if (!mounted || !ex.supported) return;
+    if (ex.state == null) await ex.refresh();
+    if (mounted && ex.supported && (ex.state?.existing ?? false)) await ex.loadImpact(id);
   }
 
   /// Scrolls to the focused source once its card is laid out.
@@ -187,7 +206,11 @@ class _RequestDetailViewState extends State<RequestDetailView> {
           if (c.isEmpty)
             Text(s.notClassified, style: context.text.bodySmall)
           else ...[
-            ClassificationChips(c),
+            ClassificationChips(c, showType: c.lane == null && c.decidedBy == null && c.matches.isEmpty),
+            if (c.lane != null || c.decidedBy != null || c.matches.isNotEmpty) ...[
+              const SizedBox(height: NasaqSpace.s3),
+              ClassificationDetail(c, onOpenNode: widget.onOpenNode),
+            ],
             if (c.why.isNotEmpty) ...[
               const SizedBox(height: NasaqSpace.s3),
               Text(s.why, style: context.text.labelMedium),
@@ -201,6 +224,11 @@ class _RequestDetailViewState extends State<RequestDetailView> {
             ],
           ],
         ]),
+        ..._existing(
+          context,
+          task,
+          primary: !primaryUsed && !(task.status == 'ready' && !session.plan.planned(task.id)),
+        ),
         section('${s.sources} · ${s.sourceCount(sources.length)}', [
           if (sources.isEmpty) Text(s.noSources, style: context.text.bodySmall) else ...cards,
         ]),
@@ -210,6 +238,70 @@ class _RequestDetailViewState extends State<RequestDetailView> {
 }
 
 extension on _RequestDetailViewState {
+  /// On an existing project: what the request touches and its conflicts (`get_impact`), and *Run
+  /// to ready* (`run_flow`) with each stage as it runs.
+  List<Widget> _existing(BuildContext context, TaskInfo task, {required bool primary}) {
+    final s = context.s;
+    final t = context.tokens;
+    final ex = session.existing;
+    if (!ex.supported || !(ex.state?.existing ?? false)) return const [];
+    final imp = ex.impacts[task.id];
+    final err = ex.impactErrors[task.id];
+    final flow = ex.flows[task.id];
+    final running = ex.flowRunning(task.id);
+    final busy = running || ex.anyFlowRunning || session.stageRunning;
+    Widget section(String title, List<Widget> children, {Key? key}) => Padding(
+      key: key,
+      padding: const EdgeInsets.only(top: NasaqSpace.s6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: context.text.titleMedium),
+          const SizedBox(height: NasaqSpace.s3),
+          ...children,
+        ],
+      ),
+    );
+    final label = flow == null ? s.runToReady : s.runAgainToReady;
+    final icon = running
+        ? const NasaqMark(size: 16, loading: true)
+        : NasaqIcon('play', size: 16, color: primary ? context.colors.onPrimary : t.text);
+    void run() => ex.runFlow(task.id);
+    final button = primary
+        ? FilledButton.icon(
+            key: const ValueKey('run-flow'),
+            onPressed: busy ? null : run,
+            icon: icon,
+            label: Text(label),
+          )
+        : OutlinedButton.icon(
+            key: const ValueKey('run-flow'),
+            onPressed: busy ? null : run,
+            icon: icon,
+            label: Text(label),
+          );
+    return [
+      if (imp != null || err != null)
+        section(s.impactTitle, key: const ValueKey('impact-section'), [
+          if (imp?.impact != null)
+            ImpactView(impact: imp!.impact!, onOpenNode: widget.onOpenNode)
+          else if (imp != null)
+            Text(s.impactNone, style: context.text.bodySmall?.copyWith(color: t.textMuted))
+          else
+            InlineNote(err!),
+        ]),
+      section(s.runToReady, key: const ValueKey('flow-section'), [
+        Text(s.runToReadyLead, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+        const SizedBox(height: NasaqSpace.s3),
+        Align(alignment: AlignmentDirectional.centerStart, child: button),
+        if (flow != null) ...[
+          const SizedBox(height: NasaqSpace.s3),
+          FlowCard(session: session, flow: flow, onOpenGate: widget.onOpenGate),
+        ],
+      ]),
+    ];
+  }
+
   /// *Plan this request* when intake made it ready and it has no plan yet, else *Open plan*.
   Widget _planButton(BuildContext context, TaskInfo task, {required bool primary}) {
     final s = context.s;

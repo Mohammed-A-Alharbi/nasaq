@@ -51,6 +51,13 @@ pub enum TaskCmd {
         #[arg(long)]
         json: bool,
     },
+    /// What intake's rules would make of a request here (type, size, risk, mode, lane, and why),
+    /// without saving it or asking a model.
+    Classify {
+        text: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// One request: text, classification and its sources.
     Show {
         /// REQ-0003 (or 3).
@@ -191,10 +198,18 @@ fn print_task(store: &Store, id: &str) -> Result<()> {
             "  {}",
             paint(
                 p().muted,
-                format!("{} · {} risk · {} · mode {}", c.size.name(), c.risk.name(), c.kind.name(), c.mode.name())
+                format!(
+                    "{} · {} risk · {} · mode {} · {} lane · by {}",
+                    c.size.name(),
+                    c.risk.name(),
+                    c.kind.name(),
+                    c.mode.name(),
+                    c.lane.name(),
+                    c.decided_by
+                )
             )
         );
-        for w in &c.why {
+        for w in c.why.iter().chain(&c.lane_why) {
             println!("  {}", paint(p().subtle, w));
         }
     }
@@ -303,6 +318,7 @@ pub fn task(cmd: TaskCmd) -> Result<()> {
                 );
             }
         }
+        TaskCmd::Classify { .. } => bail!("`nasaq task classify` needs the engine; run it from `nasaq`"),
         TaskCmd::Show { id, json } => {
             if json {
                 println!("{}", serde_json::to_string_pretty(&store.task(&id)?)?);

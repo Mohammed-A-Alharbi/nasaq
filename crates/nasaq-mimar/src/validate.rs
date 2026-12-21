@@ -21,7 +21,7 @@ pub enum Severity {
 /// One broken rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
-    /// `E01`…`E09`, `W01`…`W09`.
+    /// `E01`…`E10`, `W01`…`W09`.
     pub rule: String,
     pub severity: Severity,
     /// A node code, `project`, a cycle id, or `None` for the whole plan.
@@ -146,6 +146,7 @@ pub fn validate(plan: &Plan, check: Check<'_>) -> Report {
     e08_outcomes(plan, &walked, &mut out);
     if let Some(prev) = check.previous {
         e09_frozen(plan, prev, &mut out);
+        e10_delta(plan, prev, &mut out);
     }
     w01_w02_w03_w05(&walked, &graph, &mut out);
     w04_w06_cycles(plan, &graph, &mut out);
@@ -617,6 +618,48 @@ fn e09_frozen(plan: &Plan, prev: &Plan, out: &mut Out) {
                 ),
             ),
             _ => {}
+        }
+    }
+}
+
+/// E10: the rules of a delta revision (pipeline.md §9.3). A node newly superseded says why (the top
+/// of a superseded branch; its children inherit the reason); a superseded node never comes back;
+/// `follows` names a brick that was frozen in the previous revision.
+fn e10_delta(plan: &Plan, prev: &Plan, out: &mut Out) {
+    let before: BTreeMap<&str, &Node> = prev.walk().into_iter().map(|w| (w.node.id.as_str(), w.node)).collect();
+    let walked = plan.walk();
+    let superseded: BTreeSet<&str> =
+        walked.iter().filter(|w| w.node.status == Status::Superseded).map(|w| w.node.id.as_str()).collect();
+    for w in &walked {
+        let n = w.node;
+        let id = Some(n.id.as_str());
+        let old = before.get(n.id.as_str()).copied();
+        let was = old.is_some_and(|o| o.status == Status::Superseded);
+        if n.status == Status::Superseded
+            && !was
+            && n.superseded_reason.as_deref().is_none_or(|r| r.trim().is_empty())
+            && !w.parent.is_some_and(|p| superseded.contains(p))
+        {
+            out.err("E10", id, "superseded without a reason: say why (`supersede` with `reason`)");
+        }
+        if was && n.status != Status::Superseded {
+            out.err("E10", id, "a superseded node can't come back; add a new node instead (codes are never reused)");
+        }
+        if let Some(f) = &n.follows
+            && old.and_then(|o| o.follows.as_ref()) != Some(f)
+        {
+            match before.get(f.as_str()) {
+                Some(t) if t.node_type == NodeType::Brick && t.status.frozen() => {}
+                Some(t) if t.node_type == NodeType::Brick => out.err(
+                    "E10",
+                    id,
+                    format!(
+                        "follows {f}, which is {}: edit unfinished work directly, follow only frozen bricks",
+                        t.status.name()
+                    ),
+                ),
+                _ => out.err("E10", id, format!("follows {f}, which wasn't a brick in the previous revision")),
+            }
         }
     }
 }

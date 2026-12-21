@@ -301,7 +301,9 @@ impl Mukhattit {
         if let Some(live) = live {
             cx.progress(step, total, format!("Adding {id} to the plan (rev {})", live.meta.rev));
             step += 1;
-            let input = prompt::delta(&brief, &live);
+            let mut impact = crate::impact::analyze(&id, &req.text, class.as_ref(), &live, &brief.files);
+            let lines = impact.prompt_lines();
+            let input = prompt::delta(&brief, &live, Some(&lines));
             let p = propose::patch_loop(
                 job.model,
                 &cx.root,
@@ -333,6 +335,23 @@ impl Mukhattit {
                     next.project.assumptions.push(a.clone());
                 }
             }
+            // The conflict check (pipeline.md §9.3): overlaps with bricks in flight.
+            let rule = crate::impact::Resolution::load(&cx.root);
+            let mut found = crate::impact::conflicts(&live, &next, rule);
+            crate::impact::resolve(&mut next, &mut found);
+            for c in &found {
+                cx.record(NewEvent::new("plan.conflict").payload(json!({
+                    "request": id, "brick": c.brick, "in_flight": c.in_flight, "overlap": c.overlap,
+                    "resolution": c.resolution, "applied": c.applied,
+                })));
+            }
+            impact.conflicts = found;
+            impact.rev = Some(store.revision_numbers().map_err(|e| e.to_string())?.last().copied().unwrap_or(0) + 1);
+            crate::impact::save(&cx.root, &impact).map_err(|e| e.to_string())?;
+            cx.record(NewEvent::new("plan.impact").payload(json!({
+                "request": id, "rev": impact.rev, "bricks": impact.bricks.iter().map(|b| &b.code).collect::<Vec<_>>(),
+                "files": impact.files, "conflicts": impact.conflicts.len(),
+            })));
             return self.emit(cx, &store, next, &mode, Some(&live));
         }
 

@@ -98,7 +98,8 @@ fn yes() -> bool {
     true
 }
 
-const BUILTIN: [(&str, &str); 4] = [
+const BUILTIN: [(&str, &str); 5] = [
+    ("istilam.yaml", include_str!("../roles/istilam.yaml")),
     ("mukhattit.yaml", include_str!("../roles/mukhattit.yaml")),
     ("muwazzi.yaml", include_str!("../roles/muwazzi.yaml")),
     ("muassis.yaml", include_str!("../roles/muassis.yaml")),

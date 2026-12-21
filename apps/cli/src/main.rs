@@ -6,6 +6,7 @@ mod capabilities;
 mod chat;
 mod config;
 mod daemon;
+mod existing;
 mod files_api;
 mod hiraf;
 mod intake;
@@ -208,6 +209,45 @@ enum Command {
     /// Set up the project's environment with Al-Muassis: detect what this computer has, plan the
     /// difference, decide gate G3, apply the steps and read the readiness report.
     Env(muassis::cli::EnvArgs),
+    /// What is true in this folder now: Git branch, HEAD and uncommitted changes, the plan and
+    /// the bricks in flight with their files, stale assignments and environment drift. Reads only.
+    Reconcile {
+        /// Also write the code map (.nasaq/local/codemap.json) impact analysis reads.
+        #[arg(long)]
+        codemap: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// What a request touches in the plan (pillars, features, bricks, files, contracts) and where
+    /// it overlaps bricks in flight, with the resolution.
+    Impact {
+        /// REQ-0003 (or 3).
+        request: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Take a request through intake, planning, assignment and the environment in one go,
+    /// stopping at any gate that waits for you. A hotfix on a ready project takes the fast lane:
+    /// policy approves G1-G3 when every rule allows it (`[fast_lane]` in .nasaq/project.toml).
+    Flow {
+        /// What you want done (starts a new request).
+        #[arg(conflicts_with = "request")]
+        text: Option<String>,
+        /// Continue a request that exists instead.
+        #[arg(long, value_name = "REQ")]
+        request: Option<String>,
+        /// Let the planner's critic review the plan (slower; off by default in a flow).
+        #[arg(long)]
+        review: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Adopt a repository NASAQ hasn't seen: read it (nothing is changed), propose NASAQ.md and a
+    /// first plan, and write NASAQ's files only when you approve.
+    Adopt(existing::cli::AdoptArgs),
+    /// The project's history: plan revisions, gate decisions, assignments, environment plans and
+    /// flows with their causes; what it looked like at a moment; compare revisions; filter facets.
+    History(existing::cli::HistoryArgs),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -524,8 +564,19 @@ async fn main() {
     }
 }
 
+/// Parses the command line on a thread with room for it: clap's derived parser for this many
+/// commands needs more than the main thread's 1 MB of stack on Windows in debug builds.
+fn parse_cli() -> Result<Cli> {
+    std::thread::Builder::new()
+        .name("parse".into())
+        .stack_size(8 << 20)
+        .spawn(Cli::parse)?
+        .join()
+        .map_err(|_| anyhow::anyhow!("reading the command line failed"))
+}
+
 async fn run() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = parse_cli()?;
     style::init(cli.theme, cli.color);
     if let Some(dir) = &cli.cwd {
         std::env::set_current_dir(dir).with_context(|| format!("can't work in {}", dir.display()))?;
@@ -609,6 +660,9 @@ async fn run() -> Result<()> {
         Some(Command::Project(cmd)) => project(cmd),
         Some(Command::Stage(cmd)) => stage(&http, cmd).await,
         Some(Command::Task(args)) => match args.cmd {
+            Some(intake::cli::TaskCmd::Classify { text, json }) => {
+                Box::pin(existing::cli::classify(&http, &text, json)).await
+            }
             Some(cmd) => intake::cli::task(cmd),
             None => intake::cli::submit(&http, args).await,
         },
@@ -630,6 +684,13 @@ async fn run() -> Result<()> {
         Some(Command::Capabilities { json }) => capabilities(&http, json),
         Some(Command::Connect(cmd)) => connect(cmd, &http).await,
         Some(Command::Hirfa(cmd)) => hirfa_cmd(cmd),
+        Some(Command::Reconcile { codemap, json }) => Box::pin(existing::cli::reconcile(&http, codemap, json)).await,
+        Some(Command::Impact { request, json }) => existing::cli::impact(&request, json),
+        Some(Command::Flow { text, request, review, json }) => {
+            Box::pin(existing::cli::flow(&http, text, request, review, json)).await
+        }
+        Some(Command::Adopt(args)) => Box::pin(existing::cli::adopt_cmd(&http, args)).await,
+        Some(Command::History(args)) => existing::cli::history_cmd(args),
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
         Some(Command::Setup { json, lang }) => {

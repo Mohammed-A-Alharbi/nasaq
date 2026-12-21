@@ -187,6 +187,8 @@ fn the_planner_plans_edits_proposes_and_gates_over_stdio() {
     let url = fake(vec![
         plan("low", "none"),
         json!({ "summary": "Add login tests", "rationale": "Nothing tests the limit", "ops": [add_brick("1.1.1", "Login limit tests")] }),
+        // The second request's type is one no rule decides on a planned project: the istilam role.
+        json!({ "type": "new_feature", "reason": "Account lockout isn't in the plan" }),
         json!({ "questions": [{ "text": "Lock accounts too?", "why": "adds a brick", "default": "No lockout" }] }),
         json!({ "summary": "Add a lockout story", "rationale": "r", "ops": [{ "op": "add", "parent": "1.1", "ref": "s",
             "node": { "type": "story", "title": "Account lockout", "statement": "As an owner…", "acceptance": [{ "text": "Given…" }] } },
@@ -283,6 +285,13 @@ fn the_planner_plans_edits_proposes_and_gates_over_stdio() {
 
     // A second request: a question, skipped, then a delta revision.
     let req2 = submit(&mut e, "t2", "Lock accounts after repeated failures", "mujaz", "ask");
+    let task = e.ask("tk2", json!({ "cmd": "get_task", "id": req2 }));
+    let c = &task["task"]["classification"];
+    assert_eq!(
+        (c["type"].as_str(), c["decided_by"].as_str()),
+        (Some("new_feature"), Some("model:local:fake-model")),
+        "{c}"
+    );
     let msgs = e.until("p2", json!({ "cmd": "plan_request", "request": req2 }), "plan_questions");
     let q = msgs.last().unwrap();
     assert_eq!(

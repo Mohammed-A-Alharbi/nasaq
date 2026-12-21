@@ -14,7 +14,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 9/9 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 7/7 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 9/10 |
-| [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 0/5 |
+| [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 5/5 |
 | [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 3/10 |
 | [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 0/7 |
 | [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 0/5 |
@@ -26,6 +26,8 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A20** Al-Muassis: what M6 does differently from pipeline.md §8, and what it leaves out (Review, Medium priority)
 - **A21** M6 exit check: one task to a green readiness report on clean Windows 11 and Ubuntu (Action, Medium priority)
 - **A22** Execution plan (M8-M11): three choices before M8 starts (Decision, Medium priority)
+- **A23** M7: fast-lane limits, adoption and the istilam model call (Decision, Medium priority)
+- **A24** M7 exit check on clean Windows 11 and Ubuntu (Action, Medium priority)
 
 ## F Foundations
 
@@ -193,11 +195,11 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| 🟡 in progress | Reconcile and drift check | Drift (env.lock vs this computer) done in M6: `nasaq env drift`, `env_drift`; reconcile is still to do |
-| ⚪ to do | Change classification, impact analysis, conflict check |  |
-| ⚪ to do | Delta planning, delta assignment, environment diff |  |
-| ⚪ to do | Adoption of unknown repositories |  |
-| ⚪ to do | Canvas C7: time scrubber, revision compare, filters |  |
+| ✅ done | Reconcile and drift check | nasaq-existing (L6): Git, plan, bricks in flight with touch sets, stale assignments, env drift; read-only; first step of intake; `nasaq reconcile`, `reconcile` (ADR 0023) |
+| ✅ done | Change classification, impact analysis, conflict check | Rules first with reasons; the istilam role only for undecided types on existing projects when privacy allows; impact from plan, touch sets and the code map; conflicts become a dependency or wait at G1 |
+| ✅ done | Delta planning, delta assignment, environment diff | Validator E10 enforces the delta rules; G1 tree diff, G2 added cost and new requirements, G3 diff lines with drift fixes first; `run_flow`/`nasaq flow`; hotfix fast lane ready in 6.8 s in a real run (3.6 s model) |
+| ✅ done | Adoption of unknown repositories | Read-only discovery (whole-tree hash unchanged, .git included), proposal in the data folder, G1 by a person, baseline commit of NASAQ's files only, environment planned not installed; real run on a public repo |
+| ✅ done | Canvas C7: time scrubber, revision compare, filters | Desktop: plan-as-of scrubber (right to left in Arabic), compare any two plan, MIMAR+ or environment revisions, facet filters on plan and waves; plus the project status card, adoption view, request impact and Run to ready |
 
 ## M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)
 

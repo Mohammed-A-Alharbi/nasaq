@@ -7,6 +7,7 @@ import 'dart:convert';
 
 part 'protocol_assign.dart';
 part 'protocol_env.dart';
+part 'protocol_existing.dart';
 part 'protocol_intake.dart';
 part 'protocol_plan.dart';
 
@@ -84,6 +85,8 @@ sealed class EngineMessage {
     if (assign != null) return assign;
     final env = _envMessage(type, j);
     if (env != null) return env;
+    final existing = _existingMessage(type, j);
+    if (existing != null) return existing;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -2033,6 +2036,67 @@ final class EngineCommand {
 
   /// Compare `env.lock` with what is found now → `env_drift`.
   factory EngineCommand.envDrift() => const EngineCommand('env_drift');
+
+  /// Look at the project as it is now (Git, plan, bricks in flight, assignment, environment) →
+  /// `reconcile`; read-only apart from the code map with [codemap] (also while busy).
+  factory EngineCommand.reconcile({bool? codemap}) => EngineCommand('reconcile', {'codemap': ?codemap});
+
+  /// Classify [text] by the rules without saving anything or calling a model → `classification`.
+  factory EngineCommand.classifyTask(String text, {List<String> attachments = const []}) =>
+      EngineCommand('classify_task', {'text': text, if (attachments.isNotEmpty) 'attachments': attachments});
+
+  /// What [request] touches and its conflicts with bricks in flight → `impact`.
+  factory EngineCommand.getImpact(String request) => EngineCommand('get_impact', {'request': request});
+
+  /// Take [request] (or a new request from [text]) as far as policy lets it: intake, plan, assign,
+  /// environment → `ok` with `run`, then the stages' messages, a `flow_step` after each and `flow`.
+  /// [review]: the `muwazzi` score review (off in the flow by default).
+  factory EngineCommand.runFlow({
+    String? request,
+    String? text,
+    TaskPreferences? preferences,
+    bool? review,
+    bool? diagnose,
+  }) => EngineCommand('run_flow', {
+    'request': ?request,
+    'text': ?text,
+    if (preferences != null) 'preferences': preferences.toJson(),
+    'review': ?review,
+    'diagnose': ?diagnose,
+  });
+
+  /// Discover what the folder holds and propose its adoption → `ok`, then `adopt_proposal`; writes
+  /// nothing in the repository. [refresh]: discover again even when a proposal exists.
+  factory EngineCommand.adoptDiscover({bool? refresh}) => EngineCommand('adopt_discover', {'refresh': ?refresh});
+
+  /// Ask for the adoption proposal → `adopt_proposal` (`proposal: null` when there is none).
+  factory EngineCommand.getAdoptProposal() => const EngineCommand('get_adopt_proposal');
+
+  /// Decide the adoption at G1: [decision] `approve`, `approve_with_edits` (with [nasaqMd], the
+  /// draft as edited) or `cancel` → `ok`, then `adopted` after an approval; `error` with code
+  /// `conflict` when the repository changed since discovery, `not_allowed` for an agent's own.
+  factory EngineCommand.decideAdopt(String decision, {String? nasaqMd, String? comment, String? by}) =>
+      EngineCommand('decide_adopt', {
+        'decision': decision,
+        'nasaq_md': ?nasaqMd,
+        if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+        'by': ?by,
+      });
+
+  /// The project's timeline, oldest first, of [kinds] (default all) → `timeline`.
+  factory EngineCommand.timeline({List<String>? kinds, String? request, int? since, int? until}) =>
+      EngineCommand('timeline', {'kinds': ?kinds, 'request': ?request, 'since': ?since, 'until': ?until});
+
+  /// What was current at [at] (unix seconds) → `timeline_state`.
+  factory EngineCommand.historyAt(int at) => EngineCommand('timeline_at', {'at': at});
+
+  /// What changes between any two revisions of [kind] (`plan`, `assign`, `env`) → `revision_compare`.
+  factory EngineCommand.compareRevisions(String kind, int from, int to) =>
+      EngineCommand('compare_revisions', {'kind': kind, 'from': from, 'to': to});
+
+  /// The plan's bricks by facet (state, pillar, risk, wave, route, model, role), of revision [rev]
+  /// (default the live plan) → `plan_facets`.
+  factory EngineCommand.planFacets({int? rev}) => EngineCommand('plan_facets', {'rev': ?rev});
 
   /// Stop the running request.
   factory EngineCommand.stop() => const EngineCommand('stop');

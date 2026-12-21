@@ -24,6 +24,7 @@ use crate::chunk::{self, Page};
 use crate::classify::{self, Context};
 use crate::model::*;
 use crate::reader::{Gate, GateAnswer, GateItem, PageOut, ReadJob, ReadOut, Reader};
+use crate::state::{ProjectKind, ProjectState, Snapshot};
 use crate::store::{Store, now_unix};
 use crate::{IntakeError, Result, SourcesSettings, effective_cloud, suspicious, text};
 
@@ -34,18 +35,58 @@ const NOT_SENT: &str = "not sent to a model";
 pub const MAX_ATTACHMENT_BYTES: u64 = 200 * 1024 * 1024;
 
 /// The intake stage, with the reader for PDFs, Word files and images, the gate for G0, and the
-/// default privacy setting (used when neither the request nor the project sets one).
+/// default privacy setting (used when neither the request nor the project sets one). On an
+/// existing project it also takes the project's state ([`Snapshot`]) and may ask a model about a
+/// type no rule decided ([`Classifier`]).
 pub struct Istilam {
     reader: Option<Arc<dyn Reader>>,
     gate: Arc<dyn Gate>,
     default_cloud: SourcesCloud,
+    snapshot: Option<Arc<dyn Snapshot>>,
+    classifier: Option<Arc<dyn Classifier>>,
 }
 
 impl Istilam {
     /// The stage. Without a reader, PDFs, Word files and images are flagged as unread.
     pub fn new(reader: Option<Arc<dyn Reader>>, gate: Arc<dyn Gate>, default_cloud: SourcesCloud) -> Self {
-        Self { reader, gate, default_cloud }
+        Self { reader, gate, default_cloud, snapshot: None, classifier: None }
     }
+
+    /// Takes the project's state through `s` before classifying (reconcile, pipeline.md §9.1).
+    pub fn with_snapshot(mut self, s: Arc<dyn Snapshot>) -> Self {
+        self.snapshot = Some(s);
+        self
+    }
+
+    /// Asks `c` about a type no rule decided, when the privacy setting allows it.
+    pub fn with_classifier(mut self, c: Arc<dyn Classifier>) -> Self {
+        self.classifier = Some(c);
+        self
+    }
+}
+
+/// A model's answer about a request's type.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeAnswer {
+    /// A change type's name (`hotfix`…).
+    pub kind: String,
+    pub reason: String,
+    /// `provider:model`.
+    pub model: String,
+    pub cost_usd: Option<f64>,
+}
+
+/// Asks the `istilam` role what kind of change a request is (the application runs the role).
+pub trait Classifier: Send + Sync {
+    /// Whether the model that would answer runs on this computer; `None` when no model is
+    /// connected.
+    fn local(&self, root: &Path) -> Option<bool>;
+    /// Runs the role with the user turn `prompt` (from [`classify::prompt`]).
+    fn classify<'a>(
+        &'a self,
+        root: &'a Path,
+        prompt: &'a str,
+    ) -> BoxFuture<'a, std::result::Result<TypeAnswer, String>>;
 }
 
 impl Stage for Istilam {
@@ -612,16 +653,28 @@ impl Istilam {
             .await?;
         cx.progress(step, total, message);
 
-        // 5. Classify.
+        // 5. Snapshot the project's state (existing projects), then classify.
         step += 1;
+        let state = self.reconcile(cx, store, &id, &input.project).await;
         let idx = store.index()?;
         let mine: Vec<SourceRecord> = req.sources.iter().filter_map(|s| idx.get(s).cloned()).collect();
         let empty = empty_project(root, &loaded);
-        let c = classify::classify(
+        let outline = state.as_ref().map(|s| s.outline.clone()).unwrap_or_default();
+        let (mut c, undecided) = classify::classify_rules(
             &req.text,
             req.preferences.planning_mode,
-            Context { sources: &mine, empty_project: empty },
+            Context { sources: &mine, empty_project: empty, outline: &outline },
         );
+        // The type matters for a project with a plan (pipeline.md §9.2); a model is asked only
+        // there, and only when no rule decided.
+        let existing = state.as_ref().is_some_and(|s| s.project == crate::state::ProjectKind::Existing);
+        if undecided && !empty && existing {
+            self.ask_model(cx, &req, &mut c, &outline, &mine, policy).await;
+        }
+        let (lane, lane_why) =
+            crate::lane::decide(&c, state.as_ref(), &req.submitter, &crate::lane::FastLaneSettings::load(root));
+        c.lane = lane;
+        c.lane_why = lane_why;
         store.save_classification(&id, &c)?;
         let mut payload = c.full();
         payload["request"] = json!(id);
@@ -629,7 +682,14 @@ impl Istilam {
         cx.progress(
             step,
             total,
-            format!("{} · {} risk · {} · {}", c.size.name(), c.risk.name(), c.kind.name(), c.mode.name()),
+            format!(
+                "{} · {} risk · {} · {}{}",
+                c.size.name(),
+                c.risk.name(),
+                c.kind.name(),
+                c.mode.name(),
+                if c.lane == crate::model::Lane::Fast { " · fast lane" } else { "" }
+            ),
         );
 
         // 6. Settings and status.
@@ -860,6 +920,81 @@ impl Istilam {
                     "Waiting at G0 for {} source(s)",
                     waiting.iter().map(|w| &w.source).collect::<BTreeSet<_>>().len()
                 ))
+            }
+        }
+    }
+
+    /// Takes the project's state (when the folder is a NASAQ project and a [`Snapshot`] is set),
+    /// saves it as the request's `state.yaml` and records `intake.reconciled`. A failed snapshot
+    /// leaves the request without one: intake goes on.
+    async fn reconcile(&self, cx: &StageCx, store: &Store, id: &str, project: &str) -> Option<ProjectState> {
+        let snap = self.snapshot.as_ref()?;
+        if !cx.root.join(".nasaq").is_dir() {
+            return None;
+        }
+        match snap.snapshot(&cx.root).await {
+            Ok(state) => {
+                if let Err(e) = store.save_state(id, &state) {
+                    cx.record(event(
+                        "intake.reconciled",
+                        id,
+                        project,
+                        json!({ "request": id, "error": e.to_string() }),
+                    ));
+                    return Some(state);
+                }
+                cx.record(event(
+                    "intake.reconciled",
+                    id,
+                    project,
+                    json!({ "request": id, "project": state.project.name(), "ready": state.ready,
+                            "issues": state.issues.iter().map(|i| &i.kind).collect::<Vec<_>>() }),
+                ));
+                (state.project != ProjectKind::Unknown).then_some(state)
+            }
+            Err(e) => {
+                cx.record(event("intake.reconciled", id, project, json!({ "request": id, "error": e })));
+                None
+            }
+        }
+    }
+
+    /// Asks the classifier about a type no rule decided: only when what may leave the computer
+    /// allows it (`allow`, or a model on this computer). A failure leaves the rules' answer.
+    async fn ask_model(
+        &self,
+        cx: &StageCx,
+        req: &Request,
+        c: &mut Classification,
+        outline: &[crate::state::OutlineNode],
+        sources: &[SourceRecord],
+        policy: SourcesCloud,
+    ) {
+        let Some(m) = &self.classifier else { return };
+        let allowed = match m.local(&cx.root) {
+            None => false,
+            Some(true) => true,
+            Some(false) => policy == SourcesCloud::Allow,
+        };
+        if !allowed {
+            return;
+        }
+        let rules = std::fs::read_to_string(cx.root.join("NASAQ.md")).unwrap_or_default();
+        let digests: Vec<String> = sources.iter().map(|s| s.digest.clone()).collect();
+        let prompt = classify::prompt(&req.text, outline, &rules, &digests);
+        match m.classify(&cx.root, &prompt).await {
+            Ok(a) => {
+                let applied = classify::apply_model(c, &a.kind, &a.reason, &a.model);
+                cx.record(event(
+                    "intake.type_asked",
+                    &req.id,
+                    &req.project,
+                    json!({ "request": req.id, "model": a.model, "type": a.kind, "cost_usd": a.cost_usd,
+                            "error": applied.err() }),
+                ));
+            }
+            Err(e) => {
+                cx.record(event("intake.type_asked", &req.id, &req.project, json!({ "request": req.id, "error": e })))
             }
         }
     }
@@ -1407,5 +1542,82 @@ pub(crate) mod tests {
         let r = store.load_request("1").unwrap();
         assert_eq!((r.preferences.clarification, r.submitter.kind), (Clarification::Skip, SubmitterKind::Agent));
         assert_eq!(store.load_classification("1").unwrap().unwrap().kind, ChangeType::Hotfix);
+    }
+
+    /// An existing project with one feature, as reconcile would see it.
+    struct Existing;
+
+    impl crate::state::Snapshot for Existing {
+        fn snapshot<'a>(&'a self, _: &'a Path) -> BoxFuture<'a, std::result::Result<crate::ProjectState, String>> {
+            Box::pin(async {
+                Ok(crate::ProjectState {
+                    project: crate::ProjectKind::Existing,
+                    outline: vec![crate::state::OutlineNode {
+                        code: "1.1".into(),
+                        node_type: "feature".into(),
+                        title: "Invoices".into(),
+                        status: "done".into(),
+                    }],
+                    ..Default::default()
+                })
+            })
+        }
+    }
+
+    /// Answers `change`, from a model that is local or not.
+    struct Typer {
+        local: bool,
+        prompts: Mutex<Vec<String>>,
+    }
+
+    impl Classifier for Typer {
+        fn local(&self, _: &Path) -> Option<bool> {
+            Some(self.local)
+        }
+
+        fn classify<'a>(
+            &'a self,
+            _: &'a Path,
+            prompt: &'a str,
+        ) -> BoxFuture<'a, std::result::Result<TypeAnswer, String>> {
+            self.prompts.lock().unwrap().push(prompt.to_string());
+            Box::pin(async {
+                Ok(TypeAnswer {
+                    kind: "change".into(),
+                    reason: "invoices exist; their numbers should differ".into(),
+                    model: "local:fake".into(),
+                    cost_usd: Some(0.0001),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_model_types_only_undecided_requests_on_existing_projects_and_only_when_privacy_allows() {
+        let text = json!({ "text": "Invoices in Arabic numerals", "preferences": { "sources_cloud": "never" } });
+        let typer = Arc::new(Typer { local: true, prompts: Mutex::default() });
+        let stage = |t: &Arc<Typer>, existing: bool| {
+            let s = plain(SourcesCloud::Never).with_classifier(t.clone());
+            if existing { s.with_snapshot(Arc::new(Existing)) } else { s }
+        };
+        let p = project();
+        assert_eq!(p.run(stage(&typer, true), text.clone()).await.name(), "done");
+        let c = Store::new(p.root()).load_classification("REQ-0001").unwrap().unwrap();
+        assert_eq!((c.kind, c.decided_by.as_str()), (ChangeType::Change, "model:local:fake"), "{:?}", c.why);
+        let prompt = typer.prompts.lock().unwrap()[0].clone();
+        assert!(prompt.contains("Invoices") && prompt.contains("1.1"), "{prompt}");
+        assert!(p.kinds().iter().any(|k| k == "intake.type_asked"));
+
+        // A rule decides: no model. No plan yet: no model.
+        p.run(stage(&typer, true), json!({ "text": "Fix the invoice totals" })).await;
+        p.run(stage(&typer, false), text.clone()).await;
+        assert_eq!(typer.prompts.lock().unwrap().len(), 1);
+        let c = Store::new(p.root()).load_classification("REQ-0003").unwrap().unwrap();
+        assert_eq!(c.decided_by, "rules");
+
+        // A cloud model under `never`: no model either.
+        let cloud = Arc::new(Typer { local: false, prompts: Mutex::default() });
+        p.run(stage(&cloud, true), text).await;
+        assert!(cloud.prompts.lock().unwrap().is_empty());
     }
 }

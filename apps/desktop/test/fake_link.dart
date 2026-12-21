@@ -6,9 +6,11 @@ import 'package:nasaq_desktop/engine/protocol.dart';
 
 import 'fake_assign.dart';
 import 'fake_env.dart';
+import 'fake_existing.dart';
 import 'fake_intake.dart';
 import 'fake_plan.dart';
 
+export 'fake_existing.dart';
 export 'fake_intake.dart';
 
 /// The stages a [FakeLink] lists: the test stage, then the pipeline, not built yet.
@@ -440,6 +442,10 @@ class FakeLink implements EngineLink {
 
   /// The environment over that MIMAR+: plans, G3, apply runs and readiness (Al-Muassis).
   late final env = FakeEnv(this);
+
+  /// Reconcile, the fast lane, impact, flows, adoption and history over all of that (M7); answered
+  /// once seeded.
+  late final existing = FakeExistingLink(this);
 
   /// Why preparing a Hirfa's packages fails, by id.
   final prepareFailures = <String, String>{};
@@ -1252,7 +1258,8 @@ class FakeLink implements EngineLink {
         roleRunning = true;
         return OkMessage(req);
       default:
-        return intake.reply(c, req) ??
+        return existing.reply(c, req) ??
+            intake.reply(c, req) ??
             env.reply(c, req) ??
             assign.reply(c, req) ??
             plan.reply(c, req) ??

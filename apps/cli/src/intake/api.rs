@@ -37,7 +37,7 @@ fn error(emit: Emit, req: &Value, code: &str, message: impl std::fmt::Display) {
 
 /// Gate G0 for a front end: says what waits (`source_gate`) and leaves it waiting; the front end
 /// answers later with `approve_source_read`.
-struct ServeGate(Emit);
+pub struct ServeGate(pub Emit);
 
 impl Gate for ServeGate {
     fn decide<'a>(&'a self, items: &'a [GateItem]) -> BoxFuture<'a, GateAnswer> {
@@ -53,7 +53,7 @@ impl Gate for ServeGate {
 }
 
 /// The stage input for a `submit_task`.
-fn input(root: &Path, cmd: &Value, id: &str) -> Value {
+pub fn stage_input(root: &Path, cmd: &Value, id: &str) -> Value {
     let p = &cmd["preferences"];
     let mut prefs = json!({});
     for k in ["planning_mode", "clarification", "sources_cloud"] {
@@ -104,7 +104,7 @@ fn submit(env: &Env, cmd: &Value) -> Result<Value> {
         }
     };
     let pipeline = super::pipeline(env.root, env.http, Arc::new(ServeGate(env.emit)));
-    let input = input(env.root, cmd, &id);
+    let input = stage_input(env.root, cmd, &id);
     let (root, emit, running) = (env.root.to_path_buf(), env.emit, env.running.clone());
     tokio::spawn(async move {
         let run = nasaq_pipeline::new_run_id();
@@ -228,7 +228,7 @@ mod tests {
         let root = PathBuf::from(".");
         let cmd = json!({ "text": "x", "attachments": [{ "path": "docs/a.md" }, { "name": "b.txt", "data": "aGk=" }],
                           "preferences": { "planning_mode": "lamha", "sources_cloud": "never", "other": 1 } });
-        let v = input(&root, &cmd, "REQ-0001");
+        let v = stage_input(&root, &cmd, "REQ-0001");
         assert_eq!(v["id"], "REQ-0001");
         assert_eq!(PathBuf::from(v["attachments"][0]["path"].as_str().unwrap()), root.join("docs/a.md"));
         assert_eq!(v["attachments"][1]["name"], "b.txt");

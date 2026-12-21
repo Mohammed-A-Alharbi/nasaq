@@ -626,6 +626,7 @@ pub fn build(inp: &Inputs<'_>) -> EnvPlan {
          (an existing history only has its current commit recorded).",
     ));
 
+    fix_first(&mut steps);
     explain(&mut steps, inp);
     let summary = Summary {
         add: steps.iter().filter(|s| s.change == Change::Add).count() as u32,
@@ -655,6 +656,43 @@ pub fn build(inp: &Inputs<'_>) -> EnvPlan {
         warnings,
         created_unix: 0,
     }
+}
+
+/// Puts drift fixes before new requirements among the runtime-to-service steps (pipeline.md §9.5:
+/// drift is fixed first), keeping the order otherwise; workspace, Git and isolation stay first.
+fn fix_first(steps: &mut [Step]) {
+    let reqs = |s: &Step| (Kind::Runtime..=Kind::Service).contains(&s.kind);
+    let (Some(a), Some(b)) = (steps.iter().position(reqs), steps.iter().rposition(reqs)) else { return };
+    steps[a..=b].sort_by_key(|s| s.change != Change::Fix);
+}
+
+/// The plan as diff lines: drift fixes, then what is new, then checks and what stays as it is.
+pub fn diff_lines(p: &EnvPlan) -> Vec<DiffLine> {
+    let kind = |s: &Step| match (s.change, s.kind) {
+        (Change::Fix, _) => "fix",
+        (Change::Check, _) => "check",
+        (Change::Add, Kind::Runtime | Kind::Tool | Kind::Hirfa | Kind::Service) => "install",
+        (Change::Add, Kind::Connection | Kind::Mcp) => "connect",
+        (Change::Add, Kind::Readiness | Kind::Lock) => "check",
+        (Change::Add, _) => "create",
+    };
+    let line = |s: &Step| {
+        let mut text = s.title.clone();
+        if s.needs.iter().any(|n| n.starts_with("secret:")) {
+            text.push_str(" (needs a secret → keychain)");
+        }
+        DiffLine { sign: s.change.sign().to_string(), kind: kind(s).into(), step: Some(s.id.clone()), text }
+    };
+    let mut out: Vec<DiffLine> = p.steps.iter().filter(|s| s.change == Change::Fix).map(line).collect();
+    out.extend(p.steps.iter().filter(|s| s.change == Change::Add).map(line));
+    out.extend(p.steps.iter().filter(|s| s.change == Change::Check).map(line));
+    out.extend(p.unchanged.iter().map(|u| DiffLine {
+        sign: "=".into(),
+        kind: "unchanged".into(),
+        step: None,
+        text: u.clone(),
+    }));
+    out
 }
 
 fn capitalise(s: &str) -> String {

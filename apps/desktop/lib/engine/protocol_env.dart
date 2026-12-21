@@ -328,6 +328,7 @@ final class EnvPlan {
     this.cause = const EnvCause(),
     this.warnings = const [],
     this.createdUnix = 0,
+    this.diff = const [],
   });
   factory EnvPlan.fromJson(Map<String, dynamic> j) => EnvPlan(
     schema: _optInt(j, 'env_plan') ?? 1,
@@ -346,6 +347,7 @@ final class EnvPlan {
     cause: EnvCause.fromJson(j['cause']),
     warnings: _textList(j['warnings']),
     createdUnix: _int(j, 'created_unix'),
+    diff: _envDiff(j['diff']),
   );
   final int schema, id;
   final int? parent;
@@ -360,6 +362,32 @@ final class EnvPlan {
   final EnvCause cause;
   final List<String> warnings;
   final int createdUnix;
+
+  /// The plan as §9.5 lines: drift fixes (`~`), new requirements (`+`), what stays (`=`).
+  final List<EnvDiffLine> diff;
+
+  /// This plan with [lines] as its diff (the message carries it beside the plan).
+  EnvPlan withDiff(List<EnvDiffLine> lines) => lines.isEmpty || diff.isNotEmpty
+      ? this
+      : EnvPlan(
+          schema: schema,
+          id: id,
+          parent: parent,
+          request: request,
+          assignRev: assignRev,
+          planRev: planRev,
+          isolation: isolation,
+          steps: steps,
+          unchanged: unchanged,
+          blocked: blocked,
+          options: options,
+          needsGate: needsGate,
+          summary: summary,
+          cause: cause,
+          warnings: warnings,
+          createdUnix: createdUnix,
+          diff: lines,
+        );
 
   /// Step [id], if the plan has it.
   EnvStep? step(String id) => steps.where((s) => s.id == id).firstOrNull;
@@ -504,6 +532,7 @@ final class EnvGate {
     this.secrets = const [],
     this.isolation = const EnvIsolation(),
     this.decisions = const [],
+    this.diff = const [],
   });
   factory EnvGate.fromJson(Map<String, dynamic> j) => EnvGate(
     gate: _str(j, 'gate', 'G3'),
@@ -517,6 +546,7 @@ final class EnvGate {
     secrets: _textList(j['secrets']),
     isolation: EnvIsolation.fromJson(j['isolation']),
     decisions: [for (final d in _objects(j, 'decisions')) AssignGateDecision.fromJson(d)],
+    diff: _envDiff(j['diff']),
   );
   final String gate, request;
   final int? plan;
@@ -527,6 +557,9 @@ final class EnvGate {
   final List<String> needsApproval, secrets;
   final EnvIsolation isolation;
   final List<EnvGateDecision> decisions;
+
+  /// The plan as §9.5 lines (the environment diff).
+  final List<EnvDiffLine> diff;
 
   bool get awaiting => status == 'awaiting';
   bool get approved => status == 'approved';
@@ -751,7 +784,7 @@ EngineMessage? _envMessage(String type, Map<String, dynamic> j) => switch (type)
   ),
   'env_plan' => EnvPlanMessage(
     req: _optStr(j, 'req'),
-    plan: j['plan'] is Map ? EnvPlan.fromJson(_object(j, 'plan')) : null,
+    plan: j['plan'] is Map ? EnvPlan.fromJson(_object(j, 'plan')).withDiff(_envDiff(j['diff'])) : null,
     dryRun: _bool(j, 'dry_run'),
     gate: _str(j, 'gate', 'none'),
     steps: _envSteps(j),

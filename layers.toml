@@ -28,6 +28,7 @@ nasaq-mimar = 4
 nasaq-planner = 4
 nasaq-assign = 5
 nasaq-muassis = 6
+nasaq-existing = 6       # existing projects: reconcile, adoption, the flow and history (ADR 0023)
 nasaq-tools = 7          # execution prototype; re-planned with L7
 nasaq-agent-runtime = 7  # execution prototype; becomes the role runner's base
 nasaq-cli = 8

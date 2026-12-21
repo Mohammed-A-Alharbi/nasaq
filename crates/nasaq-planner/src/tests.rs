@@ -114,12 +114,7 @@ impl Project {
             })
             .unwrap();
         let mode = if mode == PlanningMode::Auto { PlanningMode::Mujaz } else { mode };
-        store
-            .save_classification(
-                id,
-                &Classification { classification: 1, size: Size::S, risk, kind: ChangeType::Change, mode, why: vec![] },
-            )
-            .unwrap();
+        store.save_classification(id, &Classification::new(Size::S, risk, ChangeType::Change, mode, vec![])).unwrap();
     }
 
     async fn plan(&self, model: Arc<Fake>, input: Value) -> StageOutcome {
@@ -297,6 +292,83 @@ async fn a_second_request_is_a_delta_patch_and_proposals_wait_for_acceptance() {
     assert_eq!(diff.superseded[0].code, "1.1.1.2");
     assert_eq!(prop.accepted_rev, Some(3));
     assert!(propose::reject(p.root(), "P-0001", None, "user:mo", &|_| {}).is_err(), "already decided");
+}
+
+#[tokio::test]
+async fn a_fast_lane_hotfix_delta_is_approved_by_policy_and_a_normal_one_waits() {
+    let p = Project::new(true);
+    p.request("REQ-0001", PlanningMode::Lamha, SubmitterKind::Human, Risk::Low);
+    // Rev 1: one medium-risk brick, approved by a person; it is building now.
+    p.plan(
+        Fake::new(vec![plan_json(vec![brick("b1", "medium", "review", &[])], false)]),
+        json!({ "request": "REQ-0001" }),
+    )
+    .await;
+    gate::decide(
+        p.root(),
+        gate::Decide {
+            decision: nasaq_mimar::Decision::Approve,
+            request: None,
+            comment: None,
+            patch: None,
+            by: "user:mo",
+        },
+        &|_| {},
+    )
+    .unwrap();
+    let store = PlanStore::new(p.root());
+    let mut live = store.live().unwrap().unwrap();
+    live.find_mut("1.1.1.1").unwrap().status = nasaq_mimar::Status::Building;
+    live.meta.created_unix = 0;
+    store.save_revision(live, None).unwrap();
+    let fix = |touch: &str, risk: &str| {
+        json!({ "summary": "Fix the empty password crash", "rationale": "r", "ops": [{ "op": "add", "parent": "1.1.1", "ref": "x",
+        "code": null, "node": { "type": "brick", "title": "Reject empty passwords", "kind": "code",
+        "deliverable": "Validation", "acceptance": [{ "text": "empty gets 400", "check": "cargo test" }], "touches": [touch],
+        "risk": risk, "human_gate": "review", "estimate": { "ai_turns": 10, "review_min": 10, "human_hours": 0, "confidence": "high" } } }] })
+    };
+    let lane = |id: &str, l: nasaq_intake::model::Lane| {
+        let s = Store::new(p.root());
+        let mut c = s.load_classification(id).unwrap().unwrap();
+        c.kind = ChangeType::Hotfix;
+        c.lane = l;
+        s.save_classification(id, &c).unwrap();
+    };
+
+    p.request("REQ-0002", PlanningMode::Lamha, SubmitterKind::Human, Risk::Medium);
+    lane("REQ-0002", nasaq_intake::model::Lane::Fast);
+    let out = p.plan(Fake::new(vec![fix("src/b1.rs", "medium")]), json!({ "request": "REQ-0002" })).await;
+    assert!(matches!(out, StageOutcome::Done { .. }), "{out:?}");
+    let g = gate::view(p.root(), "REQ-0002").unwrap();
+    assert!(g.auto && g.status == GateStatus::Approved, "{g:?}");
+    assert!(g.decisions[0].comment.starts_with("Hotfix fast lane"), "{:?}", g.decisions);
+    let d = g.delta.as_ref().unwrap();
+    assert_eq!((d.from, d.diff.added.len()), (2, 1));
+    assert!(d.fast_lane.eligible);
+    // The new brick overlaps 1.1.1.1, which is building: the dependency is added.
+    let imp = impact::load(p.root(), "REQ-0002").unwrap().unwrap();
+    assert_eq!(imp.conflicts.len(), 1);
+    assert!(imp.conflicts[0].applied);
+    assert_eq!(store.live().unwrap().unwrap().find("1.1.1.2").unwrap().depends_on, ["1.1.1.1"]);
+    assert!(imp.stories.iter().any(|s| s.code == "1.1.1"), "{imp:?}");
+    assert!(p.kinds().contains(&"plan.conflict".to_string()) && p.kinds().contains(&"plan.impact".to_string()));
+
+    // The same hotfix in the normal lane waits for a person; so does one in the fast lane once the
+    // owner turns the lane off.
+    p.request("REQ-0003", PlanningMode::Lamha, SubmitterKind::Human, Risk::Medium);
+    lane("REQ-0003", nasaq_intake::model::Lane::Normal);
+    p.plan(Fake::new(vec![fix("src/c.rs", "medium")]), json!({ "request": "REQ-0003" })).await;
+    let g = gate::view(p.root(), "REQ-0003").unwrap();
+    assert_eq!(g.status, GateStatus::Awaiting);
+    assert!(!g.delta.unwrap().fast_lane.eligible);
+    p.request("REQ-0004", PlanningMode::Lamha, SubmitterKind::Human, Risk::Medium);
+    lane("REQ-0004", nasaq_intake::model::Lane::Fast);
+    std::fs::create_dir_all(p.root().join(".nasaq")).unwrap();
+    std::fs::write(p.root().join(".nasaq/project.toml"), "[fast_lane]\nenabled = false\n").unwrap();
+    p.plan(Fake::new(vec![fix("src/d.rs", "medium")]), json!({ "request": "REQ-0004" })).await;
+    let g = gate::view(p.root(), "REQ-0004").unwrap();
+    assert_eq!(g.status, GateStatus::Awaiting, "{g:?}");
+    assert!(g.delta.unwrap().fast_lane.why.contains(&"[fast_lane] enabled = false".to_string()));
 }
 
 #[tokio::test]

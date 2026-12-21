@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
+import '../../state/history_model.dart';
 import '../../state/plan_model.dart';
 import '../../state/workspace_session.dart';
 import '../context.dart';
@@ -9,6 +10,7 @@ import '../widgets/mark.dart';
 import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
 import 'capabilities_view.dart' show TagChip;
+import 'history_bar.dart';
 import 'intake_widgets.dart' show InlineNote, RequestStatusChip;
 import 'plan_gate.dart';
 import 'plan_panel.dart';
@@ -45,21 +47,54 @@ class _PlanViewState extends State<PlanView> {
   int? _viewRev;
   PlanDiff? _compare;
 
+  /// Canvas C7: the time scrubber is open, and the plan revision it last showed.
+  bool _history = false;
+  int? _scrubRev;
+
   WorkspaceSession get session => widget.session;
   PlanModel get model => session.plan;
+  HistoryModel get history => session.history;
 
   @override
   void initState() {
     super.initState();
     _selected = model.takeReveal() ?? _selected;
     model.addListener(_onModel);
+    history.addListener(_onHistory);
   }
 
   @override
   void dispose() {
     model.removeListener(_onModel);
+    history.removeListener(_onHistory);
     _fit.dispose();
     super.dispose();
+  }
+
+  /// Follows the scrubber: the plan revision current at the moment picked, read only.
+  void _onHistory() {
+    if (!mounted || !_history) return;
+    final rev = history.scrubbing ? history.stateAt?.planRev : null;
+    if (history.scrubbing && history.stateAt == null) return;
+    if (rev == _scrubRev) return;
+    _scrubRev = rev;
+    _compare = null;
+    if (rev == null) {
+      setState(() => _viewRev = null);
+    } else {
+      _pickRev(rev);
+    }
+  }
+
+  void _toggleHistory() {
+    setState(() => _history = !_history);
+    if (_history) {
+      if (history.items == null) history.load();
+    } else {
+      history.scrubTo(null);
+      _scrubRev = null;
+      setState(() => _viewRev = null);
+    }
   }
 
   /// Takes a node another view asked to show (the Assignment view's *Open in Plan*).
@@ -99,7 +134,30 @@ class _PlanViewState extends State<PlanView> {
     setState(() => _viewRev = rev);
   }
 
+  /// Compares any two revisions of the plan, MIMAR+ or the environment (`compare_revisions`): a
+  /// plan comparison is drawn on the canvas, the others in a card.
+  Future<void> _openHistoryCompare() async {
+    final picked = await askRevisionCompare(context, history);
+    if (picked == null || !mounted) return;
+    final (kind, from, to) = picked;
+    final err = await history.compareRevisions(kind, from, to);
+    if (!mounted) return;
+    if (err != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
+    if (kind == 'plan') {
+      final diff = history.compare!.planDiff;
+      history.closeCompare();
+      await _pickRev(to);
+      if (mounted) setState(() => _compare = diff);
+    }
+  }
+
   Future<void> _openCompare() async {
+    if (history.supported && history.items != null && history.items!.isNotEmpty) {
+      return _openHistoryCompare();
+    }
     final revs = model.revisions ?? const <PlanRevision>[];
     if (revs.length < 2) return;
     final picked = await showDialog<(int, int)>(
@@ -134,8 +192,21 @@ class _PlanViewState extends State<PlanView> {
     final run = session.stageRuns[planStageId];
     return LayoutBuilder(
       builder: (context, box) {
+        final other = history.compare;
         final top = <Widget>[
           _header(context, shown, plan != null),
+          if (plan != null && history.facets != null && !readOnly) ...[
+            const SizedBox(height: NasaqSpace.s2),
+            FacetFilterBar(model: history),
+          ],
+          if (_history) ...[
+            const SizedBox(height: NasaqSpace.s3),
+            TimeScrubber(model: history, onClose: _toggleHistory),
+          ],
+          if (other != null && other.kind != 'plan') ...[
+            const SizedBox(height: NasaqSpace.s3),
+            RevisionCompareCard(compare: other, onClose: history.closeCompare),
+          ],
           if (model.planError != null && current == null) ...[
             const SizedBox(height: NasaqSpace.s3),
             InlineNote(model.planError!),
@@ -168,7 +239,7 @@ class _PlanViewState extends State<PlanView> {
               onPreview: (d) => setState(() => _compare = d),
             ),
           ],
-          if (readOnly) ...[
+          if (readOnly && !_history) ...[
             const SizedBox(height: NasaqSpace.s3),
             _ReadOnlyBanner(
               rev: _viewRev!,
@@ -311,7 +382,15 @@ class _PlanViewState extends State<PlanView> {
               ),
             ),
           ),
-        if (revs.length >= 2)
+        if (history.supported && (history.items?.isNotEmpty ?? true))
+          FilterChip(
+            key: const ValueKey('toggle-history'),
+            avatar: NasaqIcon('clock', size: 14, color: t.text),
+            label: Text(s.showHistory),
+            selected: _history,
+            onSelected: (_) => _toggleHistory(),
+          ),
+        if (revs.length >= 2 || (history.items?.isNotEmpty ?? false))
           TextButton.icon(
             key: const ValueKey('compare-revs'),
             onPressed: _openCompare,
@@ -355,6 +434,8 @@ class _PlanViewState extends State<PlanView> {
         ? _selected
         : null;
     final marks = _compare?.marks ?? const <String, String>{};
+    // The filters describe the live plan's bricks; an older revision is drawn whole.
+    final dimmed = readOnly ? const <String>{} : dimmedCodes(plan, history.matching);
     final tree = Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -369,6 +450,7 @@ class _PlanViewState extends State<PlanView> {
               collapsed: _collapsed,
               selected: selected,
               marks: marks,
+              dimmed: dimmed,
               onSelect: (c) => setState(() => _selected = c),
               onToggle: _toggle,
             )
@@ -380,6 +462,7 @@ class _PlanViewState extends State<PlanView> {
               selected: selected,
               showDeps: _deps,
               marks: marks,
+              dimmed: dimmed,
               readOnly: readOnly,
               fitSignal: _fit,
               onSelect: (c) => setState(() => _selected = c),

@@ -7,6 +7,7 @@ import '../context.dart';
 import '../widgets/mark.dart';
 import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
+import 'existing_widgets.dart' show AssignDeltaSection;
 import 'intake_widgets.dart' show InlineNote, agoUnix;
 import 'plan_view.dart' show PlanCard, askSendBackComment;
 import 'plan_widgets.dart';
@@ -179,6 +180,7 @@ class _AssignGateCardState extends State<AssignGateCard> {
           ),
           const SizedBox(height: NasaqSpace.s2),
           summary,
+          if (gate?.delta != null && (awaiting || gate!.auto)) AssignDeltaSection(delta: gate!.delta!),
           if (awaiting) ...[
             if (blocked.isNotEmpty && !model.staging) ...[
               const SizedBox(height: NasaqSpace.s3),

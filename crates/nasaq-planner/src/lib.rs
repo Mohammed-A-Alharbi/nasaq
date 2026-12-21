@@ -10,6 +10,7 @@
 
 mod draft;
 pub mod gate;
+pub mod impact;
 mod prompt;
 pub mod propose;
 pub mod questions;

@@ -29,7 +29,7 @@ handling and rendering (highlighting, Markdown, PDF pages).
   *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
   system folder dialog (`file_selector`), and typing or pasting a path still works, *Remove from list* (the folder is not touched).
 - **Workspace**, one engine per project, laid out like an editor:
-  - **Start sidebar**: Chat and the views (Board, Requests, Plan, Assignment, Environment, Roles, Activity, Skills, Capabilities, Rules, Settings), then
+  - **Start sidebar**: Chat and the views (Board, Adopt while the folder isn't a NASAQ project, Requests, Plan, Assignment, Environment, Roles, Activity, Skills, Capabilities, Rules, Settings), then
     **Files**, the project folder as a tree from `list_dir`. Folders open on demand (one level per
     request), folders first; entries the project's `.gitignore` leaves out are dimmed and italic,
     secret files (per the permission rules) have a lock and never open, links are marked.
@@ -264,6 +264,48 @@ handling and rendering (highlighting, Markdown, PDF pages).
       shows *Resume setup*. At the end the readiness report lists each requirement, its status and
       evidence, and the project shows *Ready*. *Environment files* shows `env.toml`, `env.lock` and
       the container definition.
+  - **Existing projects and adoption** (pipeline.md §9, §14 C7; engine-protocol.md
+    § Existing projects):
+    - **Project status** on the Board (`reconcile`, which changes nothing): Git (branch, short `HEAD`,
+      ahead/behind its upstream), uncommitted changes, the live plan, bricks in flight, drift from
+      `env.lock` and stale assignments, *Ready* or *Needs a look*, what deserves a look first, and the
+      lists behind each fact under *Show details*; *Check again* reconciles again, and it refreshes on
+      `flow.finished`, `adopt.applied`, `gate.decided` and new revisions. An engine without
+      `reconcile` shows nothing.
+    - **Adopt this repository**: a folder that isn't a NASAQ project yet gets the offer on the Board
+      and an *Adopt* view in the sidebar (only then). *Discover repository* (`adopt_discover`) shows
+      what was found without running anything: languages with their share, build systems, package
+      managers, test commands and the file they came from, the layout, major areas, instruction files
+      and README, lines that try to instruct an AI (listed, never followed), CI and its jobs, the
+      names in `.env.example` (names only), Git, and runtimes and tools. The proposed `NASAQ.md` opens
+      in an editor (Mono, left to right) with *Preview* (the Markdown renderer of the file preview),
+      followed by what approval writes and the first plan's pillars. *Approve adoption* or, once
+      edited, *Approve with my edits* (`decide_adopt` with `nasaq_md`), *Approve the original draft*,
+      *Undo my edits*, and *Cancel adoption* after a confirmation. A green line says nothing in the
+      repository changes before approval. `conflict` (the repository changed since discovery) shows
+      what changed with *Discover again*; `not_allowed` says an agent can't approve its own
+      adoption. `adopted` shows the files written and the baseline commit, then the plan, requests
+      and environment are read again.
+    - **Requests on an existing project**: the request shows its change type, lane (*Fast lane* /
+      *Normal lane*) with why, who decided the type (the rules or a model), the plan nodes it matches
+      (a click opens the Plan at the node), and its **Impact** (`get_impact`): affected pillars,
+      features, stories and bricks with why, files and contracts (Mono), and conflicts with bricks in
+      flight, each with its overlap and resolution (*Now waits for 1.1.1.2*, *Waits for you at G1*).
+      **Run to ready** (`run_flow`) shows each stage as it runs (`flow_step`): outcome, time, time in
+      models, cost and its gate (*Approved by policy* or waiting), stages not reached, the totals, and
+      where it stopped with *Review G1/G2/G3*.
+    - **Delta gates**: G1 on a delta revision shows what changed since the base (the tree diff, open
+      conflicts, the fast-lane check); G2 the added cost, the estimate, new, changed and reassigned
+      bricks and new requirements; G3 the environment diff line by line (`~` drift, `+` new, `=`
+      unchanged).
+    - **History (canvas C7)** in the Plan view: *History* opens a time scrubber over the project's
+      moments (`history`: requests, plan, MIMAR+ and environment revisions, gates, readiness, flows),
+      marked by kind, that runs right to left in Arabic; picking a moment reads `history_at` and shows
+      the plan revision current then (read only) with each gate's decision then; *Back to now*.
+      *Compare revisions* compares any two revisions of the plan (marked on the canvas), MIMAR+ (the
+      assignment diff) or the environment (steps added and removed, changed fields side by side)
+      with `compare_revisions`. Filters from `plan_facets` (state, pillar, role, model, route, wave,
+      risk, each value with its count) fade the bricks they leave out on the plan and waves canvases.
   - **Roles** (pipeline.md §15.1): one card per role from `list_roles`, in order, with its name in
     the app's language and its purpose; the model it is *set to* (`provider:model` or `route:<name>`)
     and where (*This project*, *Your defaults*, *Role default*); the model it *uses now* and the route it
@@ -411,8 +453,13 @@ environment commands once G2 approves MIMAR+ (thirteen steps; Node fails once wi
 passes on retry, Rust is a guided install, `FAKE_NASAQ_RUST=1` has it installed, the Supabase
 connection needs its key from Connections, Postgres needs Docker; `FAKE_NASAQ_NO_DOCKER=1` has no
 Docker, `FAKE_NASAQ_CONTAINER=1` has MIMAR+ ask for a container, which then blocks G3 with the
-options) (`tool/fake_requests.dart`, `tool/fake_planning.dart`, `tool/fake_assign.dart` and
-`tool/fake_env.dart`, the same code the tests use), keeps the layout
+options), and the existing-project commands: a project with brick 1.1.1.2 building, one stale
+assignment, Node drifted from `env.lock` and two uncommitted changes; REQ-0003, a hotfix that runs
+to ready on the fast lane, and REQ-0004, a new feature whose delta conflicts with the building brick
+and stops at G1; a history of fourteen moments. `FAKE_NASAQ_ADOPT=1` opens the folder as a
+repository to adopt, and `FAKE_NASAQ_ADOPT_CONFLICT=1` has approving find it changed once
+(`tool/fake_requests.dart`, `tool/fake_planning.dart`, `tool/fake_assign.dart`, `tool/fake_env.dart`
+and `tool/fake_existing.dart`, the same code the tests use), keeps the layout
 in `.nasaq/canvas/layout.json`, and implements `project list | new | add | remove`. A message containing `fail` fails,
 `retry` shows a retry, `slow` streams slowly. Projects it creates live in `FAKE_NASAQ_HOME`
 (default: the temp folder); `FAKE_NASAQ_DISCONNECTED=1` starts without a provider to show onboarding.
@@ -515,20 +562,24 @@ lib/
   brand/                  copy of brand/flutter/nasaq_theme.dart (keep in step with brand/)
   engine/                 protocol.dart (typed messages and commands; protocol_intake.dart for Istilam,
                           protocol_plan.dart for Al-Mukhattit, protocol_assign.dart for Al-Muwazzi,
-                          protocol_env.dart for Al-Muassis),
+                          protocol_env.dart for Al-Muassis, protocol_existing.dart for existing
+                          projects, adoption and the history),
                           engine_link.dart (interface,
                           reply routing by req), engine_process.dart (child process, engine lookup),
                           projects_cli.dart (nasaq project …)
   state/                  settings.dart, projects_model.dart, setup_model.dart, intake_model.dart (requests,
                           sources, G0 gates), plan_model.dart (plan, revisions, edits, proposals, G1),
                           assign_model.dart (MIMAR+, revisions, pins, options, stale, G2), env_model.dart
-                          (detection, environment plan, journal, G3, apply, readiness), workspace_session.dart (the reducer), chat_items.dart
+                          (detection, environment plan, journal, G3, apply, readiness), existing_model.dart (reconcile,
+                          impact, flows, adoption), history_model.dart (timeline, state at a moment,
+                          compare, facets and filters), workspace_session.dart (the reducer), chat_items.dart
   l10n/strings.dart       English and Arabic side by side
   ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, plan, assignment, environment, roles,
                           activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets
-tool/                     fake_engine.dart (with fake_requests.dart, fake_planning.dart, fake_assign.dart, fake_env.dart), drive_main.dart
+tool/                     fake_engine.dart (with fake_requests.dart, fake_planning.dart, fake_assign.dart, fake_env.dart,
+                          fake_existing.dart), drive_main.dart
 test/                     unit and widget tests
 ```
 

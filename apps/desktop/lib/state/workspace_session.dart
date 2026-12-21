@@ -9,6 +9,8 @@ import 'chat_items.dart';
 import 'intake_model.dart';
 import 'assign_model.dart';
 import 'env_model.dart';
+import 'existing_model.dart';
+import 'history_model.dart';
 import 'plan_model.dart';
 import 'setup_model.dart';
 
@@ -225,6 +227,44 @@ class WorkspaceSession extends ChangeNotifier {
   /// The project's environment (Al-Muassis): detection, the environment plan and its journal, G3,
   /// apply runs and readiness, over this engine; its changes notify this session too.
   late final env = EnvModel(_request, onGate: (g) => _alert(EnvGateAlert(g)))..addListener(_notify);
+
+  /// The project as it is now (reconcile), each request's impact, `run_flow` runs and the adoption
+  /// of a folder that isn't a NASAQ project yet, over this engine; its changes notify this session.
+  late final existing = ExistingModel(_request, onAdopted: (_) => _afterAdopt(), onFlowEnded: _afterFlow)
+    ..addListener(_notify);
+
+  /// Canvas C7: the history, the time scrubber, revision compare and the facet filters, over this
+  /// engine; its changes notify this session too.
+  late final history = HistoryModel(_request)..addListener(_notify);
+
+  /// After an adoption the folder is a project: read its plan, assignment and environment.
+  void _afterAdopt() {
+    plan
+      ..load()
+      ..refreshRevisions();
+    intake.refreshTasks();
+    env
+      ..load()
+      ..loadGate()
+      ..loadReadiness();
+    refreshStages();
+  }
+
+  /// After a flow every stage it ran has a new state: read the gates and the request again.
+  void _afterFlow(FlowRun flow) {
+    plan
+      ..load()
+      ..loadGate(request: flow.request);
+    assign
+      ..load()
+      ..loadGate();
+    env
+      ..load()
+      ..loadGate()
+      ..loadReadiness();
+    intake.loadTask(flow.request);
+  }
+
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -502,6 +542,8 @@ class WorkspaceSession extends ChangeNotifier {
           plan.onEvent(m.item);
           assign.onEvent(m.item);
           env.onEvent(m.item);
+          existing.onEvent(m.item);
+          history.onEvent(m.item);
         }
       case StagesMessage():
         stages = m.items;
@@ -587,12 +629,23 @@ class WorkspaceSession extends ChangeNotifier {
           EnvFilesMessage() ||
           EnvDriftMessage():
         env.apply(m);
+      case ReconcileMessage() ||
+          ClassificationMessage() ||
+          ImpactMessage() ||
+          FlowStepMessage() ||
+          FlowMessage() ||
+          AdoptProposalMessage() ||
+          AdoptedMessage():
+        existing.apply(m);
+      case TimelineMessage() || HistoryStateMessage() || RevisionCompareMessage() || PlanFacetsMessage():
+        history.apply(m);
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
       case ErrorMessage():
         plan.apply(m);
         assign.apply(m);
         env.apply(m);
+        existing.apply(m);
       case OkMessage() || UnknownMessage():
         break;
     }
@@ -1142,6 +1195,12 @@ class WorkspaceSession extends ChangeNotifier {
       ..removeListener(_notify)
       ..dispose();
     env
+      ..removeListener(_notify)
+      ..dispose();
+    existing
+      ..removeListener(_notify)
+      ..dispose();
+    history
       ..removeListener(_notify)
       ..dispose();
     super.dispose();

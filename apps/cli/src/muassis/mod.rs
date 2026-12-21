@@ -241,7 +241,7 @@ pub fn steps_value(root: &Path, plan: &EnvPlan) -> Value {
 /// The `env_plan` message for `plan` (or none).
 pub fn plan_value(root: &Path, plan: Option<&EnvPlan>, dry_run: bool) -> Value {
     let Some(plan) = plan else {
-        return json!({ "type": "env_plan", "plan": null, "dry_run": dry_run, "gate": "none", "steps": [] });
+        return json!({ "type": "env_plan", "plan": null, "dry_run": dry_run, "gate": "none", "steps": [], "diff": [] });
     };
     let gate = if dry_run {
         "none".to_string()
@@ -251,6 +251,7 @@ pub fn plan_value(root: &Path, plan: Option<&EnvPlan>, dry_run: bool) -> Value {
     json!({
         "type": "env_plan", "plan": plan, "dry_run": dry_run, "gate": gate,
         "steps": if dry_run { json!([]) } else { steps_value(root, plan) },
+        "diff": nasaq_muassis::plan::diff_lines(plan),
     })
 }
 

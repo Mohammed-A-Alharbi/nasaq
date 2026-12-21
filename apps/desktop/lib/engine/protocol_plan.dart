@@ -728,6 +728,7 @@ final class PlanGate {
     this.status = 'none',
     this.auto = false,
     this.decisions = const [],
+    this.delta,
   });
   factory PlanGate.fromJson(Map<String, dynamic> j) => PlanGate(
     gate: _str(j, 'gate', 'G1'),
@@ -736,12 +737,16 @@ final class PlanGate {
     status: _str(j, 'status', 'none'),
     auto: _bool(j, 'auto'),
     decisions: [for (final d in _objects(j, 'decisions')) PlanGateDecision.fromJson(d)],
+    delta: PlanGateDelta.parse(j['delta']),
   );
   final String gate, request;
   final int? rev;
   final String status;
   final bool auto;
   final List<PlanGateDecision> decisions;
+
+  /// What a delta revision changes (null for a first revision).
+  final PlanGateDelta? delta;
 
   bool get awaiting => status == 'awaiting';
 }

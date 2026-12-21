@@ -11,10 +11,13 @@
 
 pub mod chunk;
 pub mod classify;
+pub mod discover;
+pub mod lane;
 pub mod model;
 pub mod reader;
 pub mod search;
 pub mod stage;
+pub mod state;
 pub mod store;
 pub mod suspicious;
 pub mod text;
@@ -23,9 +26,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
+pub use lane::FastLaneSettings;
 pub use model::*;
 pub use reader::{Gate, GateAnswer, GateItem, Later, ModelPlan, PageOut, ReadJob, ReadOut, Reader};
-pub use stage::{Istilam, approve};
+pub use stage::{Classifier, Istilam, TypeAnswer, approve};
+pub use state::{ProjectKind, ProjectState, Snapshot};
 pub use store::{ReadText, Store};
 
 /// Why an intake operation failed.

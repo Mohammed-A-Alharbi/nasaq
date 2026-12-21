@@ -160,11 +160,11 @@ milestones:
     goal: New tasks on existing projects, and adopting unknown repositories safely.
     exit: A hotfix reaches ready in under a minute; an unknown repo is adopted with no file changed before approval.
     items:
-      - { title: "Reconcile and drift check", status: in_progress, note: "Drift (env.lock vs this computer) done in M6: `nasaq env drift`, `env_drift`; reconcile is still to do" }
-      - { title: "Change classification, impact analysis, conflict check", status: todo }
-      - { title: "Delta planning, delta assignment, environment diff", status: todo }
-      - { title: "Adoption of unknown repositories", status: todo }
-      - { title: "Canvas C7: time scrubber, revision compare, filters", status: todo }
+      - { title: "Reconcile and drift check", status: done, note: "nasaq-existing (L6): Git, plan, bricks in flight with touch sets, stale assignments, env drift; read-only; first step of intake; `nasaq reconcile`, `reconcile` (ADR 0023)" }
+      - { title: "Change classification, impact analysis, conflict check", status: done, note: "Rules first with reasons; the istilam role only for undecided types on existing projects when privacy allows; impact from plan, touch sets and the code map; conflicts become a dependency or wait at G1" }
+      - { title: "Delta planning, delta assignment, environment diff", status: done, note: "Validator E10 enforces the delta rules; G1 tree diff, G2 added cost and new requirements, G3 diff lines with drift fixes first; `run_flow`/`nasaq flow`; hotfix fast lane ready in 6.8 s in a real run (3.6 s model)" }
+      - { title: "Adoption of unknown repositories", status: done, note: "Read-only discovery (whole-tree hash unchanged, .git included), proposal in the data folder, G1 by a person, baseline commit of NASAQ's files only, environment planned not installed; real run on a public repo" }
+      - { title: "Canvas C7: time scrubber, revision compare, filters", status: done, note: "Desktop: plan-as-of scrubber (right to left in Arabic), compare any two plan, MIMAR+ or environment revisions, facet filters on plan and waves; plus the project status card, adoption view, request impact and Run to ready" }
 
   - id: M8
     title: "Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)"

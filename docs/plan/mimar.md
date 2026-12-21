@@ -385,6 +385,7 @@ as a draft and never becomes the live plan. Rule IDs are stable so tools and the
 | `E07` | The gate is at least the minimum for the Brick's risk (§4) |
 | `E08` | Every Pillar except Asas links an Outcome, and every Outcome is linked |
 | `E09` | Frozen Bricks (dispatched or later) are unchanged by the patch |
+| `E10` | Delta rules: a node newly `superseded` has a reason (its children inherit it); a superseded node never comes back; `follows` names a Brick that was frozen in the previous revision |
 
 **Warnings**
 

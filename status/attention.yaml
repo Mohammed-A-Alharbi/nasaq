@@ -307,3 +307,30 @@ items:
       decide: (1) auto-delivery off: every run waits for G4 before it changes your branch; (2) review
       capacity 90 minutes a day, which paces how many bricks wait for you at once; (3) when the project
       has a GitHub remote, G4 offers "open a pull request" first and "merge locally" second.
+  - id: A23
+    kind: decision
+    priority: medium
+    status: open
+    title: "M7: fast-lane limits, adoption and the istilam model call"
+    detail: >-
+      Defaults to confirm or change (ADR 0023). A hotfix takes the fast lane only on a ready
+      project, at lamha, with risk not high, submitted by a person; policy then approves G1 for at
+      most 3 added or changed bricks with no supersede or approval gate, G2 for at most $0.50
+      added, and G3 only when nothing new is installed or connected (`[fast_lane]` in
+      .nasaq/project.toml; `enabled = false` turns it off, `agents = true` lets agents use it).
+      Conflicts with bricks in flight become a dependency on their own (`[delta] conflicts = "ask"`
+      makes G1 wait). Adoption is approved at G1 by a person only, keeps the proposal in NASAQ's
+      data folder, commits a baseline of only NASAQ's files with the repository's hooks off (and
+      NASAQ's Git identity when there is none), and plans the environment without installing it.
+      On a planned project, a request that no rule can type makes one small call to the istilam
+      role (route fast) when the model is local or the privacy setting is allow.
+  - id: A24
+    kind: action
+    priority: medium
+    status: open
+    title: "M7 exit check on clean Windows 11 and Ubuntu"
+    detail: >-
+      On this PC the hotfix fast lane reached ready in 6.8 s (3.6 s in the model), and adopting
+      is-odd from GitHub left its whole tree, .git included, unchanged before approval. Run `nasaq
+      flow "Fix …"` on a ready project, and `nasaq adopt` then `nasaq adopt approve` on a repository
+      you know, on a clean Windows 11 and an Ubuntu LTS machine.

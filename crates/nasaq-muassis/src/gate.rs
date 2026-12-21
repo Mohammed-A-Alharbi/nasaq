@@ -70,6 +70,8 @@ pub struct View {
     pub secrets: Vec<String>,
     pub isolation: Option<IsolationChoice>,
     pub decisions: Vec<Decided>,
+    /// The plan as diff lines (pipeline.md §9.5).
+    pub diff: Vec<crate::model::DiffLine>,
 }
 
 /// The request G3 entries are filed under (`env` without a MIMAR+).
@@ -110,6 +112,7 @@ pub fn view(root: &Path) -> Result<View, EnvError> {
             secrets: Vec::new(),
             isolation: None,
             decisions: Vec::new(),
+            diff: Vec::new(),
         });
     };
     let (status, last) = status(root, &plan)?;
@@ -130,6 +133,7 @@ pub fn view(root: &Path) -> Result<View, EnvError> {
         secrets: plan.summary.secrets.clone(),
         isolation: Some(plan.isolation.clone()),
         decisions,
+        diff: crate::plan::diff_lines(&plan),
     })
 }
 

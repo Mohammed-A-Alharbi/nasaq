@@ -272,6 +272,40 @@ fn e09_frozen_bricks_stay_as_they_were() {
 }
 
 #[test]
+fn e10_delta_rules_reasons_no_revival_and_follows_only_frozen_bricks() {
+    let before = good();
+    let check = |after: &Plan| validate(after, Check { previous: Some(&before), ..Default::default() });
+    // Superseded without a reason; the children of a superseded node inherit its reason.
+    let mut after = good();
+    after.find_mut("1.1.1").unwrap().status = Status::Superseded;
+    after.find_mut("1.1.1.1").unwrap().status = Status::Superseded;
+    let r = check(&after);
+    let e10: Vec<_> = r.rule("E10").iter().map(|f| f.node.clone().unwrap()).collect();
+    assert_eq!(e10, ["1.1.1"], "only the top of the branch needs the reason: {r:?}");
+    after.find_mut("1.1.1").unwrap().superseded_reason = Some("Dropped".into());
+    assert!(check(&after).rule("E10").is_empty());
+    // A superseded node never comes back.
+    let mut gone = good();
+    gone.find_mut("1.1.1.2").unwrap().status = Status::Superseded;
+    gone.find_mut("1.1.1.2").unwrap().superseded_reason = Some("x".into());
+    let mut back = gone.clone();
+    back.find_mut("1.1.1.2").unwrap().status = Status::Ready;
+    let r = validate(&back, Check { previous: Some(&gone), ..Default::default() });
+    assert!(r.rule("E10")[0].message.contains("can't come back"), "{r:?}");
+    // `follows` only for frozen bricks.
+    let mut after = good();
+    after.find_mut("1.1.1.2").unwrap().follows = Some("1.1.1.1".into());
+    assert!(check(&after).rule("E10")[0].message.contains("follow only frozen"));
+    let mut done = good();
+    done.find_mut("1.1.1.1").unwrap().status = Status::Done;
+    let mut after = done.clone();
+    after.find_mut("1.1.1.2").unwrap().follows = Some("1.1.1.1".into());
+    assert!(validate(&after, Check { previous: Some(&done), ..Default::default() }).rule("E10").is_empty());
+    // Without a previous revision, nothing to compare.
+    assert!(run(&after).rule("E10").is_empty());
+}
+
+#[test]
 fn w01_review_minutes_and_the_hard_warning() {
     let mut p = good();
     p.find_mut("1.1.1.2").unwrap().estimate.as_mut().unwrap().review_min = 50;

@@ -18,6 +18,7 @@ import 'capabilities_view.dart' show TagChip;
 import 'intake_widgets.dart' show InlineNote;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show GateStatusChip;
+import 'history_bar.dart' show FacetFilterBar;
 
 /// Below this width the side panel goes under the waves instead of beside them.
 const _sideBySide = 900.0;
@@ -143,6 +144,10 @@ class _AssignViewState extends State<AssignView> {
         }
         final top = <Widget>[
           _header(context, shown, plus != null),
+          if (plus != null && session.history.facets != null) ...[
+            const SizedBox(height: NasaqSpace.s2),
+            FacetFilterBar(model: session.history),
+          ],
           if (model.loadError != null && current == null) ...[
             const SizedBox(height: NasaqSpace.s3),
             InlineNote(model.loadError!),
@@ -402,6 +407,13 @@ class _AssignViewState extends State<AssignView> {
       },
     };
     final stale = readOnly ? <String>{} : model.stale.toSet();
+    final keep = session.history.matching;
+    final dimmed = keep == null
+        ? const <String>{}
+        : {
+            for (final c in codes)
+              if (!keep.contains(c)) c,
+          };
     final waves = Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -426,6 +438,7 @@ class _AssignViewState extends State<AssignView> {
               selected: selected,
               showDeps: _deps,
               marks: marks,
+              dimmed: dimmed,
               readOnly: readOnly,
               fitSignal: _fit,
               onSelect: _select,

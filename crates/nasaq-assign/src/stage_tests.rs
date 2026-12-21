@@ -285,3 +285,54 @@ async fn too_large_bricks_send_the_plan_back() {
     );
     assert!(p.kinds().contains(&"assign.send_back".to_string()));
 }
+
+#[tokio::test]
+async fn a_fast_lane_delta_shows_what_it_adds_and_policy_approves_it_under_max_usd() {
+    let p = Project::new(human());
+    p.put_plan(crate::testkit::plan(), 1);
+    p.approve_g1(1);
+    p.assign(None).await;
+    let log = |_| {};
+    let ok = Decide { decision: Decision::Approve, comment: None, edits: None, by: "user:mo" };
+    edit::decide(p.root(), &Env, ok, &log).unwrap();
+    let first = p.current();
+    // The hotfix adds one brick; intake put the request in the fast lane.
+    let store = Store::new(p.root());
+    let mut c = nasaq_intake::Classification::new(
+        nasaq_intake::Size::S,
+        nasaq_intake::Risk::Low,
+        nasaq_intake::ChangeType::Hotfix,
+        nasaq_intake::PlanningMode::Lamha,
+        vec![],
+    );
+    c.lane = nasaq_intake::model::Lane::Fast;
+    store.save_classification("REQ-0001", &c).unwrap();
+    std::fs::create_dir_all(p.root().join(".nasaq")).unwrap();
+    std::fs::write(p.root().join(".nasaq/project.toml"), "[fast_lane]\nmax_usd = 100.0\n").unwrap();
+    let mut plan = crate::testkit::plan();
+    plan.find_mut("1.1.1").unwrap().children.push(crate::testkit::brick("1.1.1.4", &["src/fix.rs"]));
+    p.put_plan(plan.clone(), 2);
+    p.approve_g1(2);
+    p.assign(None).await;
+    let v = edit::gate_view(p.root(), &Env).unwrap();
+    assert!(v.auto && v.status == gate::Status::Approved, "{v:?}");
+    assert!(v.decisions.last().unwrap().comment.starts_with("Hotfix fast lane"));
+    let d = v.delta.unwrap();
+    assert_eq!(d.from, first.meta.rev);
+    assert_eq!(d.bricks.new, ["1.1.1.4"]);
+    assert_eq!(d.bricks.kept as usize, first.assignments.len());
+    assert!(d.added_usd > 0.0 && d.fast_lane.eligible, "{d:?}");
+    assert!(d.new_requirements.is_empty(), "{:?}", d.new_requirements);
+    assert!(p.kinds().contains(&"gate.decided".to_string()));
+    // Over max_usd, a person decides.
+    std::fs::write(p.root().join(".nasaq/project.toml"), "[fast_lane]\nmax_usd = 0.0\n").unwrap();
+    plan.find_mut("1.1.1").unwrap().children.push(crate::testkit::brick("1.1.1.5", &["src/fix2.rs"]));
+    p.put_plan(plan, 3);
+    p.approve_g1(3);
+    p.assign(None).await;
+    let v = edit::gate_view(p.root(), &Env).unwrap();
+    assert_eq!(v.status, gate::Status::Awaiting, "{v:?}");
+    let d = v.delta.unwrap();
+    assert_eq!(d.bricks.new, ["1.1.1.5"]);
+    assert!(d.fast_lane.why.iter().any(|w| w.contains("over $0.00")), "{:?}", d.fast_lane.why);
+}

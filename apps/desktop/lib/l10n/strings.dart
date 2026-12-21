@@ -2091,4 +2091,362 @@ class S {
 
   String get on => _('On', 'مفعّل');
   String get off => _('Off', 'متوقف');
+
+  // Existing projects (M7): reconcile
+  String get projectStatus => _('Project status', 'حالة المشروع');
+  String get projectIsReady => _('Ready', 'جاهز');
+  String get projectNotReady => _('Needs a look', 'يحتاج نظرة');
+  String checkedAgo(String when) => _('Checked $when', 'فُحص $when');
+  String get refreshStatus => _('Check the project again', 'فحص المشروع مجددًا');
+  String get detachedHead => _('detached HEAD', 'HEAD منفصل');
+  String aheadBehind(int ahead, int behind) => _(
+    [if (ahead > 0) '$ahead ahead', if (behind > 0) '$behind behind'].join(', '),
+    [if (ahead > 0) 'متقدّم بـ $ahead', if (behind > 0) 'متأخّر بـ $behind'].join('، '),
+  );
+  String get noGit => _('Not a Git repository', 'ليس مستودع Git');
+  String uncommittedCount(int n) => _(
+    n == 0 ? 'Nothing uncommitted' : (n == 1 ? '1 uncommitted change' : '$n uncommitted changes'),
+    n == 0 ? 'لا تغييرات غير محفوظة' : (n == 1 ? 'تغيير واحد غير محفوظ' : '$n تغييرات غير محفوظة'),
+  );
+  String get noLivePlan => _('No live plan', 'لا خطة سارية');
+  String livePlanRev(int rev, int bricks) =>
+      _('Plan rev $rev · $bricks bricks', 'الخطة: المراجعة $rev · $bricks لبنات');
+  String inFlightCount(int n) => _(
+    n == 0 ? 'No brick in flight' : (n == 1 ? '1 brick in flight' : '$n bricks in flight'),
+    n == 0 ? 'لا لبنات قيد التنفيذ' : (n == 1 ? 'لبنة واحدة قيد التنفيذ' : '$n لبنات قيد التنفيذ'),
+  );
+  String driftCount(int n) => _(
+    n == 0 ? 'No drift' : (n == 1 ? '1 drift from env.lock' : '$n drifts from env.lock'),
+    n == 0 ? 'لا انحراف' : (n == 1 ? 'انحراف واحد عن env.lock' : '$n انحرافات عن env.lock'),
+  );
+  String moreIssues(int n) => _('$n more', '$n أخرى');
+  String get issuesTitle => _('What deserves a look', 'ما يستحق نظرة');
+  String get uncommittedTitle => _('Uncommitted changes', 'تغييرات غير محفوظة');
+  String gitChange(String st) => switch (st) {
+    'modified' => _('Modified', 'معدَّل'),
+    'added' => _('Added', 'مضاف'),
+    'deleted' => _('Deleted', 'محذوف'),
+    'renamed' => _('Renamed', 'أُعيدت تسميته'),
+    'untracked' => _('Untracked', 'غير متتبَّع'),
+    'conflicted' => _('Conflict', 'تعارض'),
+    _ => st,
+  };
+  String get listTruncated => _('The list stops at 200.', 'تتوقف القائمة عند 200.');
+  String get inFlightTitle => _('Bricks in flight', 'لبنات قيد التنفيذ');
+  String get envDriftTitle => _('Drift from env.lock', 'الانحراف عن env.lock');
+  String get assignAgainTitle => _('Assign again', 'تحتاج إعادة توزيع');
+  String get notAProjectTitle => _('This folder isn\'t a NASAQ project yet', 'هذا المجلد ليس مشروع نسق بعد');
+  String get notAProjectLead => _(
+    'NASAQ can read the repository, describe what it finds and propose a NASAQ.md and a first plan for you to approve.',
+    'يستطيع نسق قراءة المستودع ووصف ما يجده واقتراح NASAQ.md وخطة أولى لتعتمدها.',
+  );
+  String get nothingChangesBeforeApproval => _(
+    'Nothing in the repository changes before you approve. The proposal is kept in NASAQ\'s data folder.',
+    'لا يتغيّر شيء في المستودع قبل أن تعتمد. يُحفظ الاقتراح في مجلد بيانات نسق.',
+  );
+  String get adoptRepository => _('Adopt this repository', 'اعتماد هذا المستودع في نسق');
+  String get adoptShort => _('Adopt', 'الاعتماد');
+
+  // Adoption
+  String get adoptLead => _(
+    'NASAQ looked at the files without running any of them. Check what it found, edit the NASAQ.md draft, then approve.',
+    'اطّلع نسق على الملفات دون تشغيل أي منها. راجع ما وجده، وعدّل مسودة NASAQ.md، ثم اعتمد.',
+  );
+  String get discoverTitle => _('Discover the repository', 'استكشاف المستودع');
+  String get discoverLead => _(
+    'Languages, build systems, test commands, layout, instruction files, CI and the names in .env.example. It takes a few seconds.',
+    'اللغات وأنظمة البناء وأوامر الاختبار والبنية وملفات التعليمات وCI والأسماء في .env.example. يستغرق ثوانيَ قليلة.',
+  );
+  String get discovering => _('Discovering…', 'جارٍ الاستكشاف…');
+  String get discoverRepository => _('Discover repository', 'استكشاف المستودع');
+  String get discoverAgain => _('Discover again', 'استكشاف مجددًا');
+  String get proposedNasaqMd => _('Proposed project rules', 'قواعد المشروع المقترحة');
+  String get editedByYou => _('Edited by you', 'عدّلتها أنت');
+  String get editDraft => _('Edit', 'تحرير');
+  String get previewDraft => _('Preview', 'معاينة');
+  String get nasaqMdExists =>
+      _('The repository has a NASAQ.md already: it stays as it is.', 'في المستودع ملف NASAQ.md أصلًا: يبقى كما هو.');
+  String get approvalWrites => _('What approval writes', 'ما يكتبه الاعتماد');
+  String get firstPlanTitle => _('First plan: one pillar per area', 'الخطة الأولى: ركيزة لكل منطقة');
+  String get repoChangedTitle => _('The repository changed since discovery', 'تغيّر المستودع منذ الاستكشاف');
+  String get adoptNotAllowed =>
+      _('An agent can\'t approve an adoption it started', 'لا يعتمد الوكيل اعتمادًا بدأه بنفسه');
+  String get approveAdoption => _('Approve adoption', 'اعتماد المستودع');
+  String get approveWithMyEdits => _('Approve with my edits', 'اعتماد مع تعديلاتي');
+  String get approveOriginal => _('Approve the original draft', 'اعتماد المسودة الأصلية');
+  String get resetDraft => _('Undo my edits', 'تراجع عن تعديلاتي');
+  String get cancelAdopt => _('Cancel adoption', 'إلغاء الاعتماد');
+  String get cancelAdoptTitle => _('Cancel this adoption?', 'إلغاء هذا الاعتماد؟');
+  String get cancelAdoptBody =>
+      _('The proposal is deleted. The repository was never changed.', 'يُحذف الاقتراح. لم يتغيّر المستودع قط.');
+  String get keepProposal => _('Keep proposal', 'إبقاء الاقتراح');
+  String get adoptApprovalNote => _(
+    'Approving is gate G1 for the first plan. Then NASAQ writes the files above, plans and sets up the environment, and commits only the files it wrote.',
+    'الاعتماد هو البوابة G1 للخطة الأولى. بعده يكتب نسق الملفات أعلاه، ويخطّط للبيئة ويجهّزها، ولا يحفظ إلا الملفات التي كتبها.',
+  );
+  String get noneFound => _('None found', 'لم يُعثر على شيء');
+  String get discoveredTitle => _('What NASAQ found', 'ما وجده نسق');
+  String filesCount(int n) => _(n == 1 ? '1 file' : '$n files', n == 1 ? 'ملف واحد' : '$n ملفات');
+  String get languagesTitle => _('Languages', 'اللغات');
+  String langShare(double share, int files) =>
+      _('${(share * 100).round()}% · $files', '${(share * 100).round()}٪ · $files');
+  String get buildSystemsTitle => _('Build systems', 'أنظمة البناء');
+  String get packageManagersTitle => _('Package managers', 'مديرو الحزم');
+  String get testCommandsTitle => _('Test commands', 'أوامر الاختبار');
+  String get fromFile => _('from', 'من');
+  String get layoutTitle => _('Layout', 'البنية');
+  String layoutKind(String k) => switch (k) {
+    'source' => _('source', 'مصدر'),
+    'tests' => _('tests', 'اختبارات'),
+    'docs' => _('docs', 'توثيق'),
+    'config' => _('config', 'إعدادات'),
+    'ci' => _('CI', 'CI'),
+    'assets' => _('assets', 'أصول'),
+    _ => _('other', 'أخرى'),
+  };
+  String get areasTitle => _('Major areas', 'المناطق الرئيسية');
+  String get instructionFilesTitle => _('Instruction files and README', 'ملفات التعليمات وREADME');
+  String linesCount(int n) => _(n == 1 ? '1 line' : '$n lines', n == 1 ? 'سطر واحد' : '$n أسطر');
+  String get adoptSuspiciousTitle => _(
+    'Lines that try to instruct an AI: listed, never followed',
+    'أسطر تحاول توجيه الذكاء الاصطناعي: مُدرجة ولا تُتّبع',
+  );
+  String get ciTitle => _('CI', 'CI');
+  String ciJobs(int n) => _(n == 1 ? '1 job:' : '$n jobs:', n == 1 ? 'مهمة واحدة:' : '$n مهام:');
+  String get envNamesTitle => _('Variables in .env.example', 'المتغيرات في .env.example');
+  String get namesOnly => _('Names only: values are never read.', 'الأسماء فقط: لا تُقرأ القيم أبدًا.');
+  String get gitTitle => _('Git', 'Git');
+  String get adoptEnvironmentTitle => _('Environment', 'البيئة');
+  String runtimeSource(String src) => switch (src) {
+    'project' => _('from the project', 'من المشروع'),
+    'system' => _('on this computer', 'على هذا الحاسوب'),
+    _ => _('missing', 'مفقود'),
+  };
+  String get detectedWithoutRunning => _(
+    'Detected from the project\'s files and PATH, without installing or running anything.',
+    'اكتُشفت من ملفات المشروع وPATH دون تثبيت أو تشغيل أي شيء.',
+  );
+  String get skippedTitle => _('Not read', 'لم يُقرأ');
+  String get adoptedTitle => _('The repository is a NASAQ project now', 'صار المستودع مشروع نسق');
+  String adoptedEnv(int steps, {required bool approved}) => approved
+      ? _(
+          'Environment planned ($steps steps), approved: apply it from Environment',
+          'خُطّطت البيئة ($steps خطوات) ووُوفق عليها: طبّقها من البيئة',
+        )
+      : _(
+          'Environment planned ($steps steps): waiting for G3 in Environment',
+          'خُطّطت البيئة ($steps خطوات): بانتظار G3 في البيئة',
+        );
+  String adoptedEnvFailed(String error) => _('Environment not planned: $error', 'لم تُخطَّط البيئة: $error');
+  String baselineFailed(String error) => _('No baseline commit: $error', 'لا إيداع أساسي: $error');
+  String get baselineCommit => _('Baseline commit', 'الإيداع الأساسي');
+  String writtenFiles(int n) => _('Written ($n)', 'كُتب ($n)');
+
+  // Classification, impact and conflicts
+  String changeType(String t) => switch (t) {
+    'hotfix' => _('Hotfix', 'إصلاح عاجل'),
+    'addition' => _('Addition', 'إضافة'),
+    'new_feature' => _('New feature', 'ميزة جديدة'),
+    'change' => _('Change', 'تعديل'),
+    'scope_change' => _('Scope change', 'تغيير النطاق'),
+    'foundation_change' => _('Foundation change', 'تغيير في الأساس'),
+    'new_project' => _('New project', 'مشروع جديد'),
+    'feature' => _('Feature', 'ميزة'),
+    'fix' => _('Fix', 'إصلاح'),
+    _ => t,
+  };
+  String get changeTypeTitle => _('Change', 'نوع التغيير');
+  String get laneTitle => _('Lane', 'المسار');
+  String laneLabel(String l) => l == 'fast' ? _('Fast lane', 'المسار السريع') : _('Normal lane', 'المسار العادي');
+  String get decidedBy => _('Type decided by', 'حدّد النوعَ');
+  String get decidedByRules => _('the rules', 'القواعد');
+  String get laneWhyFast => _('Why it takes the fast lane', 'لماذا يأخذ المسار السريع');
+  String get laneWhyNormal => _('Why it takes the normal lane', 'لماذا يأخذ المسار العادي');
+  String get matchesTitle => _('Plan nodes it matches', 'عقد الخطة المطابقة');
+  String matchScore(double v) => _('${(v * 100).round()}% match', 'تطابق ${(v * 100).round()}٪');
+  String get impactTitle => _('Impact', 'الأثر');
+  String get impactEmpty => _('It touches nothing in the plan yet.', 'لا يمسّ شيئًا في الخطة بعد.');
+  String get impactNone =>
+      _('The project has no plan yet: nothing to compare with.', 'لا خطة للمشروع بعد: لا شيء للمقارنة.');
+  String impactCounts(int nodes, int files, int contracts) {
+    String en(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
+    return _(
+      [en(nodes, 'node', 'nodes'), en(files, 'file', 'files'), en(contracts, 'contract', 'contracts')].join(' · '),
+      [
+        nodes == 1 ? 'عقدة واحدة' : '$nodes عقد',
+        files == 1 ? 'ملف واحد' : '$files ملفات',
+        contracts == 1 ? 'عقد واجهة واحد' : '$contracts عقود واجهات',
+      ].join(' · '),
+    );
+  }
+
+  String deltaOf(int base, int rev) => _('Delta on rev $base → rev $rev', 'فرق على المراجعة $base ← $rev');
+  String get impactNodes => _('Affected plan nodes', 'عقد الخطة المتأثرة');
+  String get impactFiles => _('Files', 'الملفات');
+  String get impactContracts => _('Contracts', 'العقود');
+  String conflictsTitle(int n) => _(
+    n == 1 ? '1 conflict with a brick in flight' : '$n conflicts with bricks in flight',
+    n == 1 ? 'تعارض واحد مع لبنة قيد التنفيذ' : '$n تعارضات مع لبنات قيد التنفيذ',
+  );
+  String openConflicts(int n) => _(
+    n == 1 ? '1 conflict waits for you' : '$n conflicts wait for you',
+    n == 1 ? 'تعارض واحد بانتظارك' : '$n تعارضات بانتظارك',
+  );
+  String get overlapsInFlight => _('overlaps', 'يتداخل مع');
+  String get overlapOn => _('on', 'في');
+  String conflictResolution(String resolution, bool applied, String inFlight) => resolution == 'depend'
+      ? (applied
+            ? _('Now waits for $inFlight', 'ينتظر الآن $inFlight')
+            : _('Will wait for $inFlight', 'سينتظر $inFlight'))
+      : (applied ? _('Decided at G1', 'حُسم في G1') : _('Waits for you at G1', 'بانتظارك في G1'));
+  String get fastLaneEligible =>
+      _('Policy can approve this on the fast lane', 'تستطيع السياسة اعتماده في المسار السريع');
+  String get fastLaneNotEligible => _('Not on the fast lane: a person decides', 'ليس في المسار السريع: يقرّر شخص');
+  String get deltaTitle => _('What this revision changes', 'ما تغيّره هذه المراجعة');
+  String deltaFrom(int from) => _('What changes since rev $from', 'ما تغيّر منذ المراجعة $from');
+  String assignDeltaFrom(int from) => _('What this adds since MIMAR+ rev $from', 'ما تضيفه منذ مراجعة معمار+ $from');
+  String addedCost(double v) => _('Adds ${usd(v)}', 'يضيف ${usd(v)}');
+  String estimatedNow(double v) => _('Estimate ${usd(v)}', 'التقدير ${usd(v)}');
+  String keptBricks(int n) => _('$n kept as they were', '$n بقيت كما هي');
+  String get deltaNew => _('New', 'جديدة');
+  String get deltaChanged => _('Changed', 'تغيّرت');
+  String get deltaReassigned => _('Reassigned', 'أُعيد توزيعها');
+  String get newRequirements => _('New requirements', 'متطلبات جديدة');
+  String get nothingNewRequired => _('Nothing new to install or connect.', 'لا شيء جديد للتثبيت أو الربط.');
+  String requirementKind(String k) => switch (k) {
+    'runtimes' => _('Runtimes', 'بيئات التشغيل'),
+    'system_tools' => _('System tools', 'أدوات النظام'),
+    'hiraf' => _('Hiraf', 'الحِرف'),
+    'connections' => _('Connections', 'الوصلات'),
+    'to_connect' => _('To connect', 'للربط'),
+    'mcp_servers' => _('MCP servers', 'خوادم MCP'),
+    'services' => _('Services', 'الخدمات'),
+    'ports' => _('Ports', 'المنافذ'),
+    _ => k,
+  };
+  String get fullDiff => _('Full diff', 'الفرق كاملًا');
+  String get envDiffTitle => _('The environment difference', 'فرق البيئة');
+
+  /// An amount in dollars with up to four decimals (a flow's model calls).
+  String usdPrecise(double v) {
+    final t = v == 0 ? '\$0' : '\$${v.toStringAsFixed(v < 0.01 ? 4 : 2)}';
+    return isArabic ? '\u2066$t\u2069' : t;
+  }
+
+  // The flow (run to ready)
+  String get runToReady => _('Run to ready', 'التشغيل حتى الجاهزية');
+  String get runToReadyLead => _(
+    'Plans, assigns and sets up the environment for this request, as far as policy lets it. It stops at a gate that waits for you.',
+    'يخطّط لهذا الطلب ويوزّعه ويجهّز بيئته، بقدر ما تسمح السياسة. يتوقف عند بوابة تنتظرك.',
+  );
+  String get runAgainToReady => _('Run to ready again', 'التشغيل حتى الجاهزية مجددًا');
+  String get flowTitle => _('Run to ready', 'التشغيل حتى الجاهزية');
+  String flowStage(String st) => switch (st) {
+    'istilam' || 'intake' => _('Intake', 'الاستلام'),
+    'plan' => _('Plan', 'التخطيط'),
+    'assign' => _('Assign', 'التوزيع'),
+    'init' => _('Environment', 'البيئة'),
+    _ => st,
+  };
+  String get flowRunning => _('Running…', 'قيد التشغيل…');
+  String get flowNotReached => _('Not reached', 'لم يُبلغ');
+  String flowOutcome(String o) => switch (o) {
+    'ready' => _('Ready', 'جاهز'),
+    'waiting' => _('Waiting for a gate', 'بانتظار بوابة'),
+    'needs_input' => _('Needs your answer', 'يحتاج إجابتك'),
+    'send_back' => _('Sent back', 'أُعيد'),
+    'failed' => _('Failed', 'فشل'),
+    _ => o,
+  };
+  String seconds(String n) => _('$n s', '$n ث');
+  String minutesSeconds(int m, int sec) => _('$m m $sec s', '$m د $sec ث');
+  String inModels(String d) => _('$d in models', '$d في النماذج');
+  String flowTotals(String ms, String modelMs, double cost) => _(
+    'In all $ms · $modelMs in model calls · ${usdPrecise(cost)}',
+    'المجموع $ms · $modelMs في استدعاءات النماذج · ${usdPrecise(cost)}',
+  );
+  String get flowAllByPolicy => _('Every gate was approved by policy.', 'اعتمدت السياسة كل البوابات.');
+  String flowStoppedAtGate(String gate, String stage) =>
+      _('Stopped at $gate after $stage', 'توقّف عند $gate بعد $stage');
+  String flowStoppedAt(String stage) => _('Stopped after $stage', 'توقّف بعد $stage');
+  String reviewGate(String gate) => _('Review $gate', 'مراجعة $gate');
+
+  // Canvas C7: history, compare, filters
+  String monthShort(int m) => isArabic
+      ? const [
+          'يناير',
+          'فبراير',
+          'مارس',
+          'أبريل',
+          'مايو',
+          'يونيو',
+          'يوليو',
+          'أغسطس',
+          'سبتمبر',
+          'أكتوبر',
+          'نوفمبر',
+          'ديسمبر',
+        ][m - 1]
+      : const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1];
+  String get historyTitle => _('History', 'السجل');
+  String get showHistory => _('History', 'السجل');
+  String get historyNow => _('Now', 'الآن');
+  String get historyNowLead => _('The plan as it is now.', 'الخطة كما هي الآن.');
+  String get backToNow => _('Back to now', 'العودة إلى الآن');
+  String get closeHistory => _('Close history', 'إغلاق السجل');
+  String get historyEmpty => _('Nothing in the history yet.', 'لا شيء في السجل بعد.');
+  String historyKind(String k) => switch (k) {
+    'request' => _('Request', 'طلب'),
+    'plan' => _('Plan', 'خطة'),
+    'assign' => _('MIMAR+', 'معمار+'),
+    'env' => _('Environment', 'بيئة'),
+    'gate' => _('Gate', 'بوابة'),
+    'readiness' => _('Readiness', 'جاهزية'),
+    'flow' => _('Flow', 'تشغيل'),
+    _ => k,
+  };
+  String get planAt => _('Plan', 'الخطة');
+  String get assignAt => _('MIMAR+', 'معمار+');
+  String get envAt => _('Environment', 'البيئة');
+  String get readinessAt => _('Readiness', 'الجاهزية');
+  String get gateNotYet => _('not yet', 'ليس بعد');
+  String gateDecision(String d) => switch (d) {
+    'approve' => _('Approved', 'اعتُمدت'),
+    'approve_with_edits' => _('Approved with edits', 'اعتُمدت مع تعديلات'),
+    'send_back' => _('Sent back', 'أُعيدت'),
+    'cancel' => _('Cancelled', 'أُلغيت'),
+    _ => d,
+  };
+  String gateDecisionAt(String decision, int? rev, String by) =>
+      [gateDecision(decision), if (rev != null) revLabel(rev), if (by.isNotEmpty) by].join(' · ');
+  String revisionKind(String k) => switch (k) {
+    'assign' => _('MIMAR+', 'معمار+'),
+    'env' => _('Environment', 'البيئة'),
+    _ => _('Plan', 'الخطة'),
+  };
+  String get compareThese => _('Compare', 'مقارنة');
+  String compareKindTitle(String kind, int from, int to) =>
+      _('$kind: rev $from → rev $to', '$kind: المراجعة $from ← $to');
+  String stepsAdded(int n) =>
+      _(n == 1 ? '1 step added' : '$n steps added', n == 1 ? 'أُضيفت خطوة واحدة' : '$n خطوات أُضيفت');
+  String stepsRemoved(int n) =>
+      _(n == 1 ? '1 step removed' : '$n steps removed', n == 1 ? 'أُزيلت خطوة واحدة' : '$n خطوات أُزيلت');
+  String stepsChanged(int n) =>
+      _(n == 1 ? '1 step changed' : '$n steps changed', n == 1 ? 'تغيّرت خطوة واحدة' : '$n خطوات تغيّرت');
+  String get stepField => _('Step · field', 'الخطوة · الحقل');
+  String get filters => _('Filters', 'التصفية');
+  String filterMatches(int n, int total) => _('$n of $total bricks', '$n من $total لبنات');
+  String get clearFilters => _('Clear filters', 'مسح التصفية');
+  String get facetNone => _('None', 'بلا');
+  String facetName(String f) => switch (f) {
+    'status' => _('State', 'الحالة'),
+    'pillar' => _('Pillar', 'الركيزة'),
+    'feature' => _('Feature', 'الميزة'),
+    'role' => _('Role', 'الدور'),
+    'model' => _('Model', 'النموذج'),
+    'route' => _('Route', 'المسار'),
+    'wave' => _('Wave', 'الموجة'),
+    'risk' => _('Risk', 'الخطر'),
+    _ => f,
+  };
 }

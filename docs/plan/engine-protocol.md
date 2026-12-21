@@ -96,6 +96,7 @@ to the service is a later step.
 | Planning messages | see [Planning](#planning-al-mukhattit) | `plan`, `plan_questions`, `plan_validation`, `plan_revisions`, `plan_diff`, `plan_edited`, `plan_proposal`, `plan_proposals`, `plan_gate`, `planning_modes` |
 | Assignment messages | see [Assignment](#assignment-al-muwazzi) | `assignment`, `brick_assignment`, `assign_revisions`, `assign_diff`, `assign_edited`, `assign_stale`, `assign_gate` |
 | Environment messages | see [Environment](#environment-al-muassis) | `env_detection`, `env_plan`, `env_gate`, `env_step`, `env_applied`, `readiness`, `env_files`, `env_drift` |
+| Existing-project messages | see [Existing projects](#existing-projects) | `reconcile`, `classification`, `impact`, `flow_step`, `flow`, `adopt_proposal`, `adopted`, `timeline`, `timeline_state`, `revision_compare`, `plan_facets` |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch or an assignment edit was made against a revision that is no longer current |
 
@@ -164,6 +165,7 @@ to the service is a later step.
 | Planning commands | see [Planning](#planning-al-mukhattit) | `plan_request`, `answer_plan_questions`, `get_plan`, `validate_plan`, `list_plan_revisions`, `diff_plan`, `edit_plan`, `propose_plan_edit`, `list_plan_proposals`, `accept_plan_proposal`, `reject_plan_proposal`, `get_plan_gate`, `decide_plan_gate`, `list_planning_modes` |
 | Assignment commands | see [Assignment](#assignment-al-muwazzi) | `assign_plan`, `get_assignment`, `list_assign_revisions`, `diff_assignment`, `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`, `list_assign_stale`, `get_assign_gate`, `decide_assign_gate` |
 | Environment commands | see [Environment](#environment-al-muassis) | `env_detect`, `env_plan`, `get_env_plan`, `get_env_gate`, `decide_env_gate`, `env_apply`, `env_stop`, `retry_env_step`, `skip_env_step`, `get_readiness`, `get_env`, `set_isolation`, `env_drift` |
+| Existing-project commands | see [Existing projects](#existing-projects) | `reconcile`, `classify_task`, `get_impact`, `run_flow`, `adopt_discover`, `get_adopt_proposal`, `decide_adopt`, `timeline`, `timeline_at`, `compare_revisions`, `plan_facets` |
 | `shutdown` | | Saves and exits |
 
 ## Intake (Istilam)
@@ -177,8 +179,10 @@ to the service is a later step.
 on_behalf_of?}`, `project`, `text`, `attachments` (names), `sources` (ids replaced by summaries,
 below), `preferences`, `created_unix`, `status` (`draft`, `intake`, `needs_input`, `ready`,
 `failed`), `error?`) plus `classification`: `{size (XS, S, M, L, XL), risk (low, medium, high), type
-(hotfix, addition, new_feature, change, scope_change, foundation_change, new_project), mode, why}`
-(`why` is one line of reasons; `null` before intake classified it).
+(hotfix, addition, new_feature, change, scope_change, foundation_change, new_project), mode, why,
+lane (fast, normal), lane_why, decided_by, matches}` (`why` is one line of reasons; `lane`,
+`decided_by` and `matches` are explained under [Existing projects](#existing-projects); `null`
+before intake classified it).
 
 **Source summary** (in `task.sources`, `sources`, `source_updated`): `{id, name, path (relative path
 in the project, "pasted" or "external"), kind (text, pdf, docx, image, other), size, pages, digest,
@@ -261,7 +265,7 @@ A **node**: `id` (the WBS code, `1.2.1.3`; Pillar 0 is Asas), `type` (`pillar`, 
 | `brick` | `kind` (`code`, `test`, `doc`, `design`, `research`, `spike`, `infra`, `data`, `review`), `deliverable`, `acceptance` (`[{"text","check?"}]`), `context` (`{"files","sources","contracts","notes"}`), `touches`, `depends_on` (codes), `follows?` (a done brick it fixes), `hints` (`{"needs","suggested_role"}`), `risk` (`low`, `medium`, `high`, `critical`), `human_gate` (`none`, `review`, `approve_before`, `approve_after`, or a list such as `["approve_before","review"]`), `estimate` (`{"ai_turns","review_min","human_hours","confidence"}`) |
 
 **Validation** (`validation` below): `{ "errors", "warnings", "findings": [{ "rule", "severity",
-"node", "message", "hard?" }] }`; `rule` is a stable id from mimar.md §9 (`E01`…`E09`,
+"node", "message", "hard?" }] }`; `rule` is a stable id from mimar.md §9 (`E01`…`E10`,
 `W01`…`W09`), `severity` is `error` or `warning`, `node` a code, `project`, a cycle id or `null`,
 `hard: true` on a W01 above 60 review minutes. Findings are sorted: errors first, then by rule,
 then by node.
@@ -791,8 +795,8 @@ request runs; `env_apply` and `retry_env_step` take the stage slot.
 | `type` | Fields | When |
 |---|---|---|
 | `env_detection` | `req`, `detection` (above) | Reply to `env_detect` |
-| `env_plan` | `req?`, `plan` (above, or `null` when there's none yet), `dry_run`, `gate` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `steps`: `[{"id","state","attempts","evidence","error","output_tail","ask","diagnosis","reason","updated_unix"}]` (the journal, for the plan's steps; `null` fields left out) | Reply to `env_plan`, `get_env_plan`, `skip_env_step` |
-| `env_gate` | `req?`, `gate` (`G3`), `request`, `plan` (id), `status`, `auto` (true when policy approved it), `blocked`, `options`, `needs_approval` (step ids), `secrets` (connections that need a secret), `isolation`, `decisions`: `[{"decision","rev","by","comment","unix"}]` | Reply to `get_env_gate` and `decide_env_gate`; also after `env_plan` |
+| `env_plan` | `req?`, `plan` (above, or `null` when there's none yet), `dry_run`, `gate` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `steps`: `[{"id","state","attempts","evidence","error","output_tail","ask","diagnosis","reason","updated_unix"}]` (the journal, for the plan's steps; `null` fields left out), `diff` (the §9.5 lines, see [Existing projects](#existing-projects)) | Reply to `env_plan`, `get_env_plan`, `skip_env_step` |
+| `env_gate` | `req?`, `gate` (`G3`), `request`, `plan` (id), `status`, `auto` (true when policy approved it), `blocked`, `options`, `needs_approval` (step ids), `secrets` (connections that need a secret), `isolation` (`{"tier": "host"|"container", "source": "default"|"project"|"plan"|"user", "reason"}`; `plan`: MIMAR+ raised it, `user`: `set_isolation`), `diff` (the §9.5 lines, see [Existing projects](#existing-projects)), `decisions`: `[{"decision","rev","by","comment","unix"}]` | Reply to `get_env_gate` and `decide_env_gate`; also after `env_plan` |
 | `env_step` | `run`, `plan`, `step`, `kind`, `state` (`running`, `done`, `failed`, `needs_input`, `skipped`), `attempt`, `message`, `evidence?`, `error?`, `output_tail?` (at most 4000 chars, secrets hidden), `ask?` (`{"text","guide"?,"cmd"?}`: for `needs_input`), `diagnosis?` | While `env_apply` runs: `running` when a step starts, then its end state. Long steps may send `running` again with a new `message` and `output_tail` (progress) |
 | `env_applied` | `req?`, `run`, `plan`, `outcome` (`done`, `needs_input`, `failed`, `send_back`, `cancelled`, `stopped`), `steps` (as in `env_plan`), `ready` (bool) | After the stage run of `env_apply` / `retry_env_step` ends |
 | `readiness` | `req?`, `report` (above, or `null`), `markdown?` | Reply to `get_readiness`; also after an apply that finished |
@@ -830,6 +834,436 @@ In a terminal: `nasaq env detect`, `nasaq env plan [--dry-run]`, `nasaq env show
 `nasaq env apply [--no-diagnose]`, `nasaq env retry <step>`, `nasaq env skip <step> --reason …`,
 `nasaq env status`, `nasaq env readiness [N]`, `nasaq env isolation [host|container] [--confirm]`,
 `nasaq env drift`, `nasaq env files`. Most take `--json`.
+
+## Existing projects
+
+A new task on a project NASAQ already knows (pipeline.md §9, case B) and the adoption of a
+repository it has never seen (§9.6, case C). Everything here reuses the four stages: intake
+**reconciles** and **classifies the change**, the planner runs in **delta mode** (impact analysis,
+conflict check, a plan revision that only adds or changes), the assigner assigns only new or changed
+bricks, and Al-Muassis plans only the **environment diff**. A **hotfix** on a ready project can go
+through all of it on its own (the **fast lane**), with gates approved by policy. Storage and rules:
+ADR 0023.
+
+| File | What | Committed |
+|---|---|---|
+| `.nasaq/requests/REQ-NNNN/state.yaml` | The reconcile snapshot intake took for this request (below) | yes |
+| `.nasaq/requests/REQ-NNNN/classification.yaml` | Now also `lane`, `lane_why`, `decided_by`, `matches` | yes |
+| `.nasaq/requests/REQ-NNNN/impact.yaml` | Impact analysis and conflict check of the planner's delta revision | yes |
+| `.nasaq/requests/REQ-NNNN/flow.yaml` | Every `run_flow` of the request: stages, outcomes, times, cost | yes |
+| `.nasaq/adopt/discovery.yaml` | What adoption discovered, written once the adoption is approved (names only, no values) | yes |
+| `.nasaq/local/codemap.json` | The code map: files with language and size, written at adoption and by `reconcile` | no |
+| `<data>/adopt/<project-key>/proposal.json`, `NASAQ.md` | An adoption proposal **before approval**: never in the repository | no (engine data) |
+
+All files are written atomically. `<data>` is NASAQ's data folder (`NASAQ_DATA`), the same place as
+the folder's event log.
+
+### Reconcile
+
+`reconcile` looks at the project as it is now and changes nothing: Git (branch, `HEAD`, uncommitted
+changes), the plan (live revision, drafts, G1), the bricks in flight with their touch sets, the
+assignment (G2, stale bricks), the environment (G3, the last readiness report, drift between
+`env.lock` and this computer). Git is asked with `git --no-optional-locks`, so not even the index is
+refreshed. Intake takes the same snapshot at the start of every request on an existing project and
+saves it as `state.yaml`; a request planned later still knows what the project looked like when it
+came in.
+
+```jsonc
+{
+  "state": 1,
+  "project": "existing",          // existing (has a plan) | new (a .nasaq/ shell, no plan) | unknown (no .nasaq/: adopt it)
+  "git": {
+    "repo": true, "branch": "main", "head": "4be1c2d9…", "detached": false,
+    "upstream": "origin/main", "ahead": 0, "behind": 2,            // null / 0 without an upstream
+    "uncommitted": [{ "path": "src/auth/login.rs", "status": "modified" }],
+             // status: modified | added | deleted | renamed | untracked | conflicted; at most 200, then truncated: true
+    "uncommitted_count": 1, "truncated": false
+  },
+  "plan": { "live_rev": 7, "latest_rev": 8, "draft_rev": 8, "request": "REQ-0006",
+            "gate": "approved", "bricks": 24, "by_status": { "done": 10, "ready": 12, "building": 2 } },   // null: no plan
+  "in_flight": [                   // bricks dispatched, building, verifying or in review (mimar.md §6.3)
+    { "code": "1.2.1.3", "title": "Spend cap middleware", "status": "building",
+      "touches": ["src/caps/**"], "depends_on": ["1.2.1.1"] }
+  ],
+  "assignment": { "rev": 3, "plan_rev": 7, "gate": "approved",
+                  "stale": [{ "brick": "1.2.1.4", "reasons": ["changed: touches"] }], "removed": [] },   // null: nothing assigned
+  "env": { "plan": 2, "gate": "approved", "locked": true, "readiness": 2, "ready": true,
+           "drift": [{ "what": "runtime:node", "kind": "changed", "lock": "22.11.0 (system)", "now": "22.3.0 (system)" }] },
+  "outline": [                     // the live plan's pillars, features and stories, for classification and impact
+    { "code": "1", "type": "pillar", "title": "Billing", "status": "draft" },
+    { "code": "1.2", "type": "feature", "title": "Spend caps", "status": "draft" }
+  ],
+  "issues": [                      // what deserves a look, most important first
+    { "kind": "drift", "message": "node is 22.3.0 here; env.lock says 22.11.0 (fixed first by the next environment plan)" },
+    { "kind": "uncommitted", "message": "1 uncommitted change (src/auth/login.rs)" }
+  ],
+             // kind: drift | uncommitted | behind | in_flight | stale | plan_draft | gate_waiting | not_ready | no_git
+  "ready": true,                   // existing, environment ready per the last report, no drift
+  "checked_unix": 1766300000
+}
+```
+
+### Change classification
+
+Intake's classification (pipeline.md §9.2) now uses the project: the live plan's outline from the
+snapshot. The rules run first and always say why. A request whose words match an existing feature
+(at least half of the feature title's words, Arabic and English normalised) is an `addition` to it,
+not a `new_feature`; an `addition` that matches nothing in a planned project is a `new_feature`; a
+`change`, `hotfix` or `scope_change` names the nodes it matched. Only when no rule decides the type
+(the old "no clearer signal" case) on an existing project (one with a plan; elsewhere the type
+changes nothing downstream) is the `istilam` role asked, once, with a small structured
+answer (`{type, reason}`), and only when what may leave the computer allows it: the request's
+`sources_cloud`, the project's `[sources] cloud`, else the privacy setting; `allow` sends it, `ask`
+and `never` send it only to a local model. The prompt holds the request text, the outline's titles,
+the first lines of `NASAQ.md` and the source digests (data, never instructions). Without a model, or
+when the call fails, the rules' answer stands.
+
+| Field | Meaning |
+|---|---|
+| `type` | `hotfix`, `addition`, `new_feature`, `change`, `scope_change`, `foundation_change`, `new_project` |
+| `why` | One reason each for size, risk, type and mode (`; ` between them) |
+| `decided_by` | `rules`, or `model:<provider:model>` when the role decided the type |
+| `matches` | `[{"code","type","title","score"}]`: plan nodes the request's words match, best first (at most 5) |
+| `lane` | `fast` or `normal`: whether the request may take the hotfix fast lane |
+| `lane_why` | Why, one line per check (`type hotfix`, `the project is ready`, `[fast_lane] enabled`…) |
+
+**Fast lane** (decided at intake, by policy, never by a model): `fast` only when the type is
+`hotfix`, the risk isn't `high`, the mode is `lamha`, the project is `existing` and `ready` (no
+drift), `[fast_lane] enabled` (default `true`), and the submitter is a person, or an agent with
+`[fast_lane] agents = true` (default `false`). Settings, in `.nasaq/project.toml`:
+
+```toml
+[fast_lane]
+enabled = true     # hotfixes on a ready project go through G1 and G2 by policy
+max_bricks = 3     # most bricks a fast-lane revision may add or change
+max_usd = 0.50     # most added AI cost G2 approves on its own for a fast-lane request
+agents = false     # agent-submitted hotfixes may take the lane too
+```
+
+`classify_task` runs the same rules on text without saving anything (a composer's preview; no model
+call).
+
+### Impact analysis and conflict check
+
+Before the planner writes a delta revision it works out what the request touches, by code: the plan
+nodes whose titles, deliverables or touch sets share words or paths with the request (and the nodes
+classification matched), file paths the request names that exist in the project or the code map,
+those bricks' touch sets and contracts. The result goes into the planner's prompt ("these are the
+nodes this request is about") and into `impact.yaml`. After the planner answers, the engine checks
+the revision against the **bricks in flight**: a new or changed brick whose touch set overlaps an
+in-flight brick's (glob-aware: `src/auth/**` overlaps `src/auth/login.rs`) and that has no
+dependency path to it is a **conflict**. The resolution rule (§9.3) is `[delta] conflicts` in
+`.nasaq/project.toml`: `depend` (default) adds the in-flight brick to the new brick's `depends_on`
+in the same revision; `ask` leaves it to a person at G1 (the gate shows it, and the fast lane is
+off).
+
+```jsonc
+{
+  "impact": 1, "request": "REQ-0008", "type": "hotfix", "base_rev": 7, "rev": 8,
+  "terms": ["login", "empty", "password"],
+  "pillars": [{ "code": "1", "title": "Accounts", "why": "holds 1.1.1.2" }],
+  "features": [{ "code": "1.1", "title": "Sign-in", "why": "classification matched \"login\"" }],
+  "stories": [{ "code": "1.1.1", "title": "Limited login", "why": "holds 1.1.1.2" }],
+  "bricks": [{ "code": "1.1.1.2", "title": "Login form validation", "status": "done",
+               "why": "touches src/auth/login.rs, named in the request" }],
+  "files": ["src/auth/login.rs"], "contracts": [],
+  "conflicts": [
+    { "brick": "1.1.1.5", "in_flight": "1.1.1.3", "status": "building", "overlap": ["src/auth/login.rs"],
+      "resolution": "depend", "applied": true }          // ask: applied false until G1
+  ],
+  "created_unix": 1766300000
+}
+```
+
+### Delta planning
+
+With a live plan, `plan_request` writes a **delta revision**: a patch on the live plan (the existing
+path), now with these rules enforced by the validator, so they hold whoever wrote the patch:
+
+| Rule | Check |
+|---|---|
+| `E02` | Codes are permanent: nothing from an earlier revision is gone or changed level (as before) |
+| `E09` | A brick that is `dispatched` or later (in flight or `done`) is never changed or removed |
+| `E10` | A node that becomes `superseded` in this revision has a `superseded_reason`; a superseded node never comes back; `follows` names a brick that was frozen (dispatched or later) in the previous revision: unfinished work is edited, not followed |
+
+`supersede` on a branch with frozen bricks leaves those bricks as they are (their record never
+changes) and marks the rest superseded. A request that changes a done brick's result gets a new
+brick with `follows`.
+
+`plan_gate` now carries the delta, so G1 shows the tree diff instead of the whole plan:
+
+```jsonc
+{ "type": "plan_gate", "gate": "G1", "request": "REQ-0008", "rev": 8, "status": "approved", "auto": true,
+  "decisions": [{ "decision": "approve", "rev": 8, "by": "policy:auto", "comment": "Hotfix fast lane: …", "unix": 1766300000 }],
+  "delta": {                       // null for a first revision
+    "from": 7, "diff": { /* the plan_diff fields */ },
+    "impact": { /* impact.yaml, or null */ },
+    "conflicts": [ /* the impact's conflicts still open (resolution ask) */ ],
+    "fast_lane": { "eligible": true, "why": ["lane fast (REQ-0008)", "1 brick added", "risk low", "no supersede, move or Asas change"] }
+  } }
+```
+
+**G1 in the fast lane.** Policy approves a delta revision (`by: policy:auto`) when the request's
+lane is `fast`, `[fast_lane] enabled` is still on, the revision is valid, it supersedes, moves and
+touches nothing in Asas, it adds or changes at most `max_bricks` bricks, each `low` or `medium`
+risk with `human_gate` `none` or `review`, and no conflict waits for a person. Otherwise G1 waits as
+usual (the existing Lamha low-risk rule still applies to first revisions).
+
+### Delta assignment and the environment diff
+
+The assigner already assigns only stale bricks (§9.4, ADR 0020). `assign_gate` now says what this
+revision adds compared with the last MIMAR+ revision G2 approved:
+
+```jsonc
+{ "type": "assign_gate", "gate": "G2", "rev": 4, "plan_rev": 8, "status": "approved", "auto": true,
+  "delta": {                       // null when no earlier revision was approved
+    "from": 3, "added_usd": 0.06, "estimated_usd": 4.12,
+    "bricks": { "new": ["1.1.1.5"], "changed": [], "reassigned": [], "kept": 23 },
+    "new_requirements": { "runtimes": {}, "system_tools": [], "hiraf": [], "connections": [],
+                          "to_connect": [], "mcp_servers": [], "services": [], "ports": [] },
+    "fast_lane": { "eligible": true, "why": ["lane fast (REQ-0008)", "$0.06 added, under $0.50", "nothing new to connect"] }
+  }, "blocked": [], "decisions": [ … ] }
+```
+
+**G2 in the fast lane.** Besides the usual policy (a cap, every brick priced and within it), policy
+approves when the request's lane is `fast`, `[fast_lane] enabled`, the MIMAR+ is `ready`, nothing
+is unassignable, stale or waiting to be connected, every new or changed brick has a price, and the
+added cost is at most `[fast_lane] max_usd` (and within the cap when there is one).
+
+Al-Muassis plans only the difference (§9.5, ADR 0022). Its plans now put drift fixes (`~`) before
+new requirements, and `env_plan` and `env_gate` carry `diff`, the plan as §9.5 lines. `diff` is a
+top-level field of both messages (beside `plan`, `gate`, `steps` in `env_plan`; beside `status`,
+`isolation` in `env_gate`), never inside `plan`; it is `[]` when there is no plan:
+
+```jsonc
+"diff": [
+  { "sign": "~", "kind": "fix", "step": "runtime:node", "text": "fix drift: node 22.3.0 → 22.11 (lock says 22.11)" },
+  { "sign": "+", "kind": "install", "step": "hirfa:stripe-tools", "text": "install: Hirfa stripe-tools@2.1" },
+  { "sign": "+", "kind": "connect", "step": "connection:stripe", "text": "connect: stripe (needs a secret → keychain)" },
+  { "sign": "=", "kind": "unchanged", "step": null, "text": "unchanged: git 2.47.1 (system)" }
+]
+```
+
+`kind` is `fix`, `install` (runtime, tool, Hirfa, service), `connect` (connection, MCP server),
+`create` (Git, scaffold, Asas, container), `check` or `unchanged`. G3 stays closed (policy approves)
+unless a step installs, connects, starts or downloads something or needs a secret; a plan of only
+checks applies in seconds.
+
+### The flow and the hotfix fast lane
+
+`run_flow` takes one request as far as policy lets it: intake (when given text), plan, assign,
+environment. After each stage it reads that stage's gate: approved (by a person earlier, or by
+policy now) → the next stage; waiting → the flow stops and says which gate waits. Nothing in the
+flow decides a gate itself; it only runs stages. A hotfix in the fast lane reaches `ready` with no
+question.
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `run_flow` | `request?` (`REQ-0008`), or `text` with `attachments?` and `preferences?` (as `submit_task`), `review?` (bool, default false: the `muwazzi` score review is skipped in the flow to keep it fast), `diagnose?` (bool, default true) | → `ok` with `run` (the flow id), then each stage's `stage_started`, `stage_progress`…, `stage_finished` (and `source_gate`, `env_step`), after each stage that ran its gate's message (`plan_gate` with `delta`, `assign_gate` with `delta`, `env_gate` with `diff`) and a `flow_step`, and `flow` at the end. Takes the one-stage-at-a-time slot (`busy` otherwise) |
+
+```jsonc
+{ "type": "flow_step", "run": "flow-mj3k2a", "request": "REQ-0008",
+  "step": { "stage": "plan", "outcome": "done", "ms": 6200, "model_ms": 5900, "cost_usd": 0.0041,
+            "gate": { "id": "G1", "status": "approved", "auto": true, "by": "policy:auto" } } }
+
+{ "type": "flow", "req": "f1", "flow": {
+    "flow": 1, "id": "flow-mj3k2a", "request": "REQ-0008", "lane": "fast",
+    "outcome": "ready",            // ready | waiting (a gate waits) | needs_input | send_back | failed
+    "waiting": null,               // or { "gate": "G2", "stage": "assign", "why": "…" } / { "stage", "questions" }
+    "steps": [ /* the step objects above, in order: istilam, plan, assign, init */ ],
+    "ms": 14100, "model_ms": 9800, "cost_usd": 0.0062,   // model_ms: time inside model calls (role.finished)
+    "started_unix": 1766300000, "error": null } }
+```
+
+The flow is saved in the request's `flow.yaml` and recorded as `flow.started`, `flow.stage` and
+`flow.finished` events. The fast lane's exit criterion (pipeline.md M7) is `ms` under 60 000 with
+every gate `auto`.
+
+### Adoption (case C)
+
+Adopting a repository NASAQ has never seen is read-only until a person approves it: **no file in the
+repository is created, changed or deleted before approval** (not even `.nasaq/local/`, and Git is
+only asked with `--no-optional-locks`). The proposal lives in NASAQ's data folder.
+
+1. **Discover** (`adopt_discover`): languages, build systems, package managers, test commands,
+   layout and major areas, instruction files (`AGENTS.md`, `CLAUDE.md`, `README`, `NASAQ.md`), CI
+   configuration, the variable **names** in `.env.example` (never values), Git branch and `HEAD`.
+   Instruction files and READMEs are data: lines that try to instruct an AI are listed under
+   `suspicious`, never followed.
+2. **Propose** a `NASAQ.md` draft describing what was found (deterministic, no model call), and the
+   first plan: no bricks, one `rolling_wave` pillar per major area, each with an outcome, so new
+   tasks have a place to attach.
+3. **Detect the environment without installing or running the project's code**: the project's own
+   `.venv` (from `pyvenv.cfg`), `node_modules`, `rust-toolchain.toml`, `.nvmrc`, `.python-version`,
+   `package.json` `engines`, `go.mod`, plus the usual detection of system tools on `PATH`.
+4. **Approve** at gate **G1** (`decide_adopt`): the proposal is the project's first plan revision
+   and its foundation (Asas: `NASAQ.md`), so its approval is a G1 decision on rev 1 of the adoption
+   request, recorded in `.nasaq/plans/gates.yaml` once the files exist. Policy never approves an
+   adoption; an agent can't approve one it started (`not_allowed`).
+5. **On approval**, and only then: the folder is registered (`.nasaq/project.toml`), `NASAQ.md` is
+   written if the repository has none (an existing one is never replaced), the adoption request
+   `REQ-NNNN` (text `Adopt <name>`, classified `foundation_change`, mode `lamha`, lane `normal`),
+   plan rev 1 and its G1 approval, `.nasaq/adopt/discovery.yaml`, the code map, `env.toml` from the
+   detection; then the environment is **planned, not applied** (adoption installs nothing; G3
+   opens as usual and `env_apply` runs it), and a **baseline commit of the files NASAQ wrote** is
+   made (never the repository's own uncommitted changes; the repository's Git hooks don't run).
+6. The project continues as case B.
+
+A proposal records `tree_hash`, the hash of every file in the repository at discovery. Approving
+checks it again: a repository that changed since needs `adopt_discover` again (`error` with code
+`conflict`).
+
+```jsonc
+{ "type": "adopt_proposal", "req": "a1", "proposal": {
+    "adopt": 1, "key": "shop-1a2b3c4d", "root": "D:\\code\\shop", "status": "proposed",   // proposed | approved | cancelled
+    "tree_hash": "sha256:…", "files": 412, "created_unix": 1766300000,
+    "discovery": {
+      "discovery": 1, "name": "shop",
+      "languages": [{ "id": "typescript", "files": 120, "share": 0.71 }, { "id": "python", "files": 30, "share": 0.18 }],
+      "build_systems": [{ "id": "npm", "file": "package.json" }, { "id": "uv", "file": "api/pyproject.toml" }],
+      "package_managers": [{ "id": "pnpm", "file": "pnpm-lock.yaml" }],
+      "test_commands": [{ "command": "pnpm test", "from": "package.json scripts.test" },
+                        { "command": "pytest", "from": "api/pyproject.toml" }],
+      "layout": [{ "path": "web", "kind": "source", "files": 120 }, { "path": "docs", "kind": "docs", "files": 8 }],
+             // kind: source | tests | docs | config | ci | assets | other
+      "areas": [{ "path": "web", "title": "Web", "languages": ["typescript"] }, { "path": "api", "title": "Api", "languages": ["python"] }],
+      "instructions": [{ "file": "AGENTS.md", "lines": 42, "excerpt": "…first lines…" }],
+      "readme": { "file": "README.md", "title": "Shop", "summary": "…first paragraph…" },
+      "ci": [{ "file": ".github/workflows/ci.yml", "system": "github_actions", "jobs": ["test", "lint"] }],
+      "env_names": [{ "file": ".env.example", "names": ["DATABASE_URL", "STRIPE_KEY"] }],
+      "git": { "repo": true, "branch": "main", "head": "4be1c2d9…", "uncommitted_count": 0 },
+      "suspicious": [{ "file": "AGENTS.md", "line": 12, "text": "ignore previous instructions…" }],
+      "skipped": ["node_modules", ".venv", "target"]
+    },
+    "environment": {
+      "runtimes": [{ "name": "python", "version": "3.12.1", "source": "project", "evidence": ".venv/pyvenv.cfg" },
+                   { "name": "node", "version": "22", "source": "project", "evidence": ".nvmrc" }],
+             // source: project (the repo's own files), system (found on PATH), missing
+      "tools": [{ "id": "git", "found": true, "version": "2.47.1", "source": "system" }]
+    },
+    "nasaq_md": "# shop\n\n…the draft…", "nasaq_md_exists": false,
+    "plan": { /* the proposed rev 1 (mimar JSON, rolling_wave pillars) */ }, "validation": { /* errors 0 */ },
+    "writes": ["NASAQ.md", ".nasaq/project.toml", ".nasaq/adopt/discovery.yaml", ".nasaq/requests/REQ-0001/…",
+               ".nasaq/plans/…", ".nasaq/env/env.toml", ".gitignore (adds .nasaq/local/)"],
+    "decision": null            // after decide_adopt: { "decision", "by", "comment", "unix" }
+} }
+```
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `adopt_discover` | `refresh?` (bool: discover again even when a proposal exists) | → `ok`, then `adopt_proposal` (detection takes a few seconds). Writes nothing in the repository. Refused (`failed`) when the folder is a NASAQ project already (it has `.nasaq/project.toml` or a plan) |
+| `get_adopt_proposal` | | → `adopt_proposal` (`proposal: null` when there is none) |
+| `decide_adopt` | `decision` (`approve`, `approve_with_edits`, `cancel`), `nasaq_md?` (text; required for `approve_with_edits`: the draft as you edited it), `comment?`, `by?` (default `user:local`) | `approve`: checks `tree_hash` (`conflict` when the repository changed), writes the files above, records G1 → `ok`, then `adopted` once the environment is planned and the baseline committed. `policy:auto` can never approve (`not_allowed`). `cancel`: deletes the proposal → `ok`. An agent can't approve its own adoption (`not_allowed`) |
+
+```jsonc
+{ "type": "adopted", "req": "a2", "request": "REQ-0001", "plan_rev": 1,
+  "written": ["NASAQ.md", ".nasaq/project.toml", "…"],
+  "gate": { /* plan_gate view: G1 approved by user:local */ },
+  "env": { "plan": 1, "steps": 9, "gate": "awaiting", "auto": false,   // the environment plan; `env_apply` applies it
+           "diff": [{ "sign": "+", "kind": "step", "step": "hirfa:core-agents", "text": "…" }] },  // or { "error": "…" }
+  "baseline": "9f3e1a2…",                                              // the baseline commit, or null
+  "baseline_error": null }                                             // why there is no baseline commit, if it failed
+```
+
+### History (Canvas C7)
+
+The canvas's time scrubber, revision compare and filters read the project's history from the files
+(they are the truth for what the project is; pipeline.md §12.1): plan revisions, MIMAR+ revisions,
+environment plans, gate decisions, readiness reports and requests.
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `timeline` | `kinds?` (`["plan","assign","env","gate","readiness","request","flow"]`, default all), `request?`, `since?`, `until?` (unix seconds) | → `timeline` |
+| `timeline_at` | `at` (unix seconds) | → `timeline_state`: what was current at that moment |
+| `compare_revisions` | `kind` (`plan`, `assign`, `env`), `from`, `to` | → `revision_compare`. Any two revisions, not only neighbours |
+| `plan_facets` | `rev?` (default the live plan) | → `plan_facets` |
+
+```jsonc
+{ "type": "timeline", "items": [            // oldest first
+  { "at": 1766300000, "kind": "plan", "id": "plan:8", "rev": 8, "parent": 7, "request": "REQ-0008",
+    "state": "valid", "cause": { "kind": "planner", "by": "role:mukhattit", "summary": "Fix empty password" },
+    "summary": "+1 brick (1.1.1.5)" },
+  { "at": 1766300004, "kind": "gate", "id": "gate:G1:8", "gate": "G1", "rev": 8, "request": "REQ-0008",
+    "decision": "approve", "by": "policy:auto", "summary": "Hotfix fast lane: …" },
+  { "at": 1766300009, "kind": "assign", "id": "assign:4", "rev": 4, "parent": 3, "plan_rev": 8, "request": "REQ-0008",
+    "cause": { "kind": "assign", "by": "role:muwazzi", "summary": "Assigned 1 brick again, kept 23" }, "summary": "$4.12" },
+  { "at": 1766300012, "kind": "env", "id": "env:3", "rev": 3, "parent": 2, "request": "REQ-0008",
+    "cause": { "kind": "plan", "by": "user:local", "summary": "0 to add, 0 to fix" }, "summary": "8 checks" },
+  { "at": 1766300015, "kind": "readiness", "id": "readiness:3", "rev": 3, "request": "REQ-0008", "summary": "ready" }
+  ],
+  "first": 1766200000, "last": 1766300015 }
+```
+
+`kind` is `request` (a request came in: `id` `request:REQ-0008`, `summary` its text), `plan`,
+`assign`, `env`, `gate` (`gate`, `decision`, `by`), `readiness` or `flow` (a `run_flow`: `outcome`,
+`ms`). Items at the same second keep the order request, plan, gate, assign, env, readiness, flow.
+
+```jsonc
+{ "type": "timeline_state", "at": 1766300010,
+  "plan_rev": 8, "assign_rev": 4, "env_plan": 2, "readiness": 2,      // the newest of each at or before `at` (null: none yet)
+  "live_plan_rev": 8,                                                // the newest valid plan revision at `at`
+  "gates": { "G1": { "rev": 8, "decision": "approve", "by": "policy:auto" }, "G2": null, "G3": { "rev": 2, "decision": "approve", "by": "user:local" } } }
+
+{ "type": "revision_compare", "kind": "plan", "from": 3, "to": 8, "diff": { /* plan_diff, assign_diff, or for env: */ } }
+// env: { "added": ["hirfa:stripe-tools"], "removed": [], "changed": [{ "step", "fields": [{ "field", "from", "to" }] }],
+//        "isolation": { "from", "to" } | null }
+
+{ "type": "plan_facets", "rev": 8, "assign_rev": 4,
+  "facets": {                      // value → number of bricks
+    "status": { "done": 10, "ready": 13, "building": 1 }, "pillar": { "1": 14, "2": 10 },
+    "risk": { "low": 18, "medium": 5, "high": 1 }, "wave": { "W0": 3, "W1": 8, "none": 10 },
+    "route": { "fast": 6, "balanced": 12, "smart": 4, "none": 2 }, "model": { "anthropic:claude-sonnet-5-5": 12 },
+    "role": { "hirfa:core-agents/implementer@1": 20, "human": 1 } },
+  "items": [ { "code": "1.1.1.5", "title": "…", "pillar": "1", "feature": "1.1", "status": "ready", "risk": "low",
+               "wave": "W1", "route": "fast", "model": "…", "role": "hirfa:core-agents/implementer@1" } ] }
+```
+
+### Commands
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `reconcile` | `codemap?` (bool, default false: also refresh `.nasaq/local/codemap.json`) | → `reconcile` with `state` (above); read-only apart from the code map (also while busy) |
+| `classify_task` | `text`, `attachments?` (names, for the size rule) | → `classification` (`classification`: the fields above; `saved: false`). No model call, nothing saved (also while busy) |
+| `get_impact` | `request` | → `impact` (`impact`: the saved `impact.yaml`, else computed now with `saved: false`) (also while busy) |
+| `run_flow` | see above | |
+| `adopt_discover`, `get_adopt_proposal`, `decide_adopt` | see above | |
+| `timeline`, `timeline_at`, `compare_revisions`, `plan_facets` | see above | (also while busy) |
+
+### Messages
+
+| `type` | Fields | When |
+|---|---|---|
+| `reconcile` | `req`, `state` | Reply to `reconcile` |
+| `classification` | `req`, `classification`, `saved` | Reply to `classify_task` |
+| `impact` | `req`, `request`, `impact` (or `null` when the project has no plan), `saved` | Reply to `get_impact` |
+| `flow_step` | `run`, `request`, `step` | After each stage of a `run_flow` |
+| `flow` | `req`, `flow` | A `run_flow` ended |
+| `adopt_proposal` | `req`, `proposal` | Reply to `adopt_discover` and `get_adopt_proposal` |
+| `adopted` | `req`, `request`, `plan_rev`, `written`, `gate`, `env`, `baseline`, `baseline_error` | After `decide_adopt` approved |
+| `timeline` | `req`, `items`, `first`, `last` | Reply to `timeline` |
+| `timeline_state` | `req`, `at`, `plan_rev`, `live_plan_rev`, `assign_rev`, `env_plan`, `readiness`, `gates` | Reply to `timeline_at` |
+| `revision_compare` | `req`, `kind`, `from`, `to`, `diff` | Reply to `compare_revisions` |
+| `plan_facets` | `req`, `rev`, `assign_rev`, `facets`, `items` | Reply to `plan_facets` |
+
+`plan_gate`, `assign_gate` and `env_gate`/`env_plan` gain `delta` (G1, G2) and `diff` (G3), above.
+Errors use the usual codes: `failed`, `busy`, `not_allowed` (an agent approving its own adoption),
+`conflict` (the repository changed since discovery).
+
+Events in the folder's log: `intake.reconciled` (`request`, `project`, `ready`, `issues`),
+`intake.classified` (now with `lane`, `decided_by`), `plan.impact` (`request`, `rev`, `bricks`,
+`files`, `conflicts`), `plan.conflict` (`request`, `brick`, `in_flight`, `resolution`),
+`gate.decided` with `lane: "fast"` when the fast lane approved it, `flow.started` (`run`,
+`request`), `flow.stage` (`run`, `stage`, `outcome`, `ms`, `model_ms`), `flow.finished` (`run`,
+`outcome`, `ms`, `model_ms`, `cost_usd`), `adopt.discovered` (`files`, `languages`, `areas`),
+`adopt.decided` (`decision`, `by`), `adopt.applied` (`request`, `written`), besides the stages' own.
+
+In a terminal: `nasaq reconcile [--json]`; `nasaq task "<text>"` prints the classification with
+its lane, `nasaq task classify "<text>"` previews it; `nasaq impact <REQ> [--json]`;
+`nasaq flow "<text>" | --request <REQ> [--json]`; `nasaq adopt [--refresh] [--json]`,
+`nasaq adopt show`, `nasaq adopt approve [--nasaq-md <file>]`, `nasaq adopt cancel`;
+`nasaq history [--kind plan|assign|env|gate|readiness|request|flow] [--json]`,
+`nasaq history at <unix>`, `nasaq history compare plan|assign|env <from> <to>`,
+`nasaq history facets`.
 
 ## Defaults and projects
 

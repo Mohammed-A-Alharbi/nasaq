@@ -175,6 +175,18 @@ impl Change {
     }
 }
 
+/// One line of an environment diff (pipeline.md §9.5), for G3 and the front ends.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiffLine {
+    /// `~` (fix drift), `+` (new) or `=` (checked or unchanged).
+    pub sign: String,
+    /// `fix`, `install`, `connect`, `create`, `check` or `unchanged`.
+    pub kind: String,
+    /// The step's id; `None` for an unchanged item.
+    pub step: Option<String>,
+    pub text: String,
+}
+
 /// How much a step could go wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

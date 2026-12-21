@@ -10,6 +10,7 @@ import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
 import 'capabilities_view.dart' show TagChip;
 import 'env_widgets.dart';
+import 'existing_widgets.dart' show EnvDiffLines, SubHeading;
 import 'intake_widgets.dart' show InlineNote, agoUnix;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show GateStatusChip;
@@ -167,6 +168,7 @@ class EnvGateCard extends StatelessWidget {
     final sum = plan.summary;
     final last = gate == null || gate.decisions.isEmpty ? null : gate.decisions.last;
     final secrets = gate?.secrets.isNotEmpty ?? false ? gate!.secrets : sum.secrets;
+    final diff = gate?.diff.isNotEmpty ?? false ? gate!.diff : plan.diff;
 
     Widget stat(String key, String label, String value, {Color? color}) => Row(
       key: ValueKey('g3-$key'),
@@ -257,6 +259,7 @@ class EnvGateCard extends StatelessWidget {
               stat('isolation', s.isolation, s.tierLabel(plan.isolation.tier)),
             ],
           ),
+          if (diff.isNotEmpty) ...[SubHeading(s.envDiffTitle), EnvDiffLines(diff)],
           if (secrets.isNotEmpty) ...[
             const SizedBox(height: NasaqSpace.s2),
             Row(

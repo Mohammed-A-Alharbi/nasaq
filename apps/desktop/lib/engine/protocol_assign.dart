@@ -749,6 +749,7 @@ final class AssignGate {
     this.auto = false,
     this.blocked = const [],
     this.decisions = const [],
+    this.delta,
   });
   factory AssignGate.fromJson(Map<String, dynamic> j) => AssignGate(
     gate: _str(j, 'gate', 'G2'),
@@ -759,6 +760,7 @@ final class AssignGate {
     auto: _bool(j, 'auto'),
     blocked: _textList(j['blocked']),
     decisions: [for (final d in _objects(j, 'decisions')) AssignGateDecision.fromJson(d)],
+    delta: AssignGateDelta.parse(j['delta']),
   );
   final String gate, request;
   final int? rev, planRev;
@@ -766,6 +768,9 @@ final class AssignGate {
   final bool auto;
   final List<String> blocked;
   final List<AssignGateDecision> decisions;
+
+  /// What this revision adds since the last one G2 approved (null when none was).
+  final AssignGateDelta? delta;
 
   bool get awaiting => status == 'awaiting';
 }

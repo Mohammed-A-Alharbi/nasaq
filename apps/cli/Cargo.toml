@@ -21,6 +21,7 @@ nasaq-events.workspace = true
 nasaq-pipeline.workspace = true
 nasaq-intake.workspace = true
 nasaq-mimar.workspace = true
+nasaq-existing.workspace = true
 nasaq-planner.workspace = true
 nasaq-assign.workspace = true
 nasaq-muassis.workspace = true

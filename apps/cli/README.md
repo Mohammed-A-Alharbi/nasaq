@@ -127,11 +127,13 @@ and `sudo -n`, and gives you the command when a password is needed.
 | | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
-`nasaq project new | list | add | open | remove`, `nasaq task [list | show]`,
+`nasaq project new | list | add | open | remove`, `nasaq task [list | show | classify]`,
 `nasaq source list | show | read | search | approve`,
 `nasaq plan [answer | show | validate | revisions | diff | edit | propose | proposals | accept | reject | gate | modes]`,
 `nasaq assign [show | waves | budget | pin | unpin | reassign | stale | revisions | diff | gate]`,
 `nasaq env detect | plan | show | gate | approve | decide | apply | retry | skip | readiness | status | isolation | drift | files`,
+`nasaq reconcile`, `nasaq impact`, `nasaq flow`, `nasaq adopt [show | approve | cancel]`,
+`nasaq history [at | compare | facets]`,
 `nasaq stage list | run`, `nasaq role list | set | reset | run`,
 `nasaq route list | set | reset | strategy`, `nasaq sessions`,
 `nasaq skills`, `nasaq events`,
@@ -416,6 +418,47 @@ container with data and cache volumes. Without a running Docker or Podman, G3 of
 switching to host, or cancel; NASAQ never lowers the tier on its own. Settings in
 `.nasaq/project.toml`: `isolation = "host" | "container"`, and `[env] auto_approve = false` to make
 every plan wait for you.
+
+## Existing projects and adoption
+
+For a project that already has a plan, NASAQ works on the difference (pipeline.md §9, ADR 0023).
+
+```text
+nasaq reconcile [--codemap]              # Git, the plan, bricks in flight, stale assignments, drift (reads only)
+nasaq task classify "Fix the login crash" # type, size, risk, mode and lane, and why (saves nothing)
+nasaq flow "Fix the login crash"         # intake → plan → assign → init, stopping at a gate that waits
+nasaq flow --request REQ-0004            # go on after you decided a gate
+nasaq impact REQ-0004                    # what it touches and where it overlaps bricks in flight
+nasaq history [--kind plan] | at <unix> | compare plan 2 5 | facets
+```
+
+The plan only grows: nothing is renumbered, a removed node is superseded with a reason, and a
+brick that is dispatched or done is never changed (a new brick `follows` it). The validator (E10)
+refuses a revision that breaks this.
+
+A **hotfix** on a ready project takes the fast lane: policy approves G1, G2 and G3 when the fix is
+small (at most 3 bricks), costs at most $0.50 more, and installs or connects nothing. Turn it off
+or change the limits in `.nasaq/project.toml`:
+
+```toml
+[fast_lane]
+enabled = true      # false: every hotfix waits for you at each gate
+max_bricks = 3
+max_usd = 0.50
+agents = false      # true: an agent's hotfix may take the fast lane too
+
+[delta]
+conflicts = "depend"  # or "ask": overlaps with bricks in flight wait at G1
+```
+
+**Adopting a repository** NASAQ hasn't seen: run `nasaq adopt` in it. NASAQ reads the languages,
+build systems, test commands, layout, README, AGENTS.md/CLAUDE.md, CI and the variable names in
+`.env.example` (never the values), and the runtimes the project pins or already has. It writes
+nothing in the folder. The proposal (a NASAQ.md draft, a first plan with one rolling-wave pillar per
+area, and the files approving writes) waits in NASAQ's data folder. `nasaq adopt approve [--nasaq-md
+FILE]` writes NASAQ's files, records G1 and commits only those files as a baseline (the repository's
+hooks don't run, and your own uncommitted work is left alone). The environment is planned, not
+installed: `nasaq env apply` runs it after G3. `nasaq adopt cancel` drops the proposal.
 
 ## Pipeline stages
 

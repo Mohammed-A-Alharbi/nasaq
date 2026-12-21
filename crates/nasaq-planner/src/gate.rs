@@ -1,6 +1,8 @@
 //! Gate G1, the plan (pipeline.md §4.4): approve, approve with edits, send back with a comment, or
-//! cancel. Policy approves a Lamha plan whose bricks are all low risk on its own. An agent can
-//! never decide G1 on a request it submitted (NASAQ.md §8).
+//! cancel. Policy approves a Lamha plan whose bricks are all low risk on its own, and a small delta
+//! revision of a request in the hotfix fast lane (pipeline.md §9.2, [`fast_lane`]). An agent can
+//! never decide G1 on a request it submitted (NASAQ.md §8). A delta revision's view carries its
+//! tree diff, impact and open conflicts.
 
 use std::path::Path;
 
@@ -11,6 +13,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::PlannerError;
+use crate::impact::{self, Conflict, Impact};
 
 /// Who policy decisions are recorded as.
 pub const POLICY: &str = "policy:auto";
@@ -24,6 +27,26 @@ pub struct View {
     pub status: GateStatus,
     pub auto: bool,
     pub decisions: Vec<Decided>,
+    /// What the revision changes, for a revision with a parent.
+    pub delta: Option<Delta>,
+}
+
+/// A delta revision at G1: the tree diff, the impact and what policy thinks of it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Delta {
+    pub from: u32,
+    pub diff: Diff,
+    pub impact: Option<Impact>,
+    /// Conflicts with bricks in flight still waiting for a person.
+    pub conflicts: Vec<Conflict>,
+    pub fast_lane: FastLane,
+}
+
+/// Whether policy may approve a revision in the fast lane, one line per check.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FastLane {
+    pub eligible: bool,
+    pub why: Vec<String>,
 }
 
 /// One decision, as sent.
@@ -40,6 +63,11 @@ pub struct Decided {
 pub fn view(root: &Path, request: &str) -> Result<View, PlannerError> {
     let (status, rev, decisions) = PlanStore::new(root).gate_status(request)?;
     let auto = decisions.last().is_some_and(|d| d.by == POLICY) && status == GateStatus::Approved;
+    let store = PlanStore::new(root);
+    let delta = match rev.map(|r| store.revision(r)) {
+        Some(Ok(plan)) => delta(root, &store, &plan)?,
+        _ => None,
+    };
     Ok(View {
         gate: "G1",
         request: request.to_string(),
@@ -50,7 +78,101 @@ pub fn view(root: &Path, request: &str) -> Result<View, PlannerError> {
             .into_iter()
             .map(|d| Decided { decision: d.decision, rev: d.rev, by: d.by, comment: d.comment, unix: d.unix })
             .collect(),
+        delta,
     })
+}
+
+/// The delta of `plan` against its parent revision, or `None` for a first revision.
+fn delta(root: &Path, store: &PlanStore, plan: &Plan) -> Result<Option<Delta>, PlannerError> {
+    let Some(parent) = plan.meta.parent_rev else { return Ok(None) };
+    let before = store.revision(parent)?;
+    let imp = impact::load(root, &plan.meta.request)?.filter(|i| i.rev == Some(plan.meta.rev) || i.rev.is_none());
+    let conflicts = imp.as_ref().map(|i| i.open_conflicts().into_iter().cloned().collect()).unwrap_or_default();
+    let fast_lane = fast_lane(root, &before, plan, imp.as_ref());
+    Ok(Some(Delta { from: parent, diff: diff(&before, plan), impact: imp, conflicts, fast_lane }))
+}
+
+/// Whether policy approves the delta revision `plan` of `before` in the hotfix fast lane: the
+/// request's lane is `fast` (decided at intake), `[fast_lane] enabled` is still on, the revision is
+/// valid, it supersedes, moves and touches nothing in Asas or the project block (assumptions
+/// aside), it adds or changes at most `max_bricks` bricks, each low or medium risk with no
+/// approval gate, and no conflict waits for a person.
+pub fn fast_lane(root: &Path, before: &Plan, plan: &Plan, imp: Option<&Impact>) -> FastLane {
+    let mut why = Vec::new();
+    let mut ok = true;
+    let mut check = |pass: bool, line: String| {
+        ok &= pass;
+        why.push(line);
+    };
+    let request = &plan.meta.request;
+    let lane = Intake::new(root).load_classification(request).ok().flatten().map(|c| c.lane);
+    check(
+        lane == Some(nasaq_intake::model::Lane::Fast),
+        match lane {
+            Some(l) => format!("lane {} ({request})", l.name()),
+            None => format!("{request} has no classification"),
+        },
+    );
+    let settings = nasaq_intake::FastLaneSettings::load(root);
+    check(settings.enabled, format!("[fast_lane] enabled = {}", settings.enabled));
+    check(plan.meta.state == RevState::Valid, format!("revision {}", plan.meta.state.name()));
+    let d = diff(before, plan);
+    let asas: Vec<&str> = plan.tree.iter().filter(|p| p.asas).map(|p| p.id.as_str()).collect();
+    let in_asas = |code: &str| asas.iter().any(|a| code == *a || code.starts_with(&format!("{a}.")));
+    let other: Vec<&str> = d.other.iter().map(|o| o.field.as_str()).filter(|f| *f != "project.assumptions").collect();
+    let quiet = d.superseded.is_empty()
+        && d.moved.is_empty()
+        && other.is_empty()
+        && !d.added.iter().map(|a| a.code.as_str()).chain(d.changed.iter().map(|c| c.code.as_str())).any(in_asas);
+    check(
+        quiet,
+        if quiet {
+            "no supersede, move, Asas or project change".into()
+        } else {
+            format!(
+                "{} superseded, {} moved, {} project/cycle fields, Asas touched: {}",
+                d.superseded.len(),
+                d.moved.len(),
+                other.len(),
+                d.added.iter().any(|a| in_asas(&a.code)) || d.changed.iter().any(|c| in_asas(&c.code))
+            )
+        },
+    );
+    let touched: Vec<&Node> = d
+        .added
+        .iter()
+        .map(|a| a.code.as_str())
+        .chain(d.changed.iter().map(|c| c.code.as_str()))
+        .filter_map(|c| plan.find(c))
+        .filter(|n| n.node_type == NodeType::Brick)
+        .collect();
+    let n = touched.len() as u32;
+    check(
+        n >= 1 && n <= settings.max_bricks,
+        format!("{n} brick(s) added or changed (at most {})", settings.max_bricks),
+    );
+    let risky: Vec<&str> =
+        touched.iter().filter(|b| !matches!(b.risk, Some(Risk::Low | Risk::Medium))).map(|b| b.id.as_str()).collect();
+    check(
+        risky.is_empty(),
+        if risky.is_empty() {
+            "risk low or medium".into()
+        } else {
+            format!("high or unknown risk: {}", risky.join(", "))
+        },
+    );
+    let gated: Vec<&str> = touched
+        .iter()
+        .filter(|b| b.human_gate.as_ref().is_some_and(|g| g.has(Gate::ApproveBefore) || g.has(Gate::ApproveAfter)))
+        .map(|b| b.id.as_str())
+        .collect();
+    check(
+        gated.is_empty(),
+        if gated.is_empty() { "no approval gates".into() } else { format!("approval gates on {}", gated.join(", ")) },
+    );
+    let open = imp.map(|i| i.open_conflicts().len()).unwrap_or(0);
+    check(open == 0, if open == 0 { "no conflict waits".into() } else { format!("{open} conflict(s) wait for you") });
+    FastLane { eligible: ok, why }
 }
 
 /// The request G1 is about by default: the live plan's, else the newest revision's.
@@ -72,6 +194,7 @@ pub fn auto_approves(plan: &Plan) -> bool {
         && bricks.iter().all(|b| b.risk == Some(Risk::Low))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn record_decision(
     store: &PlanStore,
     request: &str,
@@ -79,6 +202,7 @@ fn record_decision(
     decision: Decision,
     by: &str,
     comment: &str,
+    lane: Option<&str>,
     record: &dyn Fn(NewEvent),
 ) -> Result<(), PlannerError> {
     store.record_gate(GateEntry {
@@ -90,9 +214,13 @@ fn record_decision(
         comment: comment.to_string(),
         unix: store::now_unix(),
     })?;
-    record(NewEvent::new("gate.decided").payload(json!({
+    let mut payload = json!({
         "gate": "G1", "request": request, "plan_rev": rev, "decision": decision.name(), "by": by, "comment": comment,
-    })));
+    });
+    if let Some(l) = lane {
+        payload["lane"] = json!(l);
+    }
+    record(NewEvent::new("gate.decided").payload(payload));
     Ok(())
 }
 
@@ -102,9 +230,19 @@ pub fn open(root: &Path, plan: &Plan, record: &dyn Fn(NewEvent)) -> Result<View,
     let store = PlanStore::new(root);
     let request = &plan.meta.request;
     if plan.meta.state == RevState::Valid {
+        let fast = match plan.meta.parent_rev.map(|p| store.revision(p)) {
+            Some(Ok(before)) => {
+                let imp = impact::load(root, request)?.filter(|i| i.rev == Some(plan.meta.rev));
+                Some(fast_lane(root, &before, plan, imp.as_ref()))
+            }
+            _ => None,
+        };
         if auto_approves(plan) {
             let why = "Lamha plan with only low-risk bricks (pipeline.md §4.4)";
-            record_decision(&store, request, plan.meta.rev, Decision::Approve, POLICY, why, record)?;
+            record_decision(&store, request, plan.meta.rev, Decision::Approve, POLICY, why, None, record)?;
+        } else if let Some(f) = fast.filter(|f| f.eligible) {
+            let why = format!("Hotfix fast lane: {}", f.why.join("; "));
+            record_decision(&store, request, plan.meta.rev, Decision::Approve, POLICY, &why, Some("fast"), record)?;
         } else {
             record(NewEvent::new("gate.opened").payload(json!({
                 "gate": "G1", "request": request, "plan_rev": plan.meta.rev,
@@ -194,6 +332,6 @@ pub fn decide(root: &Path, d: Decide<'_>, record: &dyn Fn(NewEvent)) -> Result<V
         }
         (_, Some(r)) => r,
     };
-    record_decision(&store, &request, rev, d.decision, d.by, &comment, record)?;
+    record_decision(&store, &request, rev, d.decision, d.by, &comment, None, record)?;
     view(root, &request)
 }

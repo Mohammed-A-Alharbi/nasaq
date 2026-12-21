@@ -120,6 +120,7 @@ class PlanCanvas extends StatefulWidget {
     required this.onToggle,
     this.showDeps = true,
     this.marks = const {},
+    this.dimmed = const {},
     this.readOnly = false,
     this.fitSignal,
   });
@@ -134,6 +135,9 @@ class PlanCanvas extends StatefulWidget {
 
   /// How each node changed, when comparing revisions or previewing a proposal.
   final Map<String, String> marks;
+
+  /// Nodes the canvas filters leave out: drawn faded.
+  final Set<String> dimmed;
 
   /// An older revision: cards can't be dragged.
   final bool readOnly;
@@ -352,7 +356,12 @@ class _PlanCanvasState extends State<PlanCanvas> {
             }),
       onPanEnd: widget.readOnly ? null : (_) => _endDrag(),
       onPanCancel: widget.readOnly ? null : _endDrag,
-      child: MouseRegion(cursor: _dragId == key ? SystemMouseCursors.grabbing : SystemMouseCursors.click, child: card),
+      child: MouseRegion(
+        cursor: _dragId == key ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: widget.dimmed.contains(b.code)
+            ? Opacity(key: ValueKey('plan-dimmed-${b.code}'), opacity: 0.25, child: card)
+            : card,
+      ),
     );
   }
 }
@@ -659,6 +668,7 @@ class PlanOutline extends StatefulWidget {
     required this.onSelect,
     required this.onToggle,
     this.marks = const {},
+    this.dimmed = const {},
   });
   final MimarPlan plan;
   final PlanValidation validation;
@@ -667,6 +677,9 @@ class PlanOutline extends StatefulWidget {
   final ValueChanged<String> onSelect;
   final ValueChanged<String> onToggle;
   final Map<String, String> marks;
+
+  /// Nodes the filters leave out: drawn faded.
+  final Set<String> dimmed;
 
   @override
   State<PlanOutline> createState() => _PlanOutlineState();
@@ -729,7 +742,7 @@ class _PlanOutlineState extends State<PlanOutline> {
         itemBuilder: (context, i) {
           final (code, node, depth) = rows[i];
           final hasKids = node == null ? widget.plan.tree.isNotEmpty : node.children.isNotEmpty;
-          return _OutlineRow(
+          final row = _OutlineRow(
             plan: widget.plan,
             code: code,
             node: node,
@@ -745,6 +758,7 @@ class _PlanOutlineState extends State<PlanOutline> {
             },
             onToggle: () => widget.onToggle(code),
           );
+          return widget.dimmed.contains(code) ? Opacity(opacity: 0.3, child: row) : row;
         },
       ),
     ).withBackground(t.surface);

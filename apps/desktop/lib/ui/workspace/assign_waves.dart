@@ -80,6 +80,7 @@ class WavesCanvas extends StatefulWidget {
     required this.onSelect,
     this.showDeps = true,
     this.marks = const {},
+    this.dimmed = const {},
     this.readOnly = false,
     this.fitSignal,
   });
@@ -95,6 +96,9 @@ class WavesCanvas extends StatefulWidget {
 
   /// Bricks a diff changed, by code (`added`, `changed`, `removed`).
   final Map<String, String> marks;
+
+  /// Bricks the canvas filters leave out: drawn faded.
+  final Set<String> dimmed;
   final bool readOnly;
   final ValueNotifier<int>? fitSignal;
 
@@ -334,16 +338,20 @@ class _WavesCanvasState extends State<WavesCanvas> {
       onTap: () => widget.onSelect(code),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: AssignBrickCard(
-          code: code,
-          node: widget.plan?.node(code),
-          assignment: plus.assignments[code],
-          unassignable: plus.unassignableFor(code),
-          deferred: plus.deferred.contains(code),
-          stale: widget.stale.contains(code),
-          overCap: plus.budget.overBrickCap.contains(code),
-          selected: widget.selected == code,
-          mark: widget.marks[code],
+        child: Opacity(
+          key: widget.dimmed.contains(code) ? ValueKey('assign-dimmed-$code') : null,
+          opacity: widget.dimmed.contains(code) ? 0.25 : 1,
+          child: AssignBrickCard(
+            code: code,
+            node: widget.plan?.node(code),
+            assignment: plus.assignments[code],
+            unassignable: plus.unassignableFor(code),
+            deferred: plus.deferred.contains(code),
+            stale: widget.stale.contains(code),
+            overCap: plus.budget.overBrickCap.contains(code),
+            selected: widget.selected == code,
+            mark: widget.marks[code],
+          ),
         ),
       ),
     );

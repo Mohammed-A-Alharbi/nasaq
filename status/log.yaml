@@ -1,6 +1,34 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "M7 existing projects: reconcile, change types, impact and conflicts, delta flow, hotfix fast lane, adoption, timeline, with the desktop canvas C7"
+    branch: feat/m7-existing-projects
+    areas: [L3, L4, L5, L6, L8, desktop, docs]
+    summary: >-
+      New crate nasaq-existing (L6). Reconcile reads Git (branch, HEAD, uncommitted), the plan, the
+      bricks in flight with their touch sets, stale assignments and env drift, and runs first in
+      intake through a Snapshot trait. Classification adds lane, lane_why, decided_by and outline
+      matches; the new istilam role decides a type only when no rule does, on an existing project,
+      and only when privacy allows. The planner works out the impact (pillars, features, stories,
+      bricks, files, contracts) and conflicts with bricks in flight (a dependency by default, or
+      wait at G1). Validator E10 enforces the delta rules: no revival, supersede with a reason, no
+      change to a frozen brick, follows only on frozen bricks. G1 shows the tree diff, G2 the added
+      cost and new requirements, G3 the diff lines with drift fixed first. `run_flow` / `nasaq flow`
+      takes a request through plan, assign and init. A hotfix on a ready project takes the fast
+      lane: policy approves G1 to G3 under [fast_lane] limits, which the owner can turn off.
+      Adoption (`adopt_discover`, `decide_adopt`, `nasaq adopt`) reads a repository without changing
+      a file, keeps the proposal in the data folder, approves at G1 by a person only, commits a
+      baseline of NASAQ's files and plans the environment without installing. The timeline,
+      timeline_at, compare_revisions and plan_facets commands serve Canvas C7. ADR 0023. Real runs
+      on this PC: a hotfix reached ready in 6.8 s (3.6 s in the model, $0.0007); a new feature
+      showed the plan diff (7 nodes added) and G2's added $0.29, G3 approved by policy with nothing
+      new ($0.068); is-odd from GitHub was discovered and adopted with its whole-tree hash unchanged
+      before approval. The command line is now parsed on an 8 MB thread: clap overflowed the 1 MB
+      Windows main stack in debug builds.
+      Desktop: project status card, adoption view with the editable NASAQ.md draft, request change
+      type, lane, impact and conflicts, Run to ready, G1/G2/G3 deltas, and canvas C7 (time scrubber,
+      revision compare, facet filters), English and Arabic; 385 desktop tests.
+  - date: 2026-12-21
     title: "Execution plan for Al-Munassiq, Al-Banna and Al-Mudaqqiq (M8-M11)"
     branch: docs/execution-plan
     areas: [docs, status, hub]

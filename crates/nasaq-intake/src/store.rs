@@ -78,6 +78,17 @@ impl Store {
         self.requests_dir().join(id)
     }
 
+    /// Saves the project's state as intake saw it for `request` (`state.yaml`).
+    pub fn save_state(&self, request: &str, s: &crate::state::ProjectState) -> Result<()> {
+        let path = self.request_dir(request).join("state.yaml");
+        self.write_yaml(&path, "# The project's state when this request came in (reconcile, pipeline.md §9.1).", s)
+    }
+
+    /// The project's state saved for `request`, if any.
+    pub fn load_state(&self, request: &str) -> Result<Option<crate::state::ProjectState>> {
+        self.read_yaml(&self.request_dir(request).join("state.yaml"))
+    }
+
     /// `.nasaq/sources/index.yaml`.
     pub fn index_path(&self) -> PathBuf {
         self.root.join(".nasaq").join("sources").join("index.yaml")

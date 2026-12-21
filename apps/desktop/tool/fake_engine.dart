@@ -41,7 +41,14 @@
 // and passes on retry, Rust is a guided install (FAKE_NASAQ_RUST=1: installed), the Supabase
 // connection needs its key (add it in Connections), Postgres needs Docker (FAKE_NASAQ_NO_DOCKER=1:
 // absent, which blocks G3; FAKE_NASAQ_CONTAINER=1: MIMAR+ asks for the container tier).
-// All are kept in memory (tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
+// The existing-project commands (`reconcile`, `classify_task`, `get_impact`, `run_flow`,
+// `adopt_discover`, `get_adopt_proposal`, `decide_adopt`, `timeline`, `timeline_at`,
+// `compare_revisions`, `plan_facets`) see a project with a brick building, a stale assignment and
+// Node drifted; REQ-0003 is a hotfix that `run_flow` takes to ready on the fast lane, REQ-0004 a new
+// feature whose flow stops at G1 for a conflict; the gates carry their deltas.
+// FAKE_NASAQ_ADOPT=1: the folder isn't a NASAQ project yet and can be adopted
+// (FAKE_NASAQ_ADOPT_CONFLICT=1: the repository changes after the first discovery).
+// All are kept in memory (tool/fake_existing.dart, tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
 // tool/fake_env.dart; the desktop tests use the same code).
 
 import 'dart:async';
@@ -50,6 +57,7 @@ import 'dart:io';
 
 import 'fake_assign.dart';
 import 'fake_env.dart';
+import 'fake_existing.dart';
 import 'fake_planning.dart';
 import 'fake_requests.dart';
 
@@ -204,6 +212,21 @@ class FakeServer {
         ..docker = Platform.environment['FAKE_NASAQ_NO_DOCKER'] != '1'
         ..planRaises = Platform.environment['FAKE_NASAQ_CONTAINER'] == '1'
         ..installed.addAll([if (Platform.environment['FAKE_NASAQ_RUST'] == '1') 'rust']);
+
+  /// Reconcile, the fast lane, impact, flows, adoption and history over all of that (case B and C).
+  late final existing =
+      FakeExisting(
+          emit: emit,
+          record: record,
+          requests: requests,
+          planning: planning,
+          assigning: assigning,
+          environment: environment,
+        )
+        ..stepDelay = const Duration(milliseconds: 600)
+        ..adopted = Platform.environment['FAKE_NASAQ_ADOPT'] != '1'
+        ..changeAfterDiscover = Platform.environment['FAKE_NASAQ_ADOPT_CONFLICT'] == '1'
+        ..seed();
 
   static String _newId() {
     final r = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
@@ -793,10 +816,13 @@ class FakeServer {
           requests.beforeSubmit();
         }
         final reply =
-            requests.answer(cmd, fields, req) ??
-            environment.answer(cmd, fields, req) ??
-            assigning.answer(cmd, fields, req) ??
-            planning.answer(cmd, fields, req);
+            existing.answer(cmd, fields, req) ??
+            existing.decorate(
+              requests.answer(cmd, fields, req) ??
+                  environment.answer(cmd, fields, req) ??
+                  assigning.answer(cmd, fields, req) ??
+                  planning.answer(cmd, fields, req),
+            );
         if (reply == null) {
           err('unknown command');
         } else {
