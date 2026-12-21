@@ -13,6 +13,9 @@ struct Engine {
     child: Child,
     stdin: ChildStdin,
     rx: Receiver<Value>,
+    /// Messages read while waiting for another one, kept in order so a later `wait` still finds
+    /// them (on a slow machine a run's messages can arrive before the reply being waited for).
+    backlog: Vec<Value>,
     _home: tempfile::TempDir,
 }
 
@@ -42,7 +45,7 @@ impl Engine {
                 }
             }
         });
-        let mut e = Self { child, stdin, rx, _home: home };
+        let mut e = Self { child, stdin, rx, backlog: Vec::new(), _home: home };
         e.wait(|m| m["type"] == "ready");
         e
     }
@@ -52,14 +55,17 @@ impl Engine {
         self.stdin.flush().expect("flush");
     }
 
-    /// The next message matching `want`, within 15 s; others are skipped.
+    /// The earliest message matching `want`, within 15 s. Others stay in the backlog for later waits.
     fn wait(&mut self, want: impl Fn(&Value) -> bool) -> Value {
+        if let Some(i) = self.backlog.iter().position(&want) {
+            return self.backlog.remove(i);
+        }
         let end = Instant::now() + Duration::from_secs(15);
         loop {
             let left = end.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(left) {
                 Ok(m) if want(&m) => return m,
-                Ok(_) => {}
+                Ok(m) => self.backlog.push(m),
                 Err(_) => panic!("timed out waiting for a message"),
             }
         }
