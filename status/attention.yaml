@@ -297,3 +297,13 @@ items:
       It worked on this PC in a scratch folder: `nasaq task`, `nasaq plan`, `nasaq assign`, `nasaq
       assign gate approve`, `nasaq env plan`, `nasaq env approve`, `nasaq env apply`. Run the same in
       a fresh Windows 11 VM and an Ubuntu LTS VM (or the CI runners) to close the milestone.
+  - id: A22
+    kind: decision
+    priority: medium
+    status: open
+    title: "Execution plan (M8-M11): three choices before M8 starts"
+    detail: >-
+      docs/plan/execution.md plans Al-Munassiq, Al-Banna and Al-Mudaqqiq (§14). Defaults until you
+      decide: (1) auto-delivery off: every run waits for G4 before it changes your branch; (2) review
+      capacity 90 minutes a day, which paces how many bricks wait for you at once; (3) when the project
+      has a GitHub remote, G4 offers "open a pull request" first and "merge locally" second.

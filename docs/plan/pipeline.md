@@ -2,7 +2,7 @@
 
 ## From Task Intake to a Ready Environment
 
-**Scope of this document:** everything that happens from the moment a task arrives until the project is planned, assigned, and its environment is ready. Execution, validation, and approval of individual bricks come after this and are only referenced here.
+**Scope of this document:** everything that happens from the moment a task arrives until the project is planned, assigned, and its environment is ready. Execution, validation, and approval of individual bricks come after this and are planned in [execution.md](execution.md).
 
 | | |
 |---|---|
@@ -1549,6 +1549,12 @@ Each milestone ends with something usable, and each one only needs the milestone
 | Canvas C7: time scrubber, revision compare, filters |
 
 **Exit:** on an existing project, a hotfix request reaches ready in under a minute with auto-approved gates; a new-feature request shows a plan diff and an environment diff; an unknown repository is adopted without any file being changed before approval.
+
+## After M7 — Execution (M8–M11)
+
+Al-Munassiq, Al-Banna and Al-Mudaqqiq, from a ready project to verified, reviewed and merged work, are
+planned in [execution.md](execution.md): M8 one brick end to end, M9 the coordinator with waves and
+parallel builders, M10 delivery and Reflection, M11 hardening. It replaces the parked milestone X.
 
 ## Cross-cutting, from M0 onward
 

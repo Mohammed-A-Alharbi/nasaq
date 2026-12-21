@@ -15,13 +15,17 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 7/7 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 9/10 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 0/5 |
-| [X Execution prototype (parked)](#x-execution-prototype-parked) | L7 | 3/3 |
+| [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 3/10 |
+| [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 0/7 |
+| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 0/5 |
+| [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 0/5 |
 
 ## Needs the owner
 
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
 - **A20** Al-Muassis: what M6 does differently from pipeline.md §8, and what it leaves out (Review, Medium priority)
 - **A21** M6 exit check: one task to a green readiness report on clean Windows 11 and Ubuntu (Action, Medium priority)
+- **A22** Execution plan (M8-M11): three choices before M8 starts (Decision, Medium priority)
 
 ## F Foundations
 
@@ -195,13 +199,61 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ⚪ to do | Adoption of unknown repositories |  |
 | ⚪ to do | Canvas C7: time scrubber, revision compare, filters |  |
 
-## X Execution prototype (parked)
+## M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)
 
-**Goal:** Early coding-agent loop kept as the base for the role runner and later execution.  
-**Exit:** Re-planned after M6.
+**Goal:** A ready brick is built in its own worktree, verified by checks and a different model, reviewed and merged into a run branch.  
+**Exit:** On Windows and Linux, a code brick is built, checked in a clean checkout, reviewed by a different model, approved and merged with its evidence; a weakened test is caught as a false fix.
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ✅ done | Agent loop: tools, approvals, retries, repeated-failure breaker |  |
-| ✅ done | Built-in tools: fs_read/write/edit, search_glob/grep, shell_run, todo_write |  |
-| ✅ done | Policy engine: plan/ask/auto, .nasaq/policy.toml, command splitting |  |
+| ✅ done | Agent loop: tools, approvals, retries, repeated-failure breaker | From the parked execution prototype; becomes the builder loop |
+| ✅ done | Built-in tools: fs_read/write/edit, search_glob/grep, shell_run, todo_write | From the parked execution prototype; becomes the builder loop |
+| ✅ done | Policy engine: plan/ask/auto, .nasaq/policy.toml, command splitting | From the parked execution prototype; becomes the builder loop |
+| ⚪ to do | nasaq-banna and nasaq-mudaqqiq crates, stage build, hardened agent runtime |  |
+| ⚪ to do | Worktree per brick, context pack, touch-set enforcement, autonomy to permission mode |  |
+| ⚪ to do | Per-brick limits, checkpoint commits, structured completion report |  |
+| ⚪ to do | Verification: clean checkout, acceptance and project checks, touch-set check, secret scan |  |
+| ⚪ to do | Model review on a different model (enforced); same-model reviews raise the gate |  |
+| ⚪ to do | Evidence pack, brick states and B-gates (review, approve_before) |  |
+| ⚪ to do | nasaq run / brick show / review, engine protocol, desktop brick panel and review card |  |
+
+## M9 Execution: Al-Munassiq, waves and parallel builders
+
+**Goal:** A whole plan runs in waves with parallel builders, integration, budget control and recovery.  
+**Exit:** A 15-20 brick plan runs with two or more parallel builders, survives a killed engine and a provider outage without redoing finished bricks, stays in budget and ends with no unresolved conflict.
+
+| Status | Deliverable | Note |
+|---|---|---|
+| ⚪ to do | nasaq-munassiq: durable run journal, queue, dispatch by parallel and review capacity |  |
+| ⚪ to do | Run-time touch-set safety, dependency-ordered integration into the run branch |  |
+| ⚪ to do | Merge conflicts: rebase-and-resolve or an integration brick |  |
+| ⚪ to do | Failures: retry, fallback, escalation, blocked, send-back to the planner |  |
+| ⚪ to do | Budget metering per call: pause at 80 %, stop at 100 % |  |
+| ⚪ to do | Runs in the engine service; desktop attaches; resume after crash and reboot |  |
+| ⚪ to do | Desktop run view: waves as lanes, live bricks, Git graph per brick |  |
+
+## M10 Execution: delivery, review at scale and Reflection
+
+**Goal:** From text to a merged pull request, with every brick verified and reviewed, and metrics fed back into planning.  
+**Exit:** A new-feature request on an existing project reaches a merged PR with the run report and metrics; benchmarks compare NASAQ with Claude Code and a plain agent end to end.
+
+| Status | Deliverable | Note |
+|---|---|---|
+| ⚪ to do | G4 Delivery: merge or open a PR through the GitHub Hirfa |  |
+| ⚪ to do | approve_after gates and the review queue with review-minute accounting |  |
+| ⚪ to do | Run report and metrics write-back; Al-Muwazzi routes by past results |  |
+| ⚪ to do | Benchmarks b01-b10 through the whole pipeline |  |
+| ⚪ to do | Hub, landing page and docs: all six roles available |  |
+
+## M11 Execution hardening
+
+**Goal:** Container-tier execution, permanent security tests and long-running cycles.  
+**Exit:** The five core benchmarks pass on clean Windows 11 and Ubuntu machines with no unauthorised destructive action or secret disclosure.
+
+| Status | Deliverable | Note |
+|---|---|---|
+| ⚪ to do | Builders and verifiers inside the project container, with egress policy |  |
+| ⚪ to do | Security scenarios as permanent tests |  |
+| ⚪ to do | Long-running cycles, review capacity per day, notifications |  |
+| ⚪ to do | Context compression, cache-hit tracking, cost per done brick |  |
+| ⚪ to do | Clean-machine exit runs for M6-M10 |  |

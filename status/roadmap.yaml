@@ -166,12 +166,57 @@ milestones:
       - { title: "Adoption of unknown repositories", status: todo }
       - { title: "Canvas C7: time scrubber, revision compare, filters", status: todo }
 
-  - id: X
-    title: Execution prototype (parked)
+  - id: M8
+    title: "Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)"
     layer: L7
-    goal: Early coding-agent loop kept as the base for the role runner and later execution.
-    exit: Re-planned after M6.
+    goal: A ready brick is built in its own worktree, verified by checks and a different model, reviewed and merged into a run branch.
+    exit: "On Windows and Linux, a code brick is built, checked in a clean checkout, reviewed by a different model, approved and merged with its evidence; a weakened test is caught as a false fix."
     items:
-      - { title: "Agent loop: tools, approvals, retries, repeated-failure breaker", status: done }
-      - { title: "Built-in tools: fs_read/write/edit, search_glob/grep, shell_run, todo_write", status: done }
-      - { title: "Policy engine: plan/ask/auto, .nasaq/policy.toml, command splitting", status: done }
+      - { title: "Agent loop: tools, approvals, retries, repeated-failure breaker", status: done, note: "From the parked execution prototype; becomes the builder loop" }
+      - { title: "Built-in tools: fs_read/write/edit, search_glob/grep, shell_run, todo_write", status: done, note: "From the parked execution prototype; becomes the builder loop" }
+      - { title: "Policy engine: plan/ask/auto, .nasaq/policy.toml, command splitting", status: done, note: "From the parked execution prototype; becomes the builder loop" }
+      - { title: "nasaq-banna and nasaq-mudaqqiq crates, stage build, hardened agent runtime", status: todo }
+      - { title: "Worktree per brick, context pack, touch-set enforcement, autonomy to permission mode", status: todo }
+      - { title: "Per-brick limits, checkpoint commits, structured completion report", status: todo }
+      - { title: "Verification: clean checkout, acceptance and project checks, touch-set check, secret scan", status: todo }
+      - { title: "Model review on a different model (enforced); same-model reviews raise the gate", status: todo }
+      - { title: "Evidence pack, brick states and B-gates (review, approve_before)", status: todo }
+      - { title: "nasaq run / brick show / review, engine protocol, desktop brick panel and review card", status: todo }
+
+  - id: M9
+    title: "Execution: Al-Munassiq, waves and parallel builders"
+    layer: L7
+    goal: A whole plan runs in waves with parallel builders, integration, budget control and recovery.
+    exit: "A 15-20 brick plan runs with two or more parallel builders, survives a killed engine and a provider outage without redoing finished bricks, stays in budget and ends with no unresolved conflict."
+    items:
+      - { title: "nasaq-munassiq: durable run journal, queue, dispatch by parallel and review capacity", status: todo }
+      - { title: "Run-time touch-set safety, dependency-ordered integration into the run branch", status: todo }
+      - { title: "Merge conflicts: rebase-and-resolve or an integration brick", status: todo }
+      - { title: "Failures: retry, fallback, escalation, blocked, send-back to the planner", status: todo }
+      - { title: "Budget metering per call: pause at 80 %, stop at 100 %", status: todo }
+      - { title: "Runs in the engine service; desktop attaches; resume after crash and reboot", status: todo }
+      - { title: "Desktop run view: waves as lanes, live bricks, Git graph per brick", status: todo }
+
+  - id: M10
+    title: "Execution: delivery, review at scale and Reflection"
+    layer: L7-L8
+    goal: From text to a merged pull request, with every brick verified and reviewed, and metrics fed back into planning.
+    exit: "A new-feature request on an existing project reaches a merged PR with the run report and metrics; benchmarks compare NASAQ with Claude Code and a plain agent end to end."
+    items:
+      - { title: "G4 Delivery: merge or open a PR through the GitHub Hirfa", status: todo }
+      - { title: "approve_after gates and the review queue with review-minute accounting", status: todo }
+      - { title: "Run report and metrics write-back; Al-Muwazzi routes by past results", status: todo }
+      - { title: "Benchmarks b01-b10 through the whole pipeline", status: todo }
+      - { title: "Hub, landing page and docs: all six roles available", status: todo }
+
+  - id: M11
+    title: "Execution hardening"
+    layer: L6-L7
+    goal: Container-tier execution, permanent security tests and long-running cycles.
+    exit: "The five core benchmarks pass on clean Windows 11 and Ubuntu machines with no unauthorised destructive action or secret disclosure."
+    items:
+      - { title: "Builders and verifiers inside the project container, with egress policy", status: todo }
+      - { title: "Security scenarios as permanent tests", status: todo }
+      - { title: "Long-running cycles, review capacity per day, notifications", status: todo }
+      - { title: "Context compression, cache-hit tracking, cost per done brick", status: todo }
+      - { title: "Clean-machine exit runs for M6-M10", status: todo }

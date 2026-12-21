@@ -11,6 +11,7 @@ Each kind of information lives in exactly one place. Everything else links to it
 | What | Where | Notes |
 |---|---|---|
 | What to build now, and in what order | [`docs/plan/pipeline.md`](docs/plan/pipeline.md) §16 | Milestones M0–M7 |
+| Execution after M7: Al-Munassiq, Al-Banna, Al-Mudaqqiq | [`docs/plan/execution.md`](docs/plan/execution.md) | Milestones M8–M11 |
 | The MIMAR delivery method (plan format, bricks, validator rules) | [`docs/plan/mimar.md`](docs/plan/mimar.md) | Read by Al-Mukhattit; implemented in `nasaq-mimar` |
 | Long-term platform design | [`docs/plan/architecture.md`](docs/plan/architecture.md) | `pipeline.md` wins on conflict |
 | Progress, owner attention items, work log | [`status/*.yaml`](status/) | Generates `docs/plan/roadmap.md` and the hub data |

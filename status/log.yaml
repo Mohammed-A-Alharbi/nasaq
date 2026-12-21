@@ -1,6 +1,19 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "Execution plan for Al-Munassiq, Al-Banna and Al-Mudaqqiq (M8-M11)"
+    branch: docs/execution-plan
+    areas: [docs, status, hub]
+    summary: >-
+      New docs/plan/execution.md: Stage 4 from a ready project to merged work. Al-Munassiq is a
+      durable scheduler in code (model only for judgement calls), Al-Banna builds one brick in its own
+      Git worktree from a context pack within its touch set and limits, Al-Mudaqqiq verifies with
+      deterministic checks in a clean checkout and then a review on a different model. Covers the
+      pulse, the Git model with a run branch and G4 Delivery, run state and recovery, security, cost
+      and Reflection, the engine protocol outline, terminal and desktop UX, benchmarks, and milestones
+      M8-M11 with exits. The roadmap replaces the parked milestone X with M8-M11; the hub's Roles page
+      marks the first three roles as built.
+  - date: 2026-12-21
     title: "M6 Al-Muassis: detection, environment plan, G3, resumable apply, readiness and env.lock, with the desktop Environment view"
     branch: feat/m6-muassis
     areas: [L0, L6, L8, desktop, docs]
