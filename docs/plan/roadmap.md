@@ -19,8 +19,8 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 ## Needs the owner
 
+- **A9** The repo is public now; protect main and decide on the hub notes (Action, Medium priority)
 - **A10** Landing page font and hosting (Thmanyah licence) (Decision, Low priority)
-- **A12** GitHub Actions don't start (account billing) (Action, High priority)
 - **A13** Rotate the LangSearch key (Action, Medium priority)
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
 

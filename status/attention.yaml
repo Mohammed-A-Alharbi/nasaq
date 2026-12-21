@@ -103,20 +103,19 @@ items:
       canvas layout, merge logic, server rules. Page rendering is still checked by hand in a browser.
 
   - id: A9
-    kind: decision
+    kind: action
     priority: medium
-    status: resolved
-    title: Branch protection needs GitHub Pro or a public repo
+    status: open
+    title: The repo is public now; protect main and decide on the hub notes
     detail: >-
-      GitHub refuses rulesets on private repos for free accounts, so `main` is not protected yet: the
-      required checks and "no direct push" in docs/process/git-workflow.md are not enforced. Choose:
-      upgrade to Pro, make the repo public (MIT allows it; also enables build attestations), or stay
-      private and rely on the PR habit for now. Then apply the rulesets in git-workflow.md yourself.
-    resolution: >-
-      Stay private and rely on the PR habit (owner, 2026-12-20). The owner would go public only if
-      nothing personal leaves this PC, but the repo holds the hub with the owner's notes, answers
-      and plans (and git history keeps them), which must stay private. Going public later means
-      first moving the hub and its data to a separate private repo.
+      You made the repository public on 2026-12-21, so GitHub Actions are free (Windows and Linux) and
+      rulesets are available. Checked before going on: no real key is in the history (only fake test
+      keys), your LangSearch key was never committed, and commits use GitHub's noreply address. Two
+      things are yours: (1) apply the rulesets in docs/process/git-workflow.md (protect main, require
+      the ci checks); (2) your hub notes and answers (apps/hub/data/notes.json and replies.json, now
+      two short notes and answers to A4, A5, A8, A9) are public, including in git history. Earlier you
+      wanted them private; if so, say so and they can move to a git-ignored local file from now on
+      (removing them from history needs a history rewrite and force push, which only you can approve).
 
   - id: A10
     kind: decision
@@ -153,14 +152,15 @@ items:
   - id: A12
     kind: action
     priority: high
-    status: open
+    status: resolved
     title: GitHub Actions don't start (account billing)
     detail: >-
-      Every workflow run since PR #30 fails before starting with "recent account payments have failed
-      or your spending limit needs to be increased". PRs #30-#39 were merged on checks run on this
-      Windows PC, plus a Linux run in Docker (fmt, clippy, 289 tests, xtask check all pass). Fix it
-      under GitHub Settings → Billing & plans; then re-run CI on main and the release workflow can
-      publish downloads.
+      Every workflow run since PR #30 failed before starting with "recent account payments have failed
+      or your spending limit needs to be increased".
+    resolution: >-
+      The owner made the repository public (2026-12-21), so GitHub's machines are free. CI was also made
+      faster: jobs run only when their files change, the desktop release build runs on main only, and
+      the landing page is now checked too (docs/process/ci.md, scripts/check.ps1 / check.sh).
 
   - id: A13
     kind: action

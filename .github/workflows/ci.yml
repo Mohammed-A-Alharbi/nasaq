@@ -1,5 +1,10 @@
 name: ci
 
+# The repository is public, so GitHub's machines are free for these jobs (Windows and Linux). To keep
+# runs fast (docs/process/ci.md): each job runs only when the files it checks changed (a push to main
+# runs everything), and the desktop release builds run on main, not on every PR. scripts/check.ps1
+# and check.sh run the same checks locally.
+
 on:
   pull_request:
   push:
@@ -19,8 +24,60 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ github.event_name != 'pull_request' || steps.f.outputs.rust }}
+      hub: ${{ github.event_name != 'pull_request' || steps.f.outputs.hub }}
+      site: ${{ github.event_name != 'pull_request' || steps.f.outputs.site }}
+      desktop: ${{ github.event_name != 'pull_request' || steps.f.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: f
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            rust:
+              - 'apps/cli/**'
+              - 'crates/**'
+              - 'xtask/**'
+              - 'hiraf/**'
+              - 'providers/**'
+              - 'bench/**'
+              - 'status/**'
+              - 'docs/plan/**'
+              - 'brand/tokens.json'
+              - 'brand/css/**'
+              - 'brand/flutter/**'
+              - 'apps/hub/data/**'
+              - 'layers.toml'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - '.github/workflows/ci.yml'
+            hub:
+              - 'apps/hub/**'
+              - 'brand/css/**'
+              - '.github/workflows/ci.yml'
+            site:
+              - 'apps/site/**'
+              - 'apps/cli/README.md'
+              - 'docs/plan/benchmarks.md'
+              - 'brand/**'
+              - '.github/workflows/ci.yml'
+            desktop:
+              - 'apps/desktop/**'
+              - 'brand/flutter/**'
+              - '.github/workflows/ci.yml'
+
   rust:
     name: rust (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -31,6 +88,8 @@ jobs:
       # The toolchain comes from rust-toolchain.toml.
       - run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
@@ -40,24 +99,11 @@ jobs:
         run: cargo test --workspace --locked
       - name: Repository rules (cargo xtask check)
         run: cargo xtask check
-      - name: Build CLI
-        run: cargo build --release --locked -p nasaq-cli
-      - uses: actions/upload-artifact@v7
-        with:
-          name: nasaq-nightly-${{ runner.os }}
-          path: |
-            target/release/nasaq
-            target/release/nasaq.exe
-          if-no-files-found: error
-          retention-days: 7
 
   hub:
-    name: hub (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    needs: changes
+    if: needs.changes.outputs.hub == 'true'
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -67,8 +113,29 @@ jobs:
       - run: npm test
         working-directory: apps/hub
 
+  site:
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/site/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      # Type check, font guard (no Thmanyah file or packed copy, ADR 0016) and tests.
+      - run: npm test
+      - run: npm run build
+
   desktop:
     name: desktop (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -83,9 +150,6 @@ jobs:
         with:
           flutter-version-file: apps/desktop/pubspec.yaml
           cache: true
-      - name: Linux build dependencies
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev
       - run: flutter pub get
       - name: Format
         if: runner.os == 'Linux'
@@ -96,7 +160,11 @@ jobs:
         run: cmp lib/brand/nasaq_theme.dart ../../brand/flutter/nasaq_theme.dart
       - run: flutter analyze
       - run: flutter test
-      - name: Build
+      - name: Linux build dependencies
+        if: github.event_name == 'push' && runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev
+      - name: Build (main only)
+        if: github.event_name == 'push'
         run: flutter build ${{ runner.os == 'Windows' && 'windows' || 'linux' }} --release
 
   secrets:
@@ -111,3 +179,19 @@ jobs:
       - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The one check to require in the branch ruleset: it passes when every job above passed or was
+  # skipped because its files did not change, and fails otherwise (docs/process/ci.md).
+  ci-ok:
+    if: always()
+    needs: [changes, rust, hub, site, desktop, secrets]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All jobs passed or were skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || [ "$r" = skipped ] || { echo "a job ended as $r"; exit 1; }
+          done

@@ -67,9 +67,11 @@ docs(plan): mark M0 storage as in progress
 - Require linear history.
 - Require a pull request before merging (required approvals: 0 while the owner works alone, 1 once
   there is a second maintainer; dismiss stale approvals on new commits; require conversation resolution).
-- Require status checks to pass, and require branches to be up to date: `rust (windows-latest)`,
-  `rust (ubuntu-latest)`, `hub`, `pr-title`, `secrets`.
-- Bypass list: repository admin only, for emergencies (recorded in the audit log).
+- Require status checks to pass: `ci-ok` and `pr-title`. `ci-ok` passes only when every CI job passed
+  or was skipped because its files didn't change; requiring the individual jobs would leave a skipped
+  one waiting forever. "Require branches to be up to date" stays off (a push to `main` runs every job).
+- Allowed merge method: squash only.
+- Bypass list: empty. Repository admin may be added "for pull requests only" for an emergency.
 
 A second ruleset for tags `v*`: restrict creation, updates and deletion to admins and the release workflow.
 

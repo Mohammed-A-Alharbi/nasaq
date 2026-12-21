@@ -1,6 +1,16 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "CI: free on the public repo, faster, and covers the landing page"
+    branch: ci/free-minutes
+    areas: [ci, docs]
+    summary: >-
+      After the owner made the repo public, CI runs on GitHub's free Windows and Linux machines. A
+      changes job runs each job only when its files changed on a PR (main runs everything), the
+      desktop release builds run on main only, and a new site job runs the landing page's tests, font
+      guard and build. scripts/check.ps1 and check.sh run the same checks locally; docs/process/ci.md
+      lists every job. History checked for secrets before going public: none.
+  - date: 2026-12-21
     title: "Landing page: onboarding, features explained, model-agnostic message, benchmarks"
     branch: feat/site-onboarding
     areas: [site, docs]

@@ -16,7 +16,7 @@ Each kind of information lives in exactly one place. Everything else links to it
 | Progress, owner attention items, work log | [`status/*.yaml`](status/) | Generates `docs/plan/roadmap.md` and the hub data |
 | Visual identity: colours, type, icons, logo | [`brand/`](brand/) (`DESIGN-GUIDE.md`, `tokens.json`) | Apps copy or import from here |
 | Why a decision was made | [`docs/adr/`](docs/adr/) | One file per decision |
-| Git, PRs, releases | [`docs/process/`](docs/process/) | |
+| Git, PRs, releases, CI | [`docs/process/`](docs/process/) | `ci.md` lists every job |
 | Crate layers | [`layers.toml`](layers.toml) | Checked in CI |
 | Provider definitions | [`providers/*.yaml`](providers/) | Data, not code |
 | Built-in skills | [`hiraf/`](hiraf/) | Copied to the library by `scripts/install` |
@@ -91,8 +91,9 @@ Details: [`docs/process/git-workflow.md`](docs/process/git-workflow.md).
 | `brand-tokens` | Every colour in `brand/tokens.json` is in both the CSS and the Flutter theme |
 | `status-generated` | `docs/plan/roadmap.md` and the hub data match `status/*.yaml` |
 
-Also in CI: formatting, clippy with warnings as errors, tests on Windows and Linux, the hub's type check
-and web build, and the PR title format.
+Also in CI ([`docs/process/ci.md`](docs/process/ci.md)): formatting, clippy with warnings as errors, tests
+on Windows and Linux, the hub and landing page tests, the desktop app's analyze and tests, the PR title
+format and a secrets scan. `scripts/check.ps1` / `check.sh` run the same checks locally.
 
 ## 6. Code rules
 
