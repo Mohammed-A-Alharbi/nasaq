@@ -31,3 +31,4 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 | [0013](0013-landing-page.md) | Landing page: a React + Vite app, with Thmanyah only for local preview | accepted |
 | [0014](0014-capabilities-and-methods.md) | Skills declare capabilities and methods; code picks the method | accepted |
 | [0015](0015-benchmark-harness.md) | Benchmarks: fixtures in `bench/`, scored by `cargo xtask bench` | accepted |
+| [0016](0016-thmanyah-packed-font.md) | Thmanyah on the landing page as packed (scrambled) copies, never font files | accepted |

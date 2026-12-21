@@ -121,14 +121,14 @@ items:
     kind: decision
     priority: low
     status: open
-    title: Landing page font and hosting (Thmanyah licence)
+    title: Landing page hosting (Thmanyah is now packed)
     detail: >-
-      apps/site uses Thmanyah only in local preview, from your own copy in a git-ignored folder; built
-      and hosted copies use IBM Plex (ADR 0013). To show Thmanyah on a hosted page, choose one: ask
-      Thmanyah for written permission (Ask@thmanyah.com), use a packed font served from a separate
-      font host as your other project does (a risk: Thmanyah may not count it as "obfuscated"), or
-      keep IBM Plex when hosted. Also pick where the page is hosted, if at all; nothing is deployed.
-      The page shows `nasaq settings`, which lands with feat/desktop-parity-files.
+      You chose the packed approach from your other project: the page now loads Thmanyah only from
+      scrambled copies in the git-ignored apps/site/local-fonts/ and unscrambles them in memory; no
+      font file is served, built or committed (ADR 0016). Locally it works in dev and preview. Still
+      yours: where to host the page, if at all, and then a separate font host for the packed files
+      (set VITE_FONTS_URL). Asking Thmanyah for written confirmation (Ask@thmanyah.com) is still
+      recommended, since obfuscation is their call.
 
   - id: A11
     kind: action

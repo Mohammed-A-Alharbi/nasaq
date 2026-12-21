@@ -11,6 +11,16 @@ entries:
       guard and build. scripts/check.ps1 and check.sh run the same checks locally; docs/process/ci.md
       lists every job. History checked for secrets before going public: none.
   - date: 2026-12-21
+    title: "Landing page: Thmanyah from packed copies, never font files"
+    branch: feat/site-packed-font
+    areas: [site, docs]
+    summary: >-
+      As the owner's other project does, Thmanyah is now scrambled into packed .bin files
+      (scripts/pack-fonts.mjs, run by fonts.ps1/.sh) in the git-ignored local-fonts/, served at /_fonts/
+      only to the page itself by the dev and preview servers, and unscrambled in memory into FontFace.
+      VITE_FONTS_URL can point a hosted build at a separate font host later. The font guard now also
+      refuses packed copies in git and dist/. ADR 0016; round-trip and guard tests added.
+  - date: 2026-12-21
     title: "Landing page: onboarding, features explained, model-agnostic message, benchmarks"
     branch: feat/site-onboarding
     areas: [site, docs]

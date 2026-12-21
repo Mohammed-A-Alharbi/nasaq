@@ -25,7 +25,7 @@ pointing at a `.woff2`) is a downloadable file, so it is not allowed on a hosted
    variables (`brand/css/nasaq.tokens.css`, imported from the repository root so there is one copy);
    icons come from the brand sprite. Copy lives in `src/i18n/ar.ts` and `en.ts`; tests check both have
    the same keys and the same code spans.
-2. **Thmanyah is local only.** `apps/site/scripts/fonts.ps1` / `fonts.sh` copy the owner's licensed
+2. **Thmanyah is local only** (superseded by [0016](0016-thmanyah-packed-font.md): packed copies, never font files). `apps/site/scripts/fonts.ps1` / `fonts.sh` copy the owner's licensed
    Thmanyah Sans and Serif Display `woff2` files into `apps/site/local-fonts/`, which git ignores. Only
    the dev server serves that folder (a Vite plugin with `apply: 'serve'`, same-origin requests only),
    and the loader that asks for it is imported under `import.meta.env.DEV`, so a production build has
