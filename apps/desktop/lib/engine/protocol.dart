@@ -1670,16 +1670,27 @@ final class RolesMessage extends EngineMessage {
 
 /// A named route (`fast`, `balanced`, `smart`…) and the model it points at.
 final class RouteInfo {
-  const RouteInfo({required this.route, this.model, required this.source});
-  factory RouteInfo.fromJson(Map<String, dynamic> j) =>
-      RouteInfo(route: _str(j, 'route'), model: _optStr(j, 'model'), source: _str(j, 'source', 'unset'));
+  const RouteInfo({required this.route, this.model, required this.source, this.reason, this.strategy = 'quality'});
+  factory RouteInfo.fromJson(Map<String, dynamic> j) => RouteInfo(
+    route: _str(j, 'route'),
+    model: _optStr(j, 'model'),
+    source: _str(j, 'source', 'unset'),
+    reason: _optStr(j, 'reason'),
+    strategy: _str(j, 'strategy', 'quality'),
+  );
   final String route;
 
-  /// `provider:model`, or null when the route isn't set.
+  /// `provider:model`, or null when no model can fill the route.
   final String? model;
 
-  /// `project`, `global` or `unset`.
+  /// `project`, `global`, `auto` (filled from the connected models) or `unset`.
   final String source;
+
+  /// Why NASAQ chose this model, for an `auto` route.
+  final String? reason;
+
+  /// How unset routes are filled: `quality`, `cost`, `local` or `off`.
+  final String strategy;
 }
 
 /// Reply to `list_routes`.
@@ -2139,6 +2150,10 @@ final class EngineCommand {
   /// Point a route at a model (`provider:model`; null unsets it) in [scope] → `ok` with `from`.
   factory EngineCommand.setRoute(String route, String? binding, {required String scope}) =>
       EngineCommand('set_route', {'route': route, 'binding': binding, 'scope': scope});
+
+  /// How unset routes are filled (`quality`, `cost`, `local`, `off`; null removes the setting) → `ok`.
+  factory EngineCommand.setRouteStrategy(String? strategy, {required String scope}) =>
+      EngineCommand('set_route_strategy', {'strategy': strategy, 'scope': scope});
 
   /// Run a role on [input] → `ok`, then `role_*` messages. [model]: a binding for this run only.
   factory EngineCommand.runRole(String role, String input, {String? model}) =>

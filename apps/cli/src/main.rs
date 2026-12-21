@@ -315,9 +315,16 @@ enum RouteCmd {
         #[arg(long)]
         project: bool,
     },
-    /// Unset a route.
+    /// Unset a route; NASAQ then fills it from your connected models.
     Reset {
         route: String,
+        #[arg(long)]
+        project: bool,
+    },
+    /// How unset routes are filled: quality (default), cost (cheapest of each tier, local first),
+    /// local (local models only) or off. `default` removes the setting.
+    Strategy {
+        strategy: String,
         #[arg(long)]
         project: bool,
     },
@@ -506,7 +513,8 @@ enum ProviderCmd {
 
 #[tokio::main]
 async fn main() {
-    if let Err(e) = run().await {
+    // On the heap: `run`'s future is large, and Windows gives the main thread only 1 MB of stack.
+    if let Err(e) = Box::pin(run()).await {
         anstream::eprintln!("{}", style::paint(style::p().danger, format!("error: {e:#}")));
         std::process::exit(1);
     }
@@ -1183,12 +1191,32 @@ fn route(cmd: RouteCmd) -> Result<()> {
             for r in &items {
                 let model = match r["model"].as_str() {
                     Some(m) => paint(p().primary, m),
-                    None => paint(p().subtle, "not set"),
+                    None => paint(p().subtle, "not set: no connected model can run it"),
                 };
                 println!(
                     "{:<10} {model} {}",
                     r["route"].as_str().unwrap_or(""),
                     paint(p().muted, r["source"].as_str().unwrap_or(""))
+                );
+                if let Some(why) = r["reason"].as_str() {
+                    println!("{:<10} {}", "", paint(p().subtle, why));
+                }
+            }
+            let filled: std::collections::BTreeSet<&str> =
+                items.iter().filter(|r| r["source"] == "auto").filter_map(|r| r["model"].as_str()).collect();
+            if filled.len() == 1 && items.iter().filter(|r| r["source"] == "auto").count() > 1 {
+                println!(
+                    "{}",
+                    paint(
+                        p().muted,
+                        "Only one model is known for these routes: `nasaq provider models <name>` fetches a provider's full list."
+                    )
+                );
+            }
+            if let Some(s) = items.first().and_then(|r| r["strategy"].as_str()) {
+                println!(
+                    "{}",
+                    paint(p().muted, format!("Unset routes are filled by strategy `{s}` (`nasaq route strategy`)."))
                 );
             }
         }
@@ -1199,6 +1227,11 @@ fn route(cmd: RouteCmd) -> Result<()> {
         RouteCmd::Reset { route, project } => {
             let before = roles::change(&root, scope(project), roles::Change::Route(&route), None)?;
             changed(&format!("route {route}"), before, None, project);
+        }
+        RouteCmd::Strategy { strategy, project } => {
+            let to = (strategy != "default").then_some(strategy.as_str());
+            let before = roles::set_strategy(&root, scope(project), to)?;
+            changed("route strategy", before, to, project);
         }
     }
     Ok(())

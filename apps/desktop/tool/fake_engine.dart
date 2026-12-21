@@ -551,6 +551,9 @@ class FakeServer {
         emit({'type': 'roles', 'req': ?req, 'items': _roleItems()});
       case 'list_routes':
         emit({'type': 'routes', 'req': ?req, 'items': _routeItems()});
+      case 'set_route_strategy':
+        _routeStrategy = c['strategy'] as String? ?? 'quality';
+        emit({'type': 'ok', 'req': ?req});
       case 'set_role' || 'set_route':
         final isRole = c['cmd'] == 'set_role';
         final name = '${c[isRole ? 'role' : 'route'] ?? ''}';
@@ -1662,6 +1665,8 @@ class FakeServer {
       },
   ];
 
+  String _routeStrategy = 'quality';
+
   List<Map<String, dynamic>> _routeItems() {
     final names = ['fast', 'balanced', 'smart'];
     for (final m in [projectBindings['routes']!, _loadGlobal()['routes']!]) {
@@ -1670,7 +1675,8 @@ class FakeServer {
       }
     }
     return [
-      for (final n in names) {'route': n, 'model': _lookup('routes', n).$1, 'source': _lookup('routes', n).$2},
+      for (final n in names)
+        {'route': n, 'model': _lookup('routes', n).$1, 'source': _lookup('routes', n).$2, 'strategy': _routeStrategy},
     ];
   }
 

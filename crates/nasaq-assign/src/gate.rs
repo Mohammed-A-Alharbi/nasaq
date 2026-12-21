@@ -137,7 +137,7 @@ pub fn auto_approves(plus: &MimarPlus) -> bool {
     plus.meta.state == State::Ready
         && plus.unassignable.is_empty()
         && plus.requirements.to_connect.is_empty()
-        && matches!(b.cap_source, CapSource::Request | CapSource::Project)
+        && matches!(b.cap_source, CapSource::Request | CapSource::Project | CapSource::Default)
         && b.complete
         && b.over_brick_cap.is_empty()
         && b.ai_cost_usd_cap.is_some_and(|c| b.estimated_usd <= c)

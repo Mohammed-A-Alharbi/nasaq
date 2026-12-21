@@ -921,6 +921,9 @@ class FakeLink implements EngineLink {
   ];
 
   /// The `routes` items: fast, balanced, smart, then any other set.
+  /// How unset routes are filled, as `set_route_strategy` writes it.
+  String routeStrategy = 'quality';
+
   List<Map<String, dynamic>> get routeItems {
     final names = ['fast', 'balanced', 'smart'];
     for (final m in routeBindings.values) {
@@ -938,6 +941,7 @@ class FakeLink implements EngineLink {
               : routeBindings['global']![n] != null
               ? 'global'
               : 'unset',
+          'strategy': routeStrategy,
         },
     ];
   }
@@ -1186,6 +1190,13 @@ class FakeLink implements EngineLink {
         final items = providerModels[p];
         if (items == null) return ErrorMessage(req: req, message: 'no provider named $p');
         return EngineMessage.fromJson({'type': 'models', 'req': req, 'provider': p, 'items': items});
+      case 'set_route_strategy':
+        final v = f['strategy'] as String?;
+        if (v != null && !const ['quality', 'cost', 'local', 'off'].contains(v)) {
+          return ErrorMessage(req: req, message: '`$v`: use quality, cost, local, off or default');
+        }
+        routeStrategy = v ?? 'quality';
+        return OkMessage(req);
       case 'set_role' || 'set_route':
         final isRole = c.cmd == 'set_role';
         final name = f[isRole ? 'role' : 'route'] as String;
@@ -1300,6 +1311,14 @@ class FakeLink implements EngineLink {
           'effective': projectSettings['model'] ?? modelOf(effectiveProvider),
         },
         {
+          'key': 'budget_cap',
+          'default': defaultSettings['budget_cap'] == null ? null : double.parse(defaultSettings['budget_cap']!),
+          'project': projectSettings['budget_cap'] == null ? null : double.parse(projectSettings['budget_cap']!),
+          'effective': (projectSettings['budget_cap'] ?? defaultSettings['budget_cap']) == null
+              ? null
+              : double.parse((projectSettings['budget_cap'] ?? defaultSettings['budget_cap'])!),
+        },
+        {
           'key': 'cloud',
           'default': capabilityDefaults['cloud'] ?? 'ask',
           'project': capabilityProject['cloud'],
@@ -1349,6 +1368,14 @@ class FakeLink implements EngineLink {
         inheritRules = v != 'false';
       case ('inherit_rules', _):
         return ErrorMessage(req: req, message: '`inherit_rules` is a project setting');
+      case ('budget_cap', _):
+        final n = v == null ? null : double.tryParse(v.replaceFirst(r'$', ''));
+        if (v != null && (n == null || n < 0)) {
+          return ErrorMessage(req: req, message: '`budget_cap` is an amount in USD, such as 20');
+        }
+        final m = scope == 'default' ? defaultSettings : projectSettings;
+        from = m['budget_cap'];
+        m['budget_cap'] = n?.toString();
       case ('provider', 'default'):
         if (v == null) return ErrorMessage(req: req, message: "the default provider can't be empty");
         if (!providerModels.containsKey(v)) return ErrorMessage(req: req, message: 'no provider named `$v`');

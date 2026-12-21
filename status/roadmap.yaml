@@ -66,6 +66,7 @@ milestones:
       - { title: "Role runner: role config, model call, schema validation, retry", status: done, note: "nasaq-roles: role files as data, retries with the schema errors fed back; nasaq role run and run_role; a test role runs now" }
       - { title: "Role model bindings: choose each role's model ([roles], [routes], [pool]); nasaq role / route commands and /role picker", status: done, note: "Request → project → global → default, unreachable models skipped with the reason; changes recorded as events; desktop Roles screen" }
       - { title: "Cost tracking per call", status: done, note: "cost_usd on every request and role run: status bar, /usage, events, -p JSON, the engine; $? when a price is unknown" }
+      - { title: "Routes filled from the connected models, any providers (ADR 0021); route strategy; a default cost cap", status: done, note: "Manifest tier, else price, else a local model's size; quality, cost, local or off, per project too; local_only keeps cloud out; budget_cap for every project. nasaq route list, list_routes and the desktop Roles and Settings views" }
 
   - id: M2
     title: Al-Warsha, Hirfa, Wasla

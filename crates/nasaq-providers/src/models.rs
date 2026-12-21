@@ -48,6 +48,33 @@ impl Capability {
     }
 }
 
+/// How strong a model is for agent work, as a provider manifest records it. Routes are filled
+/// from it when the user hasn't set them (`nasaq-roles` auto routes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    /// Cheap and quick: simple, well-specified work.
+    Fast,
+    /// The everyday model.
+    Balanced,
+    /// The strongest model worth its price for hard work.
+    Smart,
+    /// Stronger still, at a price well above `smart`.
+    Frontier,
+}
+
+impl Tier {
+    /// The lower-case name used in manifests and output.
+    pub fn name(self) -> &'static str {
+        match self {
+            Tier::Fast => "fast",
+            Tier::Balanced => "balanced",
+            Tier::Smart => "smart",
+            Tier::Frontier => "frontier",
+        }
+    }
+}
+
 /// Prices in USD per million tokens.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Price {
@@ -112,6 +139,9 @@ pub struct ModelSpec {
     /// (ADR 0019). Unset means forcing works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forced_tool_choice: Option<bool>,
+    /// How strong the model is for agent work; unset means NASAQ judges it by price or size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<Tier>,
 }
 
 /// Metadata a provider's `/models` endpoint returned for one model.
@@ -175,6 +205,12 @@ pub struct ModelInfo {
     pub price_url: Option<String>,
     /// For a manifest price: when it was checked.
     pub price_checked: Option<String>,
+    /// The manifest's tier for this model, if it records one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<Tier>,
+    /// The model's position in its manifest (newest first), if it is listed there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest_rank: Option<usize>,
 }
 
 impl ModelInfo {
@@ -306,6 +342,8 @@ pub fn model_info_in(
         id: model.to_string(),
         context_tokens: discovered.and_then(|d| d.context_tokens).or(spec.and_then(|s| s.context_tokens)),
         max_output_tokens: discovered.and_then(|d| d.max_output_tokens).or(spec.and_then(|s| s.max_output_tokens)),
+        tier: spec.and_then(|s| s.tier),
+        manifest_rank: spec.and_then(|s| manifest?.models.iter().position(|m| std::ptr::eq(m, s))),
         ..Default::default()
     };
     // Both lists: providers report only some capabilities (Anthropic's API doesn't list tools).

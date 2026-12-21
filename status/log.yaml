@@ -1,6 +1,21 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "Routes filled from whatever models are connected; route strategy; default cost cap; owner items decided"
+    branch: feat/auto-routes
+    areas: [L1, L5, L8, desktop, hub, docs]
+    summary: >-
+      Routes no one sets are now filled from the connected models, so NASAQ spreads work across
+      tiers with Claude only, OpenAI only, local models only, a router or a mix (ADR 0021): by the
+      manifest's new `tier` (Anthropic's models carry one), a router model's vendor tier, the price,
+      or a local model's size in its name. Strategies quality (default), cost, local and off, for all
+      projects or one (`nasaq route strategy`, `set_route_strategy`, the desktop Roles view);
+      local_only projects never get a cloud model; set routes always win; every filled route says
+      why. With Claude: Haiku, Sonnet and Opus, so Al-Mukhattit's large modes get Opus and the
+      verifier runs on another model. A `budget_cap` setting (config budget_cap_usd, desktop
+      Settings) gives every project a cap that G2 policy honours. Hub notes and replies are now
+      git-ignored. Attention A9, A10, A15-A19 resolved.
+  - date: 2026-12-21
     title: "Desktop assignment: waves canvas (C6), side panel, budget options, requirements and G2"
     branch: feat/m5-assigner
     areas: [desktop, L5]

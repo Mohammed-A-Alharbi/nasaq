@@ -73,6 +73,11 @@ pub trait Environment: Send + Sync {
     fn pool(&self, root: &Path) -> Result<Pool, String>;
     /// The installed, enabled Hiraf and the connections set up for `root`.
     fn catalog(&self, root: &Path) -> Result<Catalog, String>;
+    /// The user's cost cap for every project (USD), used when neither the request nor the project
+    /// sets one.
+    fn default_cap(&self) -> Option<f64> {
+        None
+    }
 }
 
 /// The `muwazzi` role's checked answer.

@@ -18,8 +18,11 @@ docs_url: https://docs.claude.com
 # prompt cache NASAQ asks for (the 1-hour cache, 2x, isn't used). Retired models are left out.
 # forced_tool_choice: false marks models that answer a forced tool call (tool_choice any/tool)
 # with HTTP 400 (models overview and migration notes); structured output uses auto there (ADR 0019).
+# tier: fast, balanced, smart or frontier, how strong the model is for agent work. Routes the user
+# hasn't set are filled from it (ADR 0021); models without one are judged by price or size.
 models:
   - id: claude-fable-5-2
+    tier: frontier
     forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
@@ -28,6 +31,7 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-mythos-5-2
+    tier: frontier
     forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
@@ -35,6 +39,7 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-opus-5-5
+    tier: smart
     forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
@@ -43,6 +48,7 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-sonnet-5-5
+    tier: balanced
     forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
@@ -51,6 +57,7 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-haiku-5-5
+    tier: fast
     context_tokens: 1000000
     max_output_tokens: 128000
     capabilities: [text, vision, tools]
@@ -58,6 +65,7 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-fable-5-1
+    tier: frontier
     forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
@@ -65,6 +73,7 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-mythos-5-1
+    tier: frontier
     forced_tool_choice: false
     context_tokens: 1000000
     max_output_tokens: 128000
@@ -72,60 +81,70 @@ models:
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-fable-5
+    tier: frontier
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 10, cache_write_input: 12.5, output: 50, cached_input: 1 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-mythos-5
+    tier: frontier
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 10, cache_write_input: 12.5, output: 50, cached_input: 1 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-opus-5
+    tier: smart
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 5, cache_write_input: 6.25, output: 25, cached_input: 0.5 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-sonnet-5
+    tier: balanced
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 2, cache_write_input: 2.5, output: 10, cached_input: 0.2 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-opus-4-8
+    tier: smart
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 5, cache_write_input: 6.25, output: 25, cached_input: 0.5 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-opus-4-7
+    tier: smart
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 5, cache_write_input: 6.25, output: 25, cached_input: 0.5 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-opus-4-6
+    tier: smart
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 5, cache_write_input: 6.25, output: 25, cached_input: 0.5 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-sonnet-4-6
+    tier: balanced
     context_tokens: 1000000
     max_output_tokens: 128000
     price: { input: 3, cache_write_input: 3.75, output: 15, cached_input: 0.3 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-opus-4-5*
+    tier: smart
     context_tokens: 200000
     max_output_tokens: 64000
     price: { input: 5, cache_write_input: 6.25, output: 25, cached_input: 0.5 }
     price_source: https://platform.claude.com/docs/en/about-claude/pricing
     price_checked: 2026-12-20
   - id: claude-haiku-4-5*
+    tier: fast
     context_tokens: 200000
     max_output_tokens: 64000
     price: { input: 1, cache_write_input: 1.25, output: 5, cached_input: 0.1 }

@@ -105,7 +105,7 @@ items:
   - id: A9
     kind: action
     priority: medium
-    status: open
+    status: resolved
     title: The repo is public now; protect main and decide on the hub notes
     detail: >-
       You made the repository public on 2026-12-21, so GitHub Actions are free (Windows and Linux) and
@@ -116,11 +116,12 @@ items:
       two short notes and answers to A4, A5, A8, A9) are public, including in git history. Earlier you
       wanted them private; if so, say so and they can move to a git-ignored local file from now on
       (removing them from history needs a history rewrite and force push, which only you can approve).
-
+    resolution: >-
+      Decided 2026-12-21 (owner: 'go with the best option'): the main ruleset is applied (PR required, ci-ok and pr-title, squash, linear, no bypass). From now on apps/hub/data/notes.json and replies.json stay on your computer: they are git-ignored and no longer tracked, and the hub starts them empty on a fresh checkout. The copies already in git history stay there; removing them needs a history rewrite and a force push, which NASAQ.md forbids agents, so that is only yours to do if you ever want it.
   - id: A10
     kind: decision
     priority: low
-    status: open
+    status: resolved
     title: Landing page hosting (Thmanyah is now packed)
     detail: >-
       You chose the packed approach from your other project: the page now loads Thmanyah only from
@@ -129,7 +130,8 @@ items:
       yours: where to host the page, if at all, and then a separate font host for the packed files
       (set VITE_FONTS_URL). Asking Thmanyah for written confirmation (Ask@thmanyah.com) is still
       recommended, since obfuscation is their call.
-
+    resolution: >-
+      Your decision (hub reply, 2026-12-21): the packed copies are enough, so no request to Thmanyah. The page stays local for now (scripts/site.ps1). When it is hosted, the packed files go on a separate font host set with VITE_FONTS_URL (ADR 0016); no font file is ever committed or shipped.
   - id: A11
     kind: action
     priority: medium
@@ -165,13 +167,14 @@ items:
   - id: A13
     kind: action
     priority: medium
-    status: open
+    status: resolved
     title: Rotate the LangSearch key
     detail: >-
       The key was pasted in a chat, so it sits in that conversation's history. NASAQ keeps it only in
       Windows Credential Manager. Make a new key on the LangSearch dashboard, then run
       `nasaq connect add langsearch --set key=<new key>` and delete the old one there.
-
+    resolution: >-
+      You will rotate it yourself (hub reply, 2026-12-21): make a new key on the LangSearch dashboard, run `nasaq connect add langsearch --set key=<new key>`, then delete the old one there.
   - id: A14
     kind: action
     priority: medium
@@ -187,7 +190,7 @@ items:
   - id: A15
     kind: review
     priority: medium
-    status: open
+    status: resolved
     title: "Intake: where source copies live, and the stage id `istilam`"
     detail: >-
       M3's engine keeps the source index and digests in .nasaq/sources/index.yaml (committed) but the
@@ -196,11 +199,12 @@ items:
       `istilam` in list_stages. OCR needs Tesseract, which isn't installed on this computer (pages
       without text wait for a vision model instead): `winget install UB-Mannheim.TesseractOCR`, then
       `nasaq hirfa env documents`. Say if any of this should change.
-
+    resolution: >-
+      Accepted as built 2026-12-21: source index committed, copies and extracted text in .nasaq/local/sources/ (ADR 0017), stage id `istilam`. OCR stays optional: without Tesseract, pages with no text layer wait for a vision model under the privacy setting, which works with any connected vision model.
   - id: A16
     kind: decision
     priority: high
-    status: open
+    status: resolved
     title: "Planner: which model Al-Mukhattit runs on, and G1 on the canvas"
     detail: >-
       M4's engine is done (`nasaq plan`, the Planning protocol commands). Al-Mukhattit runs on the
@@ -210,11 +214,12 @@ items:
       Haiku 5.5 is cheap but sometimes breaks the plan's nesting on bigger plans (see the benchmark
       table), so it is not a good default for Mufassal and Shamil. M4's exit also needs G1 approved on
       the canvas, which comes with the desktop's C3-C5.
-
+    resolution: >-
+      Resolved 2026-12-21 by ADR 0021: routes you haven't set are filled from your connected models. Al-Mukhattit's default route:smart now resolves on its own (Opus 5.5 with Claude connected; the strongest tier with other providers), so Mufassal and Shamil no longer fall back to the default model. `nasaq role set mukhattit …` still wins. G1 on the canvas shipped with M4 (PR #45).
   - id: A17
     kind: review
     priority: medium
-    status: open
+    status: resolved
     title: "Planner: what M4 left out or does differently from the plan documents"
     detail: >-
       Plans live in .nasaq/plans/ (ADR 0018), not .nasaq/mimar/. The planner gets the sources' text
@@ -227,11 +232,12 @@ items:
       moved under a pillar of their own (p08 plans cleanly since), but the largest Shamil task (p17)
       can still fail: Haiku sends the whole pillar list as broken JSON text. Bind a stronger model to
       Al-Mukhattit for Shamil plans. Say if any of this should change.
-
+    resolution: >-
+      Accepted as built 2026-12-21 (ADR 0018, 0019). The Haiku risk on large Shamil plans is avoided by default: those modes use route:smart, which is now filled with a stronger model (ADR 0021). Brick cards (bricks/<code>.md), the CSV/Mermaid exports and the capability summary for the planner stay on the roadmap.
   - id: A18
     kind: decision
     priority: high
-    status: open
+    status: resolved
     title: "Assigner: set your routes and a cost cap"
     detail: >-
       Al-Muwazzi gives each brick a route by difficulty (fast, balanced, smart) and reads what the
@@ -244,11 +250,12 @@ items:
       within the cap and nothing is missing. Al-Muwazzi's own model is `muwazzi` (default
       route:balanced); Opus 5.5 reviewed a 14-brick plan for $0.03 and moved 6 scores with reasons.
       Say which routes and cap you want.
-
+    resolution: >-
+      Resolved 2026-12-21 by ADR 0021, working with any providers: unset routes are filled from the connected models by manifest tier, else price, else a local model's size; with Claude connected that is fast = Haiku 5.5, balanced = Sonnet 5.5, smart = Opus 5.5, so bricks spread across tiers and the verifier runs on another model. `nasaq route strategy cost|local|off` changes how, and `local_only` projects never get a cloud model. Cost cap: none by default, because estimates aren't calibrated yet (A19), so G2 waits for you. `nasaq settings set budget_cap 20` (or the desktop Settings) sets one for every project, and G2 then approves itself when the priced estimate fits.
   - id: A19
     kind: review
     priority: medium
-    status: open
+    status: resolved
     title: "Assigner: what M5 does differently from the plan documents, and what it leaves out"
     detail: >-
       The model only reviews difficulty scores (at most ±2, with a reason); routes, Hiraf, waves,
@@ -261,4 +268,5 @@ items:
       built in). In the six benchmark plans the planner already orders overlapping bricks, so no
       dependency had to be added, and no plan offered fewer bricks (nearly every feature is `must`).
       G2 on the canvas (C6) is the desktop's part. Say if any of this should change.
-
+    resolution: >-
+      Accepted as built 2026-12-21 (ADR 0020). Calibrating the cost formula against real runs is planned for M7; until then no default cap auto-approves G2 (A18).

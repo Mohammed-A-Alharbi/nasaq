@@ -8,7 +8,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 9/12 |
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
-| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 9/10 |
+| [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 10/11 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 10/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 9/9 |
@@ -19,15 +19,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 ## Needs the owner
 
-- **A9** The repo is public now; protect main and decide on the hub notes (Action, Medium priority)
-- **A10** Landing page hosting (Thmanyah is now packed) (Decision, Low priority)
-- **A13** Rotate the LangSearch key (Action, Medium priority)
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
-- **A15** Intake: where source copies live, and the stage id `istilam` (Review, Medium priority)
-- **A16** Planner: which model Al-Mukhattit runs on, and G1 on the canvas (Decision, High priority)
-- **A17** Planner: what M4 left out or does differently from the plan documents (Review, Medium priority)
-- **A18** Assigner: set your routes and a cost cap (Decision, High priority)
-- **A19** Assigner: what M5 does differently from the plan documents, and what it leaves out (Review, Medium priority)
 
 ## F Foundations
 
@@ -95,6 +87,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Role runner: role config, model call, schema validation, retry | nasaq-roles: role files as data, retries with the schema errors fed back; nasaq role run and run_role; a test role runs now |
 | ✅ done | Role model bindings: choose each role's model ([roles], [routes], [pool]); nasaq role / route commands and /role picker | Request → project → global → default, unreachable models skipped with the reason; changes recorded as events; desktop Roles screen |
 | ✅ done | Cost tracking per call | cost_usd on every request and role run: status bar, /usage, events, -p JSON, the engine; $? when a price is unknown |
+| ✅ done | Routes filled from the connected models, any providers (ADR 0021); route strategy; a default cost cap | Manifest tier, else price, else a local model's size; quality, cost, local or off, per project too; local_only keeps cloud out; budget_cap for every project. nasaq route list, list_routes and the desktop Roles and Settings views |
 
 ## M2 Al-Warsha, Hirfa, Wasla
 

@@ -200,6 +200,21 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         );
       }
+      final cap = st['budget_cap'];
+      if (cap != null) {
+        rows.add(
+          _row(
+            context,
+            item: cap,
+            title: s.settingBudgetCap,
+            lead: s.settingBudgetCapLead,
+            shown: (v) => v == null ? s.noCapSet : '\$$v',
+            mono: true,
+            choose: (_) => _askCap(context, _value(cap)),
+            clearable: !project && cap.defaultValue != null,
+          ),
+        );
+      }
       if (project && inherit != null) rows.add(_inheritRow(context, inherit));
     }
     return Column(
@@ -478,6 +493,12 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   /// A dialog listing [models] with a filter; completes with the one picked.
+  /// Asks for a cost cap in USD; null when cancelled.
+  Future<String?> _askCap(BuildContext context, String? current) => showDialog<String>(
+    context: context,
+    builder: (context) => _CapDialog(current: current),
+  );
+
   Future<String?> _pickModel(BuildContext context, List<String> models, String? current) => showDialog<String>(
     context: context,
     builder: (context) => _ModelDialog(models: models, current: current),
@@ -730,6 +751,50 @@ class _ModeOption extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Asks for an AI cost cap in USD.
+class _CapDialog extends StatefulWidget {
+  const _CapDialog({required this.current});
+  final String? current;
+
+  @override
+  State<_CapDialog> createState() => _CapDialogState();
+}
+
+class _CapDialogState extends State<_CapDialog> {
+  late final _ctl = TextEditingController(text: widget.current ?? '');
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    return AlertDialog(
+      title: Text(s.settingBudgetCap),
+      content: TextField(
+        key: const ValueKey('budget-cap-field'),
+        controller: _ctl,
+        autofocus: true,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textDirection: TextDirection.ltr,
+        decoration: const InputDecoration(prefixText: '\$ '),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(s.cancel)),
+        FilledButton(
+          key: const ValueKey('budget-cap-save'),
+          onPressed: () => Navigator.of(context).pop(_ctl.text.trim()),
+          child: Text(s.setCap),
+        ),
+      ],
     );
   }
 }

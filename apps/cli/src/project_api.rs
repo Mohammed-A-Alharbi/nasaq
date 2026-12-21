@@ -600,6 +600,12 @@ impl Live {
                 crate::roles::change(root, scope, what, cmd["binding"].as_str())
                     .map(|before| json!({ "type": "ok", "from": before }))
             }
+            "set_route_strategy" => {
+                let scope =
+                    if cmd["scope"] == "project" { crate::roles::Scope::Project } else { crate::roles::Scope::Global };
+                crate::roles::set_strategy(root, scope, cmd["strategy"].as_str())
+                    .map(|before| json!({ "type": "ok", "from": before }))
+            }
             "run_role" => self
                 .run_role(
                     cmd["role"].as_str().unwrap_or(""),

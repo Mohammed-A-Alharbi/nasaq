@@ -132,6 +132,36 @@ fn edit_key(
     nasaq_storage::write_atomic(path, out.as_bytes()).with_context(|| format!("couldn't write {}", path.display()))
 }
 
+/// The project's `[budget] ai_cost_usd_cap`, if set.
+fn project_cap(root: &Path) -> Option<f64> {
+    let doc: toml::Table = toml::from_str(&std::fs::read_to_string(project_toml(root)).ok()?).ok()?;
+    let v = doc.get("budget")?.get("ai_cost_usd_cap")?;
+    v.as_float().or_else(|| v.as_integer().map(|i| i as f64))
+}
+
+/// Sets or removes `[budget] ai_cost_usd_cap` in the project file, keeping everything else.
+fn edit_budget_cap(path: &Path, value: Option<f64>) -> Result<()> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let mut doc: toml_edit::DocumentMut = text.parse().with_context(|| format!("reading {}", path.display()))?;
+    match value {
+        Some(v) => {
+            let t = doc
+                .entry("budget")
+                .or_insert(toml_edit::table())
+                .as_table_mut()
+                .ok_or_else(|| anyhow!("`budget` in {} isn't a table", path.display()))?;
+            t["ai_cost_usd_cap"] = toml_edit::value(v);
+        }
+        None => {
+            if let Some(t) = doc.get_mut("budget").and_then(|t| t.as_table_mut()) {
+                t.remove("ai_cost_usd_cap");
+            }
+        }
+    }
+    nasaq_storage::write_atomic(path, doc.to_string().as_bytes())
+        .with_context(|| format!("couldn't write {}", path.display()))
+}
+
 fn check_policy(text: &str) -> Result<()> {
     Policy::from_toml(text, None).map(|_| ()).map_err(|e| anyhow!("{e}"))
 }
@@ -175,6 +205,8 @@ pub fn get(root: &Path) -> Result<Value> {
             { "key": "provider", "default": provider_default, "project": provider_project,
               "effective": provider_effective, "choices": providers },
             { "key": "model", "default": model_default, "project": model_project, "effective": model_effective },
+            { "key": "budget_cap", "default": cfg.budget_cap_usd, "project": project_cap(root),
+              "effective": project_cap(root).or(cfg.budget_cap_usd) },
         ],
         "files": {
             "default_policy": user_policy, "default_instructions": defaults_file("NASAQ.md")?,
@@ -259,9 +291,34 @@ pub fn set(root: &Path, key: &str, scope: Scope, value: Option<&str>) -> Result<
             })?;
             before
         }
+        ("budget_cap", _) => {
+            let v = value
+                .map(|v| {
+                    v.trim_start_matches('$')
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|n| n.is_finite() && *n >= 0.0)
+                        .ok_or_else(|| anyhow!("`budget_cap` is an amount in USD, such as 20"))
+                })
+                .transpose()?;
+            match scope {
+                Scope::Default => {
+                    let mut cfg = Config::load()?;
+                    let before = std::mem::replace(&mut cfg.budget_cap_usd, v);
+                    cfg.save()?;
+                    before.map(|b| b.to_string())
+                }
+                Scope::Project => {
+                    require_project(root)?;
+                    let before = project_cap(root).map(|b| b.to_string());
+                    edit_budget_cap(&project_toml(root), v)?;
+                    before
+                }
+            }
+        }
         ("inherit_rules", Scope::Default) => bail!("`inherit_rules` is a project setting"),
         (other, _) => bail!(
-            "unknown setting `{other}` (mode, inherit_rules, provider, model, cloud, pin.<capability> or \
+            "unknown setting `{other}` (mode, inherit_rules, provider, model, budget_cap, cloud, pin.<capability> or \
              model.<text|vision|image|embed>)"
         ),
     };

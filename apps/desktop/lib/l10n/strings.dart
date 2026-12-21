@@ -367,6 +367,7 @@ class S {
     'default' => _('Role default', 'افتراضي الدور'),
     'fallback' => _('Connected default', 'المزوّد الافتراضي المتصل'),
     'request' => _('This run only', 'لهذا التشغيل فقط'),
+    'auto' => _('Chosen by NASAQ', 'اختاره نسق'),
     _ => source,
   };
   String get setTo => _('Set to', 'المُعيَّن');
@@ -389,6 +390,26 @@ class S {
     'الدور المعيَّن على `route:fast` يستخدم النموذج الذي يشير إليه المسار، فتغيير واحد هنا ينقل كل الأدوار عليه.',
   );
   String get notSet => _('Not set', 'غير معيَّن');
+  String get settingBudgetCap => _('AI cost cap per request', 'سقف تكلفة الذكاء الاصطناعي لكل طلب');
+  String get settingBudgetCapLead => _(
+    'With a cap, gate G2 approves itself when every brick is priced and the estimate fits. Without one, G2 waits for you.',
+    'مع وجود سقف، توافق البوابة G2 تلقائيًا حين تُسعَّر كل اللبنات ويقع التقدير ضمنه. بدونه تنتظرك G2.',
+  );
+  String get noCapSet => _('No cap: G2 waits for you', 'بلا سقف: تنتظرك G2');
+  String get setCap => _('Set cap', 'تعيين السقف');
+  String get routeNoModel => _('No connected model can run this route.', 'لا يوجد نموذج متصل يمكنه تشغيل هذا المسار.');
+  String get routeStrategy => _('Fill unset routes by', 'املأ المسارات غير المعيَّنة حسب');
+  String get routeStrategyLead => _(
+    'NASAQ fills a route you haven\'t set from your connected models, whether they are all one provider, local, or a mix. A route you set always wins.',
+    'يملأ نسق أي مسار لم تعيّنه من نماذجك المتصلة، سواء كانت من مزوّد واحد أو محلية أو مزيجًا. المسار الذي تعيّنه يفوز دائمًا.',
+  );
+  String strategyLabel(String s) => switch (s) {
+    'quality' => _('Best of each tier', 'الأفضل في كل فئة'),
+    'cost' => _('Cheapest of each tier', 'الأرخص في كل فئة'),
+    'local' => _('Local models only', 'النماذج المحلية فقط'),
+    'off' => _('Don\'t fill', 'لا تملأ'),
+    _ => s,
+  };
   String tryRole(String name) => _('Try $name', 'جرّب «$name»');
   String get tryRoleLead => _(
     'NASAQ sends the text to the role\'s model and checks the answer against the role\'s schema, retrying with the errors.',
@@ -1583,6 +1604,7 @@ class S {
     'request' => _('Cap from the request', 'السقف من الطلب'),
     'project' => _('Cap from the project policy', 'السقف من سياسة المشروع'),
     'option' => _('Cap raised by an option', 'رُفع السقف بخيار'),
+    'default' => _('Cap from your defaults', 'السقف من إعداداتك الافتراضية'),
     _ => _('No cap set', 'لا سقف محدد'),
   };
   String unpricedNote(String codes) =>

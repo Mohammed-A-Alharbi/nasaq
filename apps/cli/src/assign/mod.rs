@@ -135,6 +135,10 @@ impl Environment for AppEnv {
         let cfg = Config::load().map_err(|e| format!("{e:#}"))?;
         Ok(catalog(&cfg, root))
     }
+
+    fn default_cap(&self) -> Option<f64> {
+        Config::load().ok().and_then(|c| c.budget_cap_usd)
+    }
 }
 
 /// The `muwazzi` role, run with its binding.

@@ -43,6 +43,10 @@ pub struct Config {
     /// Connections (Wasla) by id: plain values here, secret ones in the keychain.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub connections: std::collections::BTreeMap<String, crate::capabilities::ConnectionValues>,
+    /// Your AI cost cap per request (USD) for every project; a project's `[budget]` or a request's
+    /// own budget wins. With a cap, policy approves G2 when the priced estimate fits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget_cap_usd: Option<f64>,
     /// Capability settings for every project: privacy, pinned methods, a model per capability.
     #[serde(default, skip_serializing_if = "crate::capabilities::CapabilitySettings::is_empty")]
     pub capabilities: crate::capabilities::CapabilitySettings,

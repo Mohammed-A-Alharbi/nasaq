@@ -102,7 +102,7 @@ fn a_role_runs_retries_on_a_bad_answer_and_records_what_it_used() {
     assert_eq!(v["output"]["language"], "en");
     assert_eq!(v["attempts"], 2, "the first answer missed fields");
     assert_eq!((v["provider"].as_str(), v["model"].as_str()), (Some("local"), Some("fake-model")));
-    assert_eq!(v["source"], "fallback", "no routes set: the default provider's model");
+    assert_eq!(v["source"], "default", "test's route:fast, filled from the only connected model");
     assert_eq!(v["input_tokens"], 100);
     let cost = v["cost_usd"].as_f64().expect("a cost, from the price override");
     assert!((cost - (100.0 * 1.0 + 20.0 * 2.0) / 1e6).abs() < 1e-12, "{cost}");
@@ -133,11 +133,12 @@ fn bindings_are_set_per_scope_and_unreachable_models_are_skipped() {
     assert_eq!(test["resolved"]["route"], "fast");
     let muwazzi = find("muwazzi");
     assert_eq!(muwazzi["source"], "global");
-    assert_eq!(muwazzi["resolved"]["source"], "fallback");
+    assert_eq!(muwazzi["resolved"]["source"], "default", "its fallback route, filled from the connected model");
     assert!(muwazzi["resolved"]["skipped"][0].as_str().unwrap().contains("anthropic isn't connected"));
 
     assert!(env.nasaq(dir.path(), &["project", "add", "."]).0);
-    assert!(env.nasaq(dir.path(), &["role", "set", "muwazzi", "local:big-model", "--project"]).0);
+    let (ok, _, err) = env.nasaq(dir.path(), &["role", "set", "muwazzi", "local:big-model", "--project"]);
+    assert!(ok, "{err}");
     let (_, out, _) = env.nasaq(dir.path(), &["role", "list", "--json"]);
     let roles: Value = serde_json::from_str(out.trim()).expect("json");
     let m = roles["roles"].as_array().unwrap().iter().find(|r| r["id"] == "muwazzi").unwrap();
@@ -224,4 +225,84 @@ fn front_ends_list_set_and_run_roles_through_the_engine() {
     assert_eq!(next(&|m| m["req"] == "r4")["type"], "error", "its stage isn't built");
     let _ = child.kill();
     let _ = child.wait();
+}
+
+#[test]
+fn unset_routes_are_filled_from_the_connected_models_unless_the_strategy_is_off() {
+    let env = Env::new("http://127.0.0.1:9");
+    let dir = tempfile::tempdir().expect("dir");
+    let routes = |env: &Env| -> Vec<Value> {
+        let (ok, out, err) = env.nasaq(dir.path(), &["route", "list", "--json"]);
+        assert!(ok, "{err}");
+        let v: Value = serde_json::from_str(out.trim()).expect("json");
+        v["routes"].as_array().expect("routes").clone()
+    };
+    // A connection to its own server with no model list: only its default model can fill routes.
+    let r = routes(&env);
+    assert!(r.iter().all(|x| x["source"] == "auto" && x["model"] == "local:fake-model"), "{r:?}");
+    assert!(r[0]["reason"].as_str().unwrap_or("").contains("fast"), "{r:?}");
+    let (_, text, _) = env.nasaq(dir.path(), &["route", "list"]);
+    assert!(text.contains("Only one model is known"), "{text}");
+
+    // A route you set wins over the filled one.
+    assert!(env.nasaq(dir.path(), &["route", "set", "smart", "local:big-model"]).0);
+    let r = routes(&env);
+    let smart = r.iter().find(|x| x["route"] == "smart").expect("smart");
+    assert_eq!((smart["source"].as_str(), smart["model"].as_str()), (Some("global"), Some("local:big-model")));
+
+    // Off: unset routes stay unset, and a role falls back to the default provider's model.
+    assert!(env.nasaq(dir.path(), &["route", "strategy", "off"]).0);
+    let r = routes(&env);
+    assert!(r.iter().filter(|x| x["route"] != "smart").all(|x| x["source"] == "unset"), "{r:?}");
+    assert_eq!(r[0]["strategy"], "off");
+    let (_, out, _) = env.nasaq(dir.path(), &["role", "list", "--json"]);
+    let roles: Value = serde_json::from_str(out.trim()).expect("json");
+    let test = roles["roles"].as_array().unwrap().iter().find(|r| r["id"] == "test").unwrap().clone();
+    assert_eq!(test["resolved"]["source"], "fallback");
+    let (ok, _, err) = env.nasaq(dir.path(), &["route", "strategy", "fastest"]);
+    assert!(!ok && err.contains("quality, cost, local, off"), "{err}");
+
+    // Per project: back to quality there, and local_only keeps cloud models out.
+    assert!(env.nasaq(dir.path(), &["project", "add", "."]).0);
+    assert!(env.nasaq(dir.path(), &["route", "strategy", "quality", "--project"]).0);
+    let file = std::fs::read_to_string(dir.path().join(".nasaq/project.toml")).expect("project file");
+    assert!(file.contains("route_strategy = \"quality\""), "{file}");
+    assert_eq!(routes(&env)[0]["source"], "auto");
+    let mut file = file;
+    file.push_str("local_only = true\n");
+    std::fs::write(dir.path().join(".nasaq/project.toml"), file).expect("write");
+    // 127.0.0.1 counts as local, so its model still fills them, and the reason says why.
+    let r = routes(&env);
+    assert!(r[0]["reason"].as_str().unwrap_or("").ends_with("this project is local only"), "{r:?}");
+    assert!(env.nasaq(dir.path(), &["route", "strategy", "default"]).0);
+}
+
+#[test]
+fn the_budget_cap_has_a_default_for_every_project_and_a_project_value() {
+    let env = Env::new("http://127.0.0.1:9");
+    let dir = tempfile::tempdir().expect("dir");
+    let cap = |env: &Env| -> Value {
+        let (ok, out, err) = env.nasaq(dir.path(), &["settings", "show", "--json"]);
+        assert!(ok, "{err}");
+        let v: Value = serde_json::from_str(out.trim()).expect("json");
+        v["items"].as_array().unwrap().iter().find(|i| i["key"] == "budget_cap").expect("budget_cap").clone()
+    };
+    assert!(cap(&env)["effective"].is_null(), "no cap unless you set one");
+    assert!(env.nasaq(dir.path(), &["settings", "set", "budget_cap", "$20"]).0);
+    assert_eq!(cap(&env)["effective"], 20.0);
+    let (ok, _, err) = env.nasaq(dir.path(), &["settings", "set", "budget_cap", "lots"]);
+    assert!(!ok && err.contains("amount in USD"), "{err}");
+    let (ok, _, err) = env.nasaq(dir.path(), &["settings", "set", "budget_cap", "5", "--project"]);
+    assert!(!ok && err.contains("isn't a project"), "{err}");
+    assert!(env.nasaq(dir.path(), &["project", "add", "."]).0);
+    assert!(env.nasaq(dir.path(), &["settings", "set", "budget_cap", "5", "--project"]).0);
+    let c = cap(&env);
+    assert_eq!(
+        (c["default"].as_f64(), c["project"].as_f64(), c["effective"].as_f64()),
+        (Some(20.0), Some(5.0), Some(5.0))
+    );
+    let file = std::fs::read_to_string(dir.path().join(".nasaq/project.toml")).expect("project file");
+    assert!(file.contains("[budget]") && file.contains("ai_cost_usd_cap = 5"), "{file}");
+    assert!(env.nasaq(dir.path(), &["settings", "reset", "budget_cap"]).0, "a reset is for this project");
+    assert_eq!(cap(&env)["effective"], 20.0, "inherits your default again");
 }

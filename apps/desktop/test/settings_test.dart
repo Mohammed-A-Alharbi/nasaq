@@ -92,6 +92,26 @@ void main() {
     expect(inSetting('mode', find.text('Inherits:')), findsOneWidget);
   });
 
+  testWidgets('the AI cost cap is set as a default for every project and shown as inherited', (tester) async {
+    final link = await openSettings(tester);
+    await scope(tester, 'Defaults (all projects)');
+    expect(inSetting('budget_cap', find.text('No cap: G2 waits for you')), findsOneWidget);
+    await reveal(tester, find.byKey(const ValueKey('change-budget_cap')));
+    await tester.tap(find.byKey(const ValueKey('change-budget_cap')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('budget-cap-field')), '20');
+    await tester.tap(find.byKey(const ValueKey('budget-cap-save')));
+    await tester.pumpAndSettle();
+    expect(link.sent.lastWhere((c) => c.cmd == 'set_setting').fields, {
+      'key': 'budget_cap',
+      'scope': 'default',
+      'value': '20',
+    });
+    expect(inSetting('budget_cap', find.text(r'$20.0')), findsOneWidget);
+    await scope(tester, 'This project');
+    expect(inSetting('budget_cap', find.text('Inherits:')), findsOneWidget);
+  });
+
   testWidgets('the model comes from list_models of the provider in use', (tester) async {
     final link = await openSettings(tester);
     await scope(tester, 'Defaults (all projects)');

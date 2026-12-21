@@ -165,6 +165,8 @@ pub enum CapSource {
     Request,
     /// `.nasaq/project.toml` `[budget]`.
     Project,
+    /// The user's default for every project (`nasaq settings set budget_cap`).
+    Default,
     /// A chosen `raise_cap` option.
     Option,
     #[default]

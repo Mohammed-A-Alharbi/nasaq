@@ -132,7 +132,7 @@ Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
 `nasaq plan [answer | show | validate | revisions | diff | edit | propose | proposals | accept | reject | gate | modes]`,
 `nasaq assign [show | waves | budget | pin | unpin | reassign | stale | revisions | diff | gate]`,
 `nasaq stage list | run`, `nasaq role list | set | reset | run`,
-`nasaq route list | set | reset`, `nasaq sessions`,
+`nasaq route list | set | reset | strategy`, `nasaq sessions`,
 `nasaq skills`, `nasaq events`,
 `nasaq serve --stdio`, `nasaq doctor`.
 
@@ -230,6 +230,14 @@ nasaq role set muassis openai:gpt-5 --project   # this project only (.nasaq/proj
 nasaq role list                                 # what each role is set to and the model it uses now
 nasaq role reset muwazzi                        # back to the role's default
 ```
+
+You don't have to set routes. A route you haven't set is filled from the models you have connected,
+whether they are all Claude, all OpenAI, all local or a mix: by the tier in the provider manifest,
+else the price, else a local model's size (`qwen3:32b`). With Claude connected you get Haiku, Sonnet
+and Opus. `nasaq route list` shows each route, `auto` for a filled one, and why it was chosen.
+`nasaq route strategy cost` prefers the cheapest model of each tier (free local models first),
+`local` uses only local models (a project with `local_only = true` always does), and `off` leaves
+unset routes unset (ADR 0021).
 
 The narrowest setting wins: a one-off `--model` on `nasaq role run`, then the project, then all
 projects, then the role's default route. A model you can't reach (its provider isn't connected) is
@@ -445,6 +453,7 @@ or sets its own. The desktop app edits the same files (Settings and Rules).
 | Start mode | `policy.toml` `[defaults] mode` | `.nasaq/policy.toml` `[defaults] mode` | The project's wins |
 | Provider, model | `nasaq provider default` | `.nasaq/project.toml` `[defaults]` | The project's wins |
 | Role models | `nasaq role set …` | `nasaq role set … --project` | The narrowest wins |
+| AI cost cap per request | `nasaq settings set budget_cap 20` | `nasaq settings set budget_cap 5 --project` | The request's, then the project's, then yours; none means G2 waits for you |
 
 ```bash
 nasaq settings show                     # each setting: default, this project, in force

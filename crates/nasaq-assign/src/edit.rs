@@ -35,7 +35,7 @@ impl Loaded {
             .and_then(|r| r.preferences.budget)
             .map(|b| b.ai_cost_usd_cap);
         Ok(Self {
-            settings: Settings::load(root, request_cap),
+            settings: Settings::load_with_default(root, request_cap, env.default_cap()),
             facts: Facts::scan(root),
             pool: env.pool(root).map_err(AssignError::Setup)?,
             catalog: env.catalog(root).map_err(AssignError::Setup)?,

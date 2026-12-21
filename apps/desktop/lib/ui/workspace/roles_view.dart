@@ -41,6 +41,14 @@ class _RolesViewState extends State<RolesView> {
     if (mounted && err != null) setState(() => _roleErrors[role] = err);
   }
 
+  String? _strategyError;
+
+  Future<void> _setStrategy(String strategy) async {
+    setState(() => _strategyError = null);
+    final err = await session.setRouteStrategy(strategy, scope: _scope);
+    if (mounted && err != null) setState(() => _strategyError = err);
+  }
+
   Future<void> _setRoute(String route, String? binding) async {
     setState(() => _routeErrors.remove(route));
     final err = await session.setRoute(route, binding, scope: _scope);
@@ -99,6 +107,28 @@ class _RolesViewState extends State<RolesView> {
             Text(s.routes, style: context.text.titleMedium),
             const SizedBox(height: NasaqSpace.s1),
             InlineCodeText(s.routesLead, style: context.text.bodySmall),
+            const SizedBox(height: NasaqSpace.s1),
+            Text(s.routeStrategyLead, style: context.text.bodySmall),
+            const SizedBox(height: NasaqSpace.s3),
+            Wrap(
+              spacing: NasaqSpace.s3,
+              runSpacing: NasaqSpace.s2,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(s.routeStrategy, style: context.text.labelMedium?.copyWith(color: t.textMuted)),
+                SegmentedButton<String>(
+                  key: const ValueKey('route-strategy'),
+                  showSelectedIcon: false,
+                  segments: [
+                    for (final v in const ['quality', 'cost', 'local', 'off'])
+                      ButtonSegment(value: v, label: Text(s.strategyLabel(v))),
+                  ],
+                  selected: {routes.firstOrNull?.strategy ?? 'quality'},
+                  onSelectionChanged: (v) => _setStrategy(v.first),
+                ),
+              ],
+            ),
+            if (_strategyError != null) _Notice(_strategyError!, danger: true, key: const ValueKey('strategy-error')),
             const SizedBox(height: NasaqSpace.s3),
             Card(
               child: Padding(
@@ -340,7 +370,7 @@ class _RouteRow extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (route.model == null)
-                      Text(s.notSet, style: context.text.bodyMedium?.copyWith(color: t.textSubtle))
+                      Text(s.routeNoModel, style: context.text.bodyMedium?.copyWith(color: t.textSubtle))
                     else ...[
                       MonoText(route.model!),
                       _SourcePill(route.source),
@@ -353,11 +383,20 @@ class _RouteRow extends StatelessWidget {
                 session: session,
                 current: route.model,
                 includeRoutes: false,
-                resetLabel: route.model == null ? null : s.clearRoute,
+                resetLabel: route.source == 'project' || route.source == 'global' ? s.clearRoute : null,
                 onPick: onPick,
               ),
             ],
           ),
+          if (route.reason != null)
+            Padding(
+              padding: const EdgeInsetsDirectional.only(start: 120, top: NasaqSpace.s1),
+              child: Text(
+                route.reason!,
+                key: ValueKey('route-reason-${route.route}'),
+                style: context.text.bodySmall?.copyWith(color: t.textMuted),
+              ),
+            ),
           if (error != null) _Notice(error!, danger: true, key: ValueKey('route-error-${route.route}')),
         ],
       ),

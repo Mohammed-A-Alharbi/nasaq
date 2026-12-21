@@ -104,12 +104,15 @@ pub struct Bindings {
     pub routes: BTreeMap<String, Binding>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<Pool>,
+    /// How routes left unset are filled from the connected models (`quality` when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_strategy: Option<crate::auto::Strategy>,
 }
 
 impl Bindings {
     /// True when nothing is set.
     pub fn is_empty(&self) -> bool {
-        self.roles.is_empty() && self.routes.is_empty() && self.pool.is_none()
+        self.roles.is_empty() && self.routes.is_empty() && self.pool.is_none() && self.route_strategy.is_none()
     }
 }
 
@@ -132,6 +135,8 @@ pub struct Layers {
     pub request: Bindings,
     pub project: Bindings,
     pub global: Bindings,
+    /// Routes no layer sets, filled from the connected models (see [`crate::auto::fill`]).
+    pub auto: BTreeMap<String, crate::auto::AutoRoute>,
 }
 
 /// The model a role will use, and why.
@@ -163,9 +168,28 @@ impl Layers {
             .find_map(|(b, s)| b.roles.get(role).map(|x| (x.clone(), s)))
     }
 
-    /// The model `route` stands for, narrowest layer first.
+    /// The model `route` stands for, narrowest layer first, then the filled-in one.
     pub fn route(&self, route: &str) -> Option<Binding> {
+        self.set_route(route).or_else(|| self.auto.get(route).and_then(|a| Binding::parse(&a.binding).ok()))
+    }
+
+    /// The model a layer sets for `route`, narrowest first (not the filled-in one).
+    pub fn set_route(&self, route: &str) -> Option<Binding> {
         [&self.request, &self.project, &self.global].into_iter().find_map(|b| b.routes.get(route).cloned())
+    }
+
+    /// Every route a layer sets, as `name → provider:model`.
+    pub fn set_routes(&self) -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        for b in [&self.global, &self.project, &self.request] {
+            out.extend(b.routes.iter().map(|(k, v)| (k.clone(), v.to_string())));
+        }
+        out
+    }
+
+    /// The route strategy in force (the narrowest layer that sets one).
+    pub fn strategy(&self) -> crate::auto::Strategy {
+        [&self.request, &self.project, &self.global].into_iter().find_map(|b| b.route_strategy).unwrap_or_default()
     }
 
     /// The pool in force (the narrowest layer that sets one).

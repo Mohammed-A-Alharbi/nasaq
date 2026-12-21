@@ -81,7 +81,7 @@ to the service is a later step.
 | `source_gate` | `request`, `source`, `name`, `pages`, `capability` (`vision`), `model` (`provider:model` or `null`), `estimated_cost_usd` (`null` when unknown), `reason` | Gate G0: pages of a source wait for approval before a model reads them. Sent during `submit_task`, before its `stage_finished` (`needs_input`). Answer with `approve_source_read` |
 | `source_updated` | `source` (a source summary) | A source changed after `approve_source_read`, before its `ok` |
 | `roles` | `req`, `items`: `[{"id","display":{"en","ar"},"purpose","available","binding","source","default","fallback":[…],"resolved"}]`; `binding` is what's set (`provider:model` or `route:<name>`), `source` where (`project`, `global`, `default`); `resolved` is `{"provider","model","binding","source","route","skipped":[…]}` (the model used now, and each choice skipped with its reason) or `{"error"}` | Reply to `list_roles` |
-| `routes` | `req`, `items`: `[{"route","model","source"}]`; `model` is `null` when unset, `source` is `project`, `global` or `unset` | Reply to `list_routes` |
+| `routes` | `req`, `items`: `[{"route","model","source","reason","strategy"}]`; `source` is `project`, `global`, `auto` (filled from the connected models, ADR 0021) or `unset` (`model` then `null`); `reason` says why for `auto`; `strategy` is the one in force (`quality`, `cost`, `local`, `off`) | Reply to `list_routes` |
 | `role_started` | `role` | A role run begins |
 | `role_attempt` | `role`, `attempt`, `max` | An attempt begins |
 | `role_rejected` | `role`, `attempt`, `errors`: `[…]` | The answer didn't match the role's schema; the errors go back to the model |
@@ -148,6 +148,7 @@ to the service is a later step.
 | `list_routes` | | → `routes` (also while busy) |
 | `set_role` | `role`, `binding` (`provider:model`, `route:<name>`, or `null` for the default), `scope` (`global`, default, or `project`) | → `ok` with `from` (the previous value); recorded as `role.binding_changed` |
 | `set_route` | `route`, `binding` (`provider:model` or `null`), `scope` | → `ok` with `from`; recorded as `route.binding_changed` |
+| `set_route_strategy` | `strategy` (`quality`, `cost`, `local`, `off`, or `null` to remove it), `scope` | How unset routes are filled → `ok` with `from` |
 | `run_role` | `role` (an available role; `test` for now), `input` (text), `model` (optional binding for this run only) | → `ok`, then `role_started`, `role_attempt`, `role_rejected`…, `role_finished`. One role run at a time (`busy` otherwise) |
 | `submit_task` | `text`, `attachments?` (`[{"path"}]`, relative to the project or absolute, or `[{"name","data"}]` with base64 data), `preferences?` (`planning_mode`: `auto`, `lamha`, `mujaz`, `mufassal`, `shamil`; `clarification`: `ask`, `skip`; `sources_cloud`: `never`, `ask`, `allow`; `budget`: `{"ai_cost_usd_cap"}`) | Runs the intake stage `istilam`: `stage_started`, `stage_progress`…, `source_gate` for pages waiting at G0, `stage_finished`, then `task` with the `req`. A failed intake replies `error` (code `failed`, with the request `id`) instead of `task`. Shares the one-stage-at-a-time slot with `run_stage` (`busy` otherwise). Also while busy |
 | `list_tasks` | | → `tasks` (also while busy) |
@@ -466,7 +467,7 @@ as free.
 
 ```jsonc
 {
-  "ai_cost_usd_cap": 20, "cap_source": "project",   // request (its budget), project ([budget]), option (raise_cap) or none
+  "ai_cost_usd_cap": 20, "cap_source": "project",   // request (its budget), project ([budget]), default (your budget_cap), option (raise_cap) or none
   "estimated_usd": 13.4, "complete": true,          // complete: false when some bricks have no price
   "unpriced": [], "per_brick_cap_usd": 3, "over_brick_cap": ["1.1.1.1"],
   "max_parallel_agents": 4, "review_min": 210, "review_capacity_min": 1800,   // the plan's cycles; null when none
@@ -556,7 +557,7 @@ All of them work while a chat request runs; only `assign_plan` (not `dry_run`) t
 | `assign_gate` | `req?`, `gate` (`G2`), `request`, `rev`, `plan_rev`, `status` (`none`, `awaiting`, `approved`, `sent_back`, `cancelled`), `auto` (true when policy approved it), `blocked` (why `approve` would be refused now: unassignable bricks, stale bricks, a newer live plan; empty when it can be approved), `decisions`: `[{"decision","rev","by","comment","unix"}]` | Reply to `get_assign_gate` and `decide_assign_gate`; also after an assigner run opens G2 |
 
 **G2 policy.** It approves on its own (`by: policy:auto`) only when the cost has a cap
-(`cap_source` `request` or `project`), every brick has a price, the estimate is within the cap,
+(`cap_source` `request`, `project` or `default`), every brick has a price, the estimate is within the cap,
 nothing is unassignable or stale, and nothing is in `requirements.to_connect` (pipeline.md §4.4).
 Otherwise G2 waits for a person.
 
@@ -585,7 +586,8 @@ them or sets its own:
 | Permission rules | `policy.toml` beside `config.json` | `.nasaq/policy.toml` | Rules add up (built-in, then default, then project); `[defaults] inherit = false` drops the default rules |
 | Start mode | `policy.toml` `[defaults] mode` | `.nasaq/policy.toml` `[defaults] mode` | The project's wins; flags win over both |
 | Provider and model | `config.json` default provider and its model | `.nasaq/project.toml` `[defaults] provider`, `model` | The project's wins; `--provider` / `--model` win over both |
-| Role and route models | `config.json` `roles`, `routes` | `.nasaq/project.toml` `[roles]`, `[routes]` | The narrowest wins (`set_role`, `set_route`) |
+| Role and route models | `config.json` `roles`, `routes`, `route_strategy` | `.nasaq/project.toml` `[roles]`, `[routes]`, `route_strategy` | The narrowest wins (`set_role`, `set_route`, `set_route_strategy`); unset routes are filled from the connected models (ADR 0021) |
+| AI cost cap (`budget_cap`) | `config.json` `budget_cap_usd` (none when unset) | `.nasaq/project.toml` `[budget] ai_cost_usd_cap` | A request's budget, then the project's, then yours; with one, G2 can approve itself |
 | Privacy (`cloud`: never, ask, allow) | `config.json` `capabilities.cloud` (`ask` when unset) | `.nasaq/project.toml` `[capabilities] cloud` | The project's wins. `ask` makes every call that sends data to a cloud service or model need approval, in any mode but bypass |
 | Pinned methods, a model per model capability | `config.json` `capabilities.pins`, `capabilities.models` | `[capabilities.pins]`, `[capabilities.models]` | The project's wins, key by key |
 | Sources sent to models (intake) | the privacy setting above | `.nasaq/project.toml` `[sources] cloud`, `max_pages_to_model` (40), `budget_usd` (1.00); top-level `local_only = true` | A request's `sources_cloud` wins, then `[sources] cloud`, then the privacy setting; `local_only` forces `never` |

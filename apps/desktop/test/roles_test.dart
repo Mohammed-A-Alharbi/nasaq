@@ -57,6 +57,16 @@ Future<void> showRunPanel(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls the Roles page until the route rows are on screen.
+Future<void> showRoutes(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.byKey(const ValueKey('route-smart')),
+    300,
+    scrollable: find.descendant(of: find.byType(RolesView), matching: find.byType(Scrollable)).first,
+  );
+  await tester.pumpAndSettle();
+}
+
 Finder card(String id) => find.byKey(ValueKey('role-$id'));
 
 /// Opens a card's or route's "Change model" menu and picks [value] (`pick-reset` for the default).
@@ -68,6 +78,40 @@ Future<void> pick(WidgetTester tester, String menuKey, String value) async {
 }
 
 void main() {
+  group('routes filled by NASAQ', () {
+    // As the engine writes it with no routes set: each filled from the connected models, with why.
+    const autoLine =
+        '{"items":[{"model":"anthropic:claude-haiku-5-5","reason":"fast by its manifest tier; anthropic is your default provider","route":"fast","source":"auto","strategy":"quality"},{"model":"anthropic:claude-sonnet-5-5","reason":"balanced by its manifest tier","route":"balanced","source":"auto","strategy":"quality"},{"model":null,"reason":null,"route":"smart","source":"unset","strategy":"quality"}],"type":"routes"}';
+
+    test('parse the source, reason and strategy', () {
+      final m = EngineMessage.parseLine(autoLine) as RoutesMessage;
+      expect(m.items.first.source, 'auto');
+      expect(m.items.first.reason, contains('manifest tier'));
+      expect(m.items.last.model, isNull);
+      expect(m.items.map((r) => r.strategy).toSet(), {'quality'});
+    });
+
+    testWidgets('show why each was chosen, and the strategy can be changed', (tester) async {
+      final (_, link) = await openRoles(tester);
+      link.emit(EngineMessage.parseLine(autoLine));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('route-smart')),
+        300,
+        scrollable: find.descendant(of: find.byType(RolesView), matching: find.byType(Scrollable)).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('route-reason-fast')), findsOneWidget);
+      expect(find.text('Chosen by NASAQ'), findsNWidgets(2));
+      expect(find.text('No connected model can run this route.'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const ValueKey('route-strategy')));
+      await tester.tap(find.text('Cheapest of each tier'));
+      await tester.pumpAndSettle();
+      final c = link.sent.lastWhere((c) => c.cmd == 'set_route_strategy');
+      expect(c.fields, {'strategy': 'cost', 'scope': 'global'});
+    });
+  });
+
   group('protocol', () {
     test('roles: names, binding and where it is set, the resolved model, route and skipped choices', () {
       final m = EngineMessage.parseLine(_rolesLine) as RolesMessage;
@@ -367,8 +411,9 @@ void main() {
 
     testWidgets('routes: Not set, changed with set_route, cleared', (tester) async {
       final (_, link) = await openRoles(tester);
+      await showRoutes(tester);
       final fast = find.byKey(const ValueKey('route-fast'));
-      expect(find.descendant(of: fast, matching: find.text('Not set')), findsOneWidget);
+      expect(find.descendant(of: fast, matching: find.text('No connected model can run this route.')), findsOneWidget);
       await pick(tester, 'route-menu-fast', 'anthropic:claude-haiku-5');
       expect(link.sent.lastWhere((c) => c.cmd == 'set_route').fields, {
         'route': 'fast',
@@ -380,7 +425,7 @@ void main() {
       expect(find.descendant(of: card('test'), matching: find.text('through route:fast')), findsOneWidget);
       await pick(tester, 'route-menu-fast', 'reset');
       expect(link.sent.lastWhere((c) => c.cmd == 'set_route').fields['binding'], isNull);
-      expect(find.descendant(of: fast, matching: find.text('Not set')), findsOneWidget);
+      expect(find.descendant(of: fast, matching: find.text('No connected model can run this route.')), findsOneWidget);
     });
 
     testWidgets('the test panel sends run_role and shows attempts, rejections and the output', (tester) async {
@@ -457,9 +502,13 @@ void main() {
       final menu = tester.getRect(find.byKey(const ValueKey('role-menu-test')));
       expect(menu.center.dx, lessThan(c.center.dx), reason: 'the menu button sits at the end, on the left');
       // A route's name sits at the start (right) and clear of its model.
+      await showRoutes(tester);
       final name = tester.getRect(find.text('balanced'));
       final value = tester.getRect(
-        find.descendant(of: find.byKey(const ValueKey('route-balanced')), matching: find.text('غير معيَّن')),
+        find.descendant(
+          of: find.byKey(const ValueKey('route-balanced')),
+          matching: find.text('لا يوجد نموذج متصل يمكنه تشغيل هذا المسار.'),
+        ),
       );
       expect(name.left, greaterThan(value.right), reason: 'the route name must not run into its model');
       await showRunPanel(tester);

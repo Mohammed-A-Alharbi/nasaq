@@ -7,6 +7,7 @@
 //! checked with JSON Schema; when they don't match, the errors go back to the model and it tries
 //! again, up to the role's `max_attempts`.
 
+pub mod auto;
 pub mod binding;
 
 use std::time::Duration;
@@ -16,6 +17,7 @@ use nasaq_model_gateway::{GatewayError, stream_chat};
 use nasaq_providers::{AdapterKind, Connection};
 use serde::{Deserialize, Serialize};
 
+pub use auto::{AutoRoute, Candidate, Strategy};
 pub use binding::{Binding, Bindings, Layers, Pool, Resolved, Source};
 
 /// Schema version of role definition files.

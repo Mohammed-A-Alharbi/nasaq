@@ -995,6 +995,14 @@ class WorkspaceSession extends ChangeNotifier {
     return err;
   }
 
+  /// Sets how unset routes are filled; completes with the engine's error, or null.
+  Future<String?> setRouteStrategy(String? strategy, {required String scope}) async {
+    final err = await _command(EngineCommand.setRouteStrategy(strategy, scope: scope), toast: false);
+    refreshRoles();
+    setup.refreshIfShown();
+    return err;
+  }
+
   /// Whether a role run is in progress (the engine runs one at a time).
   bool get roleRunning => roleRuns.values.any((r) => r.status == RoleRunStatus.running);
 

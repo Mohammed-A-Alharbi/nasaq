@@ -197,6 +197,11 @@ impl Settings {
     /// Reads `.nasaq/project.toml` in `root` (defaults for what's missing); `request_cap` is the
     /// request's own cap, which wins over the project's.
     pub fn load(root: &Path, request_cap: Option<f64>) -> Self {
+        Self::load_with_default(root, request_cap, None)
+    }
+
+    /// [`Settings::load`], with the user's cap for every project as the last choice.
+    pub fn load_with_default(root: &Path, request_cap: Option<f64>, default_cap: Option<f64>) -> Self {
         #[derive(Deserialize, Default)]
         struct Budget {
             ai_cost_usd_cap: Option<f64>,
@@ -223,9 +228,11 @@ impl Settings {
             .unwrap_or_default();
         let d = Self::default();
         let positive = |x: Option<f64>| x.filter(|v| v.is_finite() && *v >= 0.0);
-        let (cap, cap_source) = match (positive(request_cap), positive(f.budget.ai_cost_usd_cap)) {
-            (Some(r), _) => (Some(r), CapSource::Request),
-            (None, Some(p)) => (Some(p), CapSource::Project),
+        let (cap, cap_source) = match (positive(request_cap), positive(f.budget.ai_cost_usd_cap), positive(default_cap))
+        {
+            (Some(r), _, _) => (Some(r), CapSource::Request),
+            (None, Some(p), _) => (Some(p), CapSource::Project),
+            (None, None, Some(d)) => (Some(d), CapSource::Default),
             _ => (None, CapSource::None),
         };
         Self {
@@ -325,6 +332,11 @@ mod tests {
         assert!(s.local_only);
         assert_eq!(s.isolation, Isolation::Container);
         let r = Settings::load(d.path(), Some(5.0));
+        let with_default = Settings::load_with_default(d.path(), None, Some(7.0));
+        let empty = tempfile::tempdir().unwrap();
+        let only_default = Settings::load_with_default(empty.path(), None, Some(7.0));
+        assert_eq!((only_default.cap, only_default.cap_source), (Some(7.0), CapSource::Default));
+        assert_eq!((with_default.cap, with_default.cap_source), (Some(20.0), CapSource::Project), "the project wins");
         assert_eq!((r.cap, r.cap_source), (Some(5.0), CapSource::Request));
     }
 

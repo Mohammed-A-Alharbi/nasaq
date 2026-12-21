@@ -5,7 +5,7 @@
 pub mod models;
 
 pub use models::{
-    Capability, DiscoveredModel, ModelCache, ModelInfo, ModelSpec, Price, PriceOverrides, PriceSource, cost_usd,
+    Capability, DiscoveredModel, ModelCache, ModelInfo, ModelSpec, Price, PriceOverrides, PriceSource, Tier, cost_usd,
     format_usd, model_info,
 };
 
