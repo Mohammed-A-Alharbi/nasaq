@@ -102,6 +102,7 @@ pub struct StageCx {
     /// The input given to the run.
     pub input: StageInput,
     report: Box<dyn Fn(StageUpdate) + Send + Sync>,
+    log: Arc<Mutex<EventLog>>,
 }
 
 impl StageCx {
@@ -114,6 +115,21 @@ impl StageCx {
             total,
             message: message.into(),
         });
+    }
+
+    /// Records one of the stage's own events (`intake.source_added`…) in the project's log, tagged
+    /// with this stage and run. A failed write is reported by the next append; the run goes on.
+    pub fn record(&self, ev: NewEvent) {
+        let mut ev = ev;
+        if ev.stage.is_none() {
+            ev.stage = Some(self.stage.clone());
+        }
+        if let Some(o) = ev.payload.as_object_mut() {
+            o.entry("run").or_insert_with(|| json!(self.run));
+        }
+        if let Ok(l) = self.log.lock() {
+            let _ = l.append(ev);
+        }
     }
 
     /// Where this run keeps its files, created on first use: `.nasaq/local/runs/<run>/` (not
@@ -135,11 +151,12 @@ impl Default for Pipeline {
 }
 
 impl Pipeline {
-    /// The planned stages (intake, plan, assign, init; not built yet) and the dummy test stage.
+    /// The planned stages (istilam, plan, assign, init; not built yet) and the dummy test stage. The
+    /// application swaps in the stages it builds with [`Pipeline::replace`].
     pub fn builtin() -> Self {
         let planned = [
             (
-                "intake",
+                "istilam",
                 "Intake · Istilam",
                 &["request", "files"][..],
                 &["request", "sources", "project-state"][..],
@@ -187,6 +204,17 @@ impl Pipeline {
     /// A pipeline of exactly these stages.
     pub fn with(stages: Vec<Arc<dyn Stage>>) -> Self {
         Self { stages }
+    }
+
+    /// Puts `stage` in the place of the stage with the same id (a planned one, usually), or at
+    /// the end when there's none.
+    pub fn replace(mut self, stage: Arc<dyn Stage>) -> Self {
+        let id = stage.info().id;
+        match self.stages.iter().position(|s| s.info().id == id) {
+            Some(i) => self.stages[i] = stage,
+            None => self.stages.push(stage),
+        }
+        self
     }
 
     /// Every stage, in order.
@@ -238,6 +266,7 @@ impl Pipeline {
             stage: id.to_string(),
             input,
             report: Box::new(emit),
+            log,
         };
         (cx.report)(StageUpdate::Started { run: run.clone(), stage: id.into() });
         let outcome = stage.run(&cx).await;
@@ -285,7 +314,7 @@ mod tests {
     fn lists_the_planned_stages_in_order_then_the_test_stage() {
         let stages = Pipeline::builtin().list();
         let ids: Vec<_> = stages.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["intake", "plan", "assign", "init", "dummy"]);
+        assert_eq!(ids, ["istilam", "plan", "assign", "init", "dummy"]);
         assert!(stages[..4].iter().all(|s| !s.available));
         assert_eq!(stages[1].gate.as_ref().unwrap().id, "G1");
         assert!(stages[4].available);
@@ -352,6 +381,47 @@ mod tests {
         let err = p.run(new_run_id(), "nope", Value::Null, project.path(), log.clone(), |_| {}).await.unwrap_err();
         assert!(matches!(err, PipelineError::UnknownStage(_)));
         assert!(log.lock().unwrap().since(0, 10).unwrap().is_empty(), "nothing recorded for a refused run");
+    }
+
+    /// A built `istilam` that records one event of its own.
+    struct Built;
+
+    impl Stage for Built {
+        fn info(&self) -> StageInfo {
+            StageInfo {
+                id: "istilam".into(),
+                title: "Intake".into(),
+                consumes: Vec::new(),
+                produces: Vec::new(),
+                gate: None,
+                available: true,
+            }
+        }
+
+        fn run<'a>(&'a self, cx: &'a StageCx) -> BoxFuture<'a, StageOutcome> {
+            Box::pin(async move {
+                cx.record(NewEvent::new("intake.request_created").request("REQ-0001").payload(json!({ "n": 1 })));
+                StageOutcome::Done { artifacts: Vec::new() }
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_built_stage_replaces_the_planned_one_and_records_its_own_events() {
+        let p = Pipeline::builtin().replace(Arc::new(Built));
+        let ids: Vec<_> = p.list().into_iter().map(|s| s.id).collect();
+        assert_eq!(ids, ["istilam", "plan", "assign", "init", "dummy"], "same place");
+        assert!(p.runnable("istilam").is_ok());
+        let project = tempfile::tempdir().unwrap();
+        let (_d, log) = log();
+        let (run, _) = p.run(new_run_id(), "istilam", Value::Null, project.path(), log.clone(), |_| {}).await.unwrap();
+        let events = log.lock().unwrap().since(0, 10).unwrap();
+        let own = events.iter().find(|e| e.body.kind == "intake.request_created").expect("recorded");
+        assert_eq!(own.body.stage.as_deref(), Some("istilam"));
+        assert_eq!(own.body.request.as_deref(), Some("REQ-0001"));
+        assert_eq!(own.body.payload["run"], run.as_str());
+        let added = Pipeline::with(Vec::new()).replace(Arc::new(Built));
+        assert_eq!(added.list().len(), 1, "added when there's nothing to replace");
     }
 
     #[test]

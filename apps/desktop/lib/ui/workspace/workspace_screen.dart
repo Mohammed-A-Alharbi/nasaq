@@ -29,10 +29,13 @@ import 'editor_area.dart';
 import 'engine_down.dart';
 import 'file_explorer.dart';
 import 'onboarding.dart';
+import 'request_detail.dart';
+import 'requests_view.dart';
 import 'roles_view.dart';
 import 'rules_view.dart';
 import 'settings_view.dart';
 import 'skills_view.dart';
+import 'source_viewer.dart';
 import 'toolchain_view.dart';
 import 'top_bar.dart';
 
@@ -47,6 +50,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
   final s = context.s;
   return switch (v) {
     WorkspaceView.board => ('route', s.board),
+    WorkspaceView.requests => ('tasks', s.requests),
     WorkspaceView.roles => ('users', s.roles),
     WorkspaceView.activity => ('runs', s.activity),
     WorkspaceView.skills => ('sparkle', s.skills),
@@ -74,7 +78,7 @@ String absolutePath(String root, String rel) {
 }
 
 /// Where an alert's action goes.
-enum _AlertTarget { chat, board }
+enum _AlertTarget { chat, board, request }
 
 /// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session. Laid out like
 /// an editor: the sidebar (views and the project's files) at the start, tabs of files and views
@@ -116,6 +120,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       );
   final composerFocus = FocusNode(debugLabel: 'composer');
   final draft = Draft();
+
+  /// The new request's attachments, and whether its composer is open in the Requests view.
+  final intakeDraft = Draft();
+  final intakeOpen = ValueNotifier<bool>(false);
   late final tabs = EditorTabs(read: session.readFile, onSwitch: _onSwitch, onClose: _onClose);
   late final tree = FileTree(session.listDir);
   SidePanel panel = SidePanel.chat;
@@ -177,6 +185,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     _lifecycle.dispose();
     composerFocus.dispose();
     draft.dispose();
+    intakeDraft.dispose();
+    intakeOpen.dispose();
     tabs.dispose();
     tree.dispose();
     session.dispose();
@@ -220,6 +230,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       case WorkspaceView.board:
         session.refreshStages();
         session.loadLayout();
+        // Request and source nodes (canvas C2), kept live from intake events.
+        session.intake.refreshTasks();
+        session.intake.refreshSources();
+        session.watchEvents(who: 'board');
+      case WorkspaceView.requests:
+        session.intake.refreshTasks();
+        session.refreshSettings();
+        session.watchEvents(who: 'requests');
       case WorkspaceView.roles:
         session.refreshRoles();
         session.loadReachableModels();
@@ -255,9 +273,24 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   void _onClose(EditorTab tab) {
-    if (tab is ViewTab && tab.view == WorkspaceView.activity) session.unwatchEvents();
-    if (tab is ViewTab && tab.view == WorkspaceView.board) session.saveLayoutNow();
+    if (tab is! ViewTab) return;
+    switch (tab.view) {
+      case WorkspaceView.activity:
+        session.unwatchEvents();
+      case WorkspaceView.board:
+        session.saveLayoutNow();
+        session.unwatchEvents(who: 'board');
+      case WorkspaceView.requests:
+        session.unwatchEvents(who: 'requests');
+      default:
+    }
   }
+
+  /// Whether the new request's composer is on screen, so dropped files go to it.
+  bool get _intakeComposerShown =>
+      tabs.activeView == WorkspaceView.requests && (intakeOpen.value || session.intake.tasks?.isEmpty == true);
+
+  void _openSource(String id, {String name = '', int? page}) => tabs.openSource(id, name: name, page: page);
 
   void _showChat({SidePanel to = SidePanel.chat}) {
     setState(() => panel = to);
@@ -292,10 +325,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             ? t.danger
             : t.warning,
       ),
+      GateAlert(:final gate) => (
+        _AlertTarget.request,
+        s.alertGate(gate.name.isEmpty ? gate.source : gate.name, gate.pages, gate.model),
+        true,
+        t.warning,
+      ),
     };
+    final gate = a is GateAlert ? a.gate : null;
+    final active = tabs.active;
     final showing = switch (target) {
       _AlertTarget.chat => _chatShown && panel == SidePanel.chat,
       _AlertTarget.board => tabs.activeView == WorkspaceView.board,
+      _AlertTarget.request => active is RequestTab && active.request == gate?.request,
     };
     if (showing || session.needsOnboarding) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -318,8 +360,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         duration: const Duration(seconds: 5),
         showCloseIcon: lasting,
         action: SnackBarAction(
-          label: target == _AlertTarget.board ? s.openBoard : s.openChat,
-          onPressed: () => target == _AlertTarget.board ? tabs.openView(WorkspaceView.board) : _showChat(),
+          label: switch (target) {
+            _AlertTarget.board => s.openBoard,
+            _AlertTarget.request => s.reviewSource,
+            _AlertTarget.chat => s.openChat,
+          },
+          onPressed: () => switch (target) {
+            _AlertTarget.board => tabs.openView(WorkspaceView.board),
+            _AlertTarget.request => _openGate(gate!),
+            _AlertTarget.chat => _showChat(),
+          },
         ),
       ),
     );
@@ -331,6 +381,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _alertToast = null;
       _alertTarget = null;
     });
+  }
+
+  /// Opens the request a G0 gate belongs to, at its source (the request list when the gate names none).
+  void _openGate(SourceGate gate) {
+    if (gate.request.isEmpty) {
+      final reqs = session.intake.source(gate.source)?.requests ?? const [];
+      if (reqs.isEmpty) return tabs.openView(WorkspaceView.requests);
+      return tabs.openRequest(reqs.first, focus: gate.source);
+    }
+    tabs.openRequest(gate.request, focus: gate.source);
   }
 
   void _closeAlertToast() {
@@ -447,6 +507,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         _inspectStage = true;
         _showChat(to: SidePanel.inspector);
       },
+      onOpenRequest: (id, {focus}) => tabs.openRequest(id, focus: focus),
+    ),
+    WorkspaceView.requests => RequestsView(
+      session: session,
+      draft: intakeDraft,
+      composerOpen: intakeOpen,
+      clipboard: widget.clipboard,
+      onOpenRequest: (id) => tabs.openRequest(id),
+      onOpenSource: _openSource,
     ),
     WorkspaceView.roles => RolesView(session: session),
     WorkspaceView.activity => ActivityView(session: session),
@@ -512,6 +581,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         onOpenPath: (p, {reveal = false}) => session.openPath(p, reveal: reveal),
         onOpenFile: (p) => tabs.openFile(p),
       ),
+      buildRequest: (tab) => RequestDetailView(session: session, tab: tab, onOpenSource: _openSource),
+      buildSource: (tab) => SourceViewerView(session: session, tab: tab),
       onMenu: _tabMenu,
     );
     final row = Row(
@@ -573,7 +644,10 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onDragExited: (_) => setState(() => _dragging = false),
       onDragDone: (d) {
         setState(() => _dragging = false);
-        draft.addPaths([for (final f in d.files) f.path]);
+        final paths = [for (final f in d.files) f.path];
+        // With the new request's composer on screen, files go to the request; otherwise to the chat.
+        if (_intakeComposerShown) return intakeDraft.addPaths(paths);
+        draft.addPaths(paths);
         _focusComposer();
       },
       child: Stack(

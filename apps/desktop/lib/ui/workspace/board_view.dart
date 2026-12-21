@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 
 import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
+import '../../state/intake_model.dart';
 import '../../state/workspace_session.dart';
 import '../../l10n/strings.dart';
 import '../context.dart';
 import '../widgets/mark.dart';
 import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
+import 'board_intake.dart';
 import 'inspector.dart';
 
 /// The size of a stage node on the board, in canvas units.
@@ -39,12 +41,18 @@ String stageStatusLabel(S s, StageStatus status) => switch (status) {
 /// joined in order, with live status from `stage_*` messages and a minimap. Positions and the view
 /// are loaded with `get_layout` and saved with `save_layout`. The canvas is left to right like code;
 /// its labels follow the app's language.
+///
+/// Under the intake stage (canvas C2) sit the requests (`list_tasks`) and their sources
+/// (`list_sources`), joined to it, read again on `intake.*` events; a click opens the request.
 class BoardView extends StatefulWidget {
-  const BoardView({super.key, required this.session, this.onStageSelected});
+  const BoardView({super.key, required this.session, this.onStageSelected, this.onOpenRequest});
   final WorkspaceSession session;
 
   /// Called after a node is selected, so the workspace can open the inspector.
   final VoidCallback? onStageSelected;
+
+  /// Opens a request (a request node, or a source node's request at that source).
+  final void Function(String id, {String? focus})? onOpenRequest;
 
   @override
   State<BoardView> createState() => _BoardViewState();
@@ -96,14 +104,27 @@ class _BoardViewState extends State<BoardView> {
   }
 
   Offset _positionOf(String id, int index) {
-    if (_dragId == id) return _dragPos;
-    final p = session.layout?.nodes[id] ?? defaultNodePosition(index);
-    return Offset(p.x, p.y);
+    final home = defaultNodePosition(index);
+    return _placed(id, Offset(home.x, home.y));
+  }
+
+  /// Where node [key] is: being dragged, saved in the layout, or at [home].
+  Offset _placed(String key, Offset home) {
+    if (_dragId == key) return _dragPos;
+    final p = session.layout?.nodes[key];
+    return p == null ? home : Offset(p.x, p.y);
   }
 
   List<Rect> _rects(List<StageInfo> stages) => [
     for (var i = 0; i < stages.length; i++) _positionOf(stages[i].id, i) & stageNodeSize,
   ];
+
+  /// The request and source nodes under the intake stage, if the pipeline has one.
+  List<IntakeNode> _intakeNodes(List<StageInfo> stages, List<Rect> rects) {
+    final i = stages.indexWhere((st) => isIntakeStage(st.id));
+    if (i < 0) return const [];
+    return intakeNodes(session.intake, rects[i].topLeft, stageNodeSize);
+  }
 
   StageStatus _status(StageInfo st) => session.stageRuns[st.id]?.status ?? StageStatus.idle;
 
@@ -137,6 +158,9 @@ class _BoardViewState extends State<BoardView> {
     final test = stages?.where((st) => st.id == testStage).firstOrNull;
     final canRun = stages != null && (test == null || test.available) && !session.stageRunning;
     final rects = stages == null ? const <Rect>[] : _rects(stages);
+    final nodes = stages == null ? const <IntakeNode>[] : _intakeNodes(stages, rects);
+    final nodeRects = [for (final n in nodes) _placed(n.key, n.home) & n.size];
+    final allRects = [...rects, ...nodeRects];
     return Padding(
       padding: const EdgeInsets.all(NasaqSpace.s6),
       child: Column(
@@ -158,7 +182,7 @@ class _BoardViewState extends State<BoardView> {
                 ],
               );
               final actions = [
-                TextButton(onPressed: rects.isEmpty ? null : () => _fit(rects), child: Text(s.fitBoard)),
+                TextButton(onPressed: allRects.isEmpty ? null : () => _fit(allRects), child: Text(s.fitBoard)),
                 FilledButton.icon(
                   onPressed: canRun ? _runTest : null,
                   icon: NasaqIcon('play', size: 16, color: canRun ? context.colors.onPrimary : t.textSubtle),
@@ -203,7 +227,7 @@ class _BoardViewState extends State<BoardView> {
                   ? Center(
                       child: Text(s.noStages, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
                     )
-                  : _canvas(context, stages, rects),
+                  : _canvas(context, stages, rects, nodes, nodeRects),
             ),
           ),
         ],
@@ -211,9 +235,29 @@ class _BoardViewState extends State<BoardView> {
     );
   }
 
-  Widget _canvas(BuildContext context, List<StageInfo> stages, List<Rect> rects) {
+  Widget _canvas(
+    BuildContext context,
+    List<StageInfo> stages,
+    List<Rect> rects,
+    List<IntakeNode> nodes,
+    List<Rect> nodeRects,
+  ) {
     final t = context.tokens;
-    final bounds = rects.reduce((a, r) => a.expandToInclude(r));
+    final all = [...rects, ...nodeRects];
+    final bounds = all.reduce((a, r) => a.expandToInclude(r));
+    // Each request joins the intake stage; each source joins the requests it belongs to.
+    final intakeAt = stages.indexWhere((st) => isIntakeStage(st.id));
+    final byKey = {for (var i = 0; i < nodes.length; i++) nodes[i].key: nodeRects[i]};
+    final links = <(Offset, Offset)>[
+      for (var i = 0; i < nodes.length; i++)
+        ...switch (nodes[i]) {
+          RequestBoardNode() => [if (intakeAt >= 0) (nodeRects[i].topCenter, rects[intakeAt].bottomCenter)],
+          SourceBoardNode(:final requests) => [
+            for (final r in requests)
+              if (byKey[r] != null) (nodeRects[i].topCenter, byKey[r]!.bottomCenter),
+          ],
+        },
+    ];
     final size = Size(math.max(2400, bounds.right + 800), math.max(1400, bounds.bottom + 600));
     return Directionality(
       textDirection: TextDirection.ltr,
@@ -242,6 +286,7 @@ class _BoardViewState extends State<BoardView> {
                               painter: _EdgePainter(
                                 rects: rects,
                                 available: [for (final st in stages) st.available],
+                                links: links,
                                 grid: t.border,
                                 edge: t.borderStrong,
                                 dim: t.border,
@@ -251,6 +296,12 @@ class _BoardViewState extends State<BoardView> {
                         ),
                         for (var i = 0; i < stages.length; i++)
                           Positioned(left: rects[i].left, top: rects[i].top, child: _node(stages[i], rects[i].topLeft)),
+                        for (var i = 0; i < nodes.length; i++)
+                          Positioned(
+                            left: nodeRects[i].left,
+                            top: nodeRects[i].top,
+                            child: _intakeNode(nodes[i], nodeRects[i].topLeft),
+                          ),
                       ],
                     ),
                   ),
@@ -261,8 +312,8 @@ class _BoardViewState extends State<BoardView> {
                 bottom: NasaqSpace.s4,
                 child: _Minimap(
                   controller: _tc,
-                  rects: rects,
-                  selected: [for (final st in stages) st.id == session.selectedStage],
+                  rects: all,
+                  selected: [for (final st in stages) st.id == session.selectedStage, for (final _ in nodes) false],
                   viewSize: _viewSize,
                   onJump: _centreOn,
                 ),
@@ -299,6 +350,38 @@ class _BoardViewState extends State<BoardView> {
           run: session.stageRuns[st.id],
           selected: session.selectedStage == st.id,
         ),
+      ),
+    );
+  }
+
+  /// A request or source node: a click opens the request, dragging moves it like a stage.
+  Widget _intakeNode(IntakeNode n, Offset at) {
+    final (child, open) = switch (n) {
+      RequestBoardNode(:final task) => (RequestNode(task: task), () => widget.onOpenRequest?.call(task.id)),
+      SourceBoardNode(:final source, :final requests) => (
+        SourceNode(source: source),
+        () {
+          final req = requests.isEmpty ? null : requests.first.substring('request:'.length);
+          if (req != null) widget.onOpenRequest?.call(req, focus: source.id);
+        },
+      ),
+    };
+    return GestureDetector(
+      key: ValueKey('node-${n.key}'),
+      onTap: open,
+      onPanStart: (_) => setState(() {
+        _dragId = n.key;
+        _dragPos = at;
+      }),
+      onPanUpdate: (d) => setState(() {
+        final p = _dragPos + d.delta;
+        _dragPos = Offset(math.max(0, p.dx), math.max(0, p.dy));
+      }),
+      onPanEnd: (_) => _endDrag(),
+      onPanCancel: _endDrag,
+      child: MouseRegion(
+        cursor: _dragId == n.key ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: child,
       ),
     );
   }
@@ -472,12 +555,16 @@ class _EdgePainter extends CustomPainter {
   _EdgePainter({
     required this.rects,
     required this.available,
+    this.links = const [],
     required this.grid,
     required this.edge,
     required this.dim,
   });
   final List<Rect> rects;
   final List<bool> available;
+
+  /// Upward links from a node's top to the node it feeds (source → request → intake stage).
+  final List<(Offset, Offset)> links;
   final Color grid, edge, dim;
 
   @override
@@ -513,12 +600,36 @@ class _EdgePainter extends CustomPainter {
         paint,
       );
     }
+    final link = Paint()
+      ..color = edge
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final (a, b) in links) {
+      final bend = math.max(32.0, (a.dy - b.dy).abs() / 2);
+      canvas.drawPath(
+        Path()
+          ..moveTo(a.dx, a.dy)
+          ..cubicTo(a.dx, a.dy - bend, b.dx, b.dy + bend, b.dx, b.dy),
+        link,
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(b.dx - 5, b.dy + 8)
+          ..lineTo(b.dx, b.dy)
+          ..lineTo(b.dx + 5, b.dy + 8),
+        link,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(_EdgePainter old) =>
       old.rects.length != rects.length ||
       [for (var i = 0; i < rects.length; i++) old.rects[i] != rects[i]].any((x) => x) ||
+      old.links.length != links.length ||
+      [for (var i = 0; i < links.length; i++) old.links[i] != links[i]].any((x) => x) ||
       old.grid != grid ||
       old.edge != edge;
 }

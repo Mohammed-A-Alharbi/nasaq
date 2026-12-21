@@ -29,7 +29,7 @@ handling and rendering (highlighting, Markdown, PDF pages).
   *Open folder* (a path, checked before it is added); both folder fields have *Choose…* for the
   system folder dialog (`file_selector`), and typing or pasting a path still works, *Remove from list* (the folder is not touched).
 - **Workspace**, one engine per project, laid out like an editor:
-  - **Start sidebar**: Chat and the views (Board, Roles, Activity, Skills, Capabilities, Rules, Settings), then
+  - **Start sidebar**: Chat and the views (Board, Requests, Roles, Activity, Skills, Capabilities, Rules, Settings), then
     **Files**, the project folder as a tree from `list_dir`. Folders open on demand (one level per
     request), folders first; entries the project's `.gitignore` leaves out are dimmed and italic,
     secret files (per the permission rules) have a lock and never open, links are marked.
@@ -90,6 +90,36 @@ handling and rendering (highlighting, Markdown, PDF pages).
     last move. A minimap in the corner shows the visible part (click to move there); *Fit to view*.
     Selecting a node shows what it consumes and produces, its gate and its last run (outcome, error,
     questions, artifacts) in the inspector. The canvas stays left to right; labels follow the language.
+    Requests (id, planning mode, status) sit under the intake stage, joined to it, and their sources
+    (kind icon, name, confidence) under them; they appear live from `intake.*` events, drag like stages
+    (saved as `request:<id>` / `source:<id>` in the same layout), and a click opens the request.
+  - **Requests** (Istilam, intake; pipeline.md §5): the requests from `list_tasks`, newest first,
+    each with its id, text, status (*Draft*, *Taking in*, *Needs you*, *Ready to plan*, *Failed*),
+    size, risk, planning mode, type, source count and a warning with how many sources are flagged;
+    the list is read again on `intake.*` events. *Search the sources* sends `search_sources` across
+    every source; a hit opens the source at its page.
+    - **New request**: the text, attachments (the chat's drop / Ctrl+V / *Attach files* code; while
+      the composer shows, files dropped on the workspace go to it) and preferences: planning mode
+      (*Auto (by size)*, Lamha, Mujaz, Mufassal, Shamil), *Ask clarifying questions* (`ask` / `skip`)
+      and *Sources and the cloud* (*Never*, *Ask first*, *Allow*), which starts at the project's
+      effective `cloud` setting and is only sent (`sources_cloud`) when changed. *Start intake* sends
+      `submit_task`; the `istilam` stage's progress (step N of M and its message) shows live until
+      the `task` reply, then the request opens. Engine errors show in the composer.
+    - **Request** tab (`get_task`): the text, who submitted it, the preferences, the classification
+      with its *Why*, and each source: an icon by kind, id and name, the digest, pages, size, the read
+      method, confidence (low confidence as a warning: *Low confidence: check it*), the cost, flags,
+      lines that tried to give instructions under *Ignored: this text tried to give instructions*, and
+      each `needs` entry (G0) with *Read pages 4–6 with <model> (~$0.03)* → `approve_source_read`
+      (the model and cost come from the need or the waiting `source_gate`). `source_updated`
+      replaces the source and the request is read again; `not_allowed` says the project never sends
+      sources to the cloud, with the engine's message.
+    - **Source** tab: the extracted text one page at a time (`read_source` with `pages`; a source
+      without pages is read whole), previous / next and a page menu, rendered as Markdown like the
+      file preview; *Load more* when the text was cut. *Search this source* sends `search_sources`
+      with its `id`; a hit jumps to its page.
+    - **G0 notice**: a `source_gate` (message or `intake.source_gate` event, once per gate) shows a
+      lasting toast, *Intake wants to read spec.pdf pages 4–6 with <model>*, with *Review source*,
+      which opens the request scrolled to that source.
   - **Roles** (pipeline.md §15.1): one card per role from `list_roles`, in order, with its name in
     the app's language and its purpose; the model it is *set to* (`provider:model` or `route:<name>`)
     and where (*This project*, *Your defaults*, *Role default*); the model it *uses now* and the route it
@@ -120,6 +150,7 @@ handling and rendering (highlighting, Markdown, PDF pages).
   - **Activity**: the folder's event log, live: the history comes from `events`, then
     `subscribe_events` pushes each new event (from this app, a terminal session or a stage run) until
     the view closes (`unsubscribe_events`); after an engine restart it subscribes again. Filter by kind.
+    Activity, Board and Requests share one subscription, ended when the last of them closes.
   - **Notices**: on a tab other than the one it concerns, an approval, a finished request or a finished
     stage run shows a toast with *Open chat* / *Open board*. Successes close after 5 s; approvals and
     failures stay until dismissed, and an approval's toast goes when it is answered.
@@ -176,8 +207,8 @@ handling and rendering (highlighting, Markdown, PDF pages).
   spacing come from the brand theme; the fonts (IBM Plex Sans Arabic, IBM Plex Mono, SIL OFL) and
   icons are bundled.
 
-Not yet: the rest of the canvas (pipeline.md §14: request, source and plan nodes, gates), OS
-notifications, macOS.
+Not yet: the rest of the canvas (pipeline.md §14: plan nodes, gates on edges), intake commands in
+`tool/fake_engine.dart`, OS notifications, macOS.
 
 ## How it finds the engine
 
@@ -278,6 +309,12 @@ privacy in both scopes, ability models, a folder that isn't a project, and Arabi
 `test/setup_test.dart` the home checklist (not ready, *Prepare now* with progress, a provider key,
 hiding and showing it, a fix opening a project's view, an engine without `setup_status`, Arabic,
 Day) and the one in Settings; `test/toolchain_test.dart` also the package state.
+`test/protocol_intake_test.dart` parses `task`, `tasks`, `sources`, `source_text`, `source_hits`,
+`source_updated` and `source_gate` (also with missing and odd fields), encodes the intake commands and
+covers the intake model; `test/intake_test.dart` (over `test/fake_intake.dart`) the Requests list and
+its refresh from events, the `submit_task` payload and progress, drops into the composer, the request
+detail (flags, ignored lines, needs, low confidence), approving a read and `not_allowed`, paging and
+searching a source, the G0 toast, board nodes from events and their layout, and Arabic and Day.
 
 ## Packages
 
@@ -315,13 +352,14 @@ To ship the engine with the app, copy `nasaq.exe` / `nasaq` into that folder.
 lib/
   main.dart, app.dart     settings load, MaterialApp with the brand theme and locale
   brand/                  copy of brand/flutter/nasaq_theme.dart (keep in step with brand/)
-  engine/                 protocol.dart (typed messages and commands), engine_link.dart (interface,
+  engine/                 protocol.dart (typed messages and commands; protocol_intake.dart for Istilam),
+                          engine_link.dart (interface,
                           reply routing by req), engine_process.dart (child process, engine lookup),
                           projects_cli.dart (nasaq project …)
-  state/                  settings.dart, projects_model.dart, setup_model.dart, workspace_session.dart (the reducer),
-                          chat_items.dart
+  state/                  settings.dart, projects_model.dart, setup_model.dart, intake_model.dart (requests,
+                          sources, G0 gates), workspace_session.dart (the reducer), chat_items.dart
   l10n/strings.dart       English and Arabic side by side
-  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, inspector, board, roles,
+  ui/                     projects/, setup/ (the getting-started checklist), workspace/ (top bar, chat, composer, attachments, inspector, board, requests, roles,
                           activity, rules, skills, settings, onboarding, engine down), widgets/ (mark and live dot,
                           icons, Markdown, settings pickers)
 assets/                   fonts (TTF), icons and the mark from brand/assets
@@ -335,13 +373,17 @@ test/                     unit and widget tests
   buttons at the end; a *Projects* title, *Create project* (Tea Green on Night, Pine on Day) beside
   *Open folder*; one card per project with a folder tile, the name, the path in Mono and
   "Opened 2 h ago".
-- **Workspace**: a 200-wide rail (Chat, Board, Roles, Activity, Skills, Rules, Settings) on the start side, the
+- **Workspace**: a 200-wide rail (Chat, Board, Requests, Roles, Activity, Skills, Rules, Settings) on the start side, the
   conversation in the middle with the composer at the bottom, and the inspector (380 wide,
   collapsible) on the end side showing the selected tool step's output on Pitch Black, or on the
   Board the selected stage.
 - **Board**: the canvas on `sunken` with a dot grid, stage cards (`surface`, `focus` outline when
   selected, gate as an `info` pill), curved edges with arrowheads, the minimap at the bottom end and
   one primary action, *Run test stage*.
+- **Requests**: rows on `surface` with the id in Mono, status as a coloured pill (`warning` for
+  *Needs you*, `success` for *Ready to plan*, `danger` for *Failed*); *New request* (or *Start intake*
+  in the composer) is the one primary action. Ignored instructions sit in a `warning` box, the G0
+  need under a `G0` pill, and its read button is the detail's one primary action.
 - **Roles**: cards on `surface` with the source as a pill (`primarySoft` when set in a project or
   globally), skipped choices in `warning`, errors in `danger`, *Change model* as an outlined button;
   the routes in one card; the run panel's *Run test role* is its one primary action, the live dot

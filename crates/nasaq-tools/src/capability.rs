@@ -651,6 +651,71 @@ async fn run_method(
     }
 }
 
+/// What one method of a capability produced, for callers that drive the methods themselves
+/// (intake reads a document page by page and decides what may go to a model).
+#[derive(Debug, Clone, Default)]
+pub struct MethodResult {
+    pub ok: bool,
+    pub text: String,
+    pub files: Vec<String>,
+    pub images: Vec<String>,
+    pub data: Option<Value>,
+    pub error: String,
+    /// The next method may do better.
+    pub next: bool,
+    pub cost_usd: Option<f64>,
+    pub model: Option<String>,
+}
+
+impl From<Step> for MethodResult {
+    fn from(s: Step) -> Self {
+        Self {
+            ok: s.ok,
+            text: s.text,
+            files: s.files,
+            images: s.images,
+            data: s.data,
+            error: s.error,
+            next: s.next,
+            cost_usd: s.cost_usd,
+            model: s.model,
+        }
+    }
+}
+
+/// Runs one method of `cap` by id, with `previous` as the earlier step's result and files written
+/// to `out_dir` (inside the project; the capability's usual output folder when `None`). Nothing
+/// is picked, installed or recorded: the caller decides (a model method goes through the
+/// context's broker, so the caller's broker decides where it may run).
+pub async fn run_one(
+    cap: &Capability,
+    method: &str,
+    input: &Value,
+    previous: Option<&MethodResult>,
+    ctx: &ToolContext,
+    out_dir: Option<&Path>,
+) -> MethodResult {
+    let Some(m) = cap.method(method) else {
+        return Step::fail(format!("{} has no method `{method}`", cap.id), false).into();
+    };
+    let out_dir = match out_dir {
+        Some(d) => d.to_path_buf(),
+        None => match nasaq_storage::local_dir(ctx.root(), &format!("out/{}", cap.id)) {
+            Ok(d) => d,
+            Err(e) => return Step::fail(format!("couldn't create the output folder: {e}"), false).into(),
+        },
+    };
+    let prev = previous.map(|p| Step {
+        ok: p.ok,
+        text: p.text.clone(),
+        files: p.files.clone(),
+        images: p.images.clone(),
+        data: p.data.clone(),
+        ..Default::default()
+    });
+    run_method(cap, m, input, prev.as_ref(), ctx, &out_dir).await.into()
+}
+
 /// The input with fields renamed per a method's `map`.
 fn map_args(input: &Value, map: &BTreeMap<String, String>) -> Value {
     let Some(obj) = input.as_object() else { return input.clone() };

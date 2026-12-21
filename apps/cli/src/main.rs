@@ -7,6 +7,7 @@ mod config;
 mod daemon;
 mod files_api;
 mod hiraf;
+mod intake;
 mod pricing;
 mod project_api;
 mod provider;
@@ -185,9 +186,16 @@ enum Command {
     /// provider, model, whether it uses your default permission rules).
     #[command(subcommand)]
     Settings(SettingsCmd),
-    /// List and run the pipeline's stages here (intake, plan, assign, init; a test stage for now).
+    /// List and run the pipeline's stages here (istilam, plan, assign, init; a test stage).
     #[command(subcommand)]
     Stage(StageCmd),
+    /// Hand NASAQ a task with its files: intake (Istilam) reads them, records REQ and SRC
+    /// entries in .nasaq/, and classifies the request. `task list` and `task show` look back.
+    Task(intake::cli::TaskArgs),
+    /// The files attached to tasks: list, show, read and search their text, and approve reading
+    /// unread pages with a model (gate G0).
+    #[command(subcommand)]
+    Source(intake::cli::SourceCmd),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -579,7 +587,12 @@ async fn run() -> Result<()> {
             chat::interactive(&http, cli.prompt, opts).await
         }
         Some(Command::Project(cmd)) => project(cmd),
-        Some(Command::Stage(cmd)) => stage(cmd).await,
+        Some(Command::Stage(cmd)) => stage(&http, cmd).await,
+        Some(Command::Task(args)) => match args.cmd {
+            Some(cmd) => intake::cli::task(cmd),
+            None => intake::cli::submit(&http, args).await,
+        },
+        Some(Command::Source(cmd)) => intake::cli::source(&http, cmd).await,
         Some(Command::Role(cmd)) => role(&http, cmd).await,
         Some(Command::Route(cmd)) => route(cmd),
         Some(Command::Settings(cmd)) => settings(cmd),
@@ -691,6 +704,19 @@ fn event_text(ev: &nasaq_domain::Event) -> String {
             let key = if ev.body.kind.starts_with("role") { s("role") } else { s("route") };
             let show = |k: &str| p.get(k).and_then(|v| v.as_str()).unwrap_or("default").to_string();
             format!("{key}: {} → {} ({})", show("from"), show("to"), s("scope"))
+        }
+        "intake.request_created" => format!("{} · {}", s("request"), s("text")),
+        "intake.source_added" => format!(
+            "{} · {} ({}{})",
+            s("source"),
+            s("name"),
+            s("kind"),
+            if p.get("new") == Some(&serde_json::Value::Bool(false)) { ", seen before" } else { "" }
+        ),
+        "intake.source_read" => s("digest"),
+        "intake.source_gate" => format!("{} pages {} · {} · {}", s("source"), s("pages"), s("model"), s("decision")),
+        "intake.classified" => {
+            format!("{} · {} · {} risk · {} · {}", s("request"), s("size"), s("risk"), s("type"), s("mode"))
         }
         "stage.progress" => {
             format!("{} [{}/{}] {}", ev.body.stage.as_deref().unwrap_or(""), n("step"), n("total"), s("message"))
@@ -838,12 +864,12 @@ fn open_project(id: &str) -> Result<nasaq_projects::Project> {
     Ok(pr)
 }
 
-async fn stage(cmd: StageCmd) -> Result<()> {
+async fn stage(http: &reqwest::Client, cmd: StageCmd) -> Result<()> {
     use anstream::println;
     use nasaq_domain::stage::StageOutcome;
-    use nasaq_pipeline::{Pipeline, StageUpdate};
+    use nasaq_pipeline::StageUpdate;
     use style::{p, paint};
-    let pipeline = Pipeline::builtin();
+    let pipeline = intake::pipeline(&std::env::current_dir()?, http, std::sync::Arc::new(intake::cli::TerminalGate));
     match cmd {
         StageCmd::List { json } => {
             let list = pipeline.list();

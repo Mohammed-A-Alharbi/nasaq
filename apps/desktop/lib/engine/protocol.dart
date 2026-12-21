@@ -5,6 +5,8 @@
 
 import 'dart:convert';
 
+part 'protocol_intake.dart';
+
 /// The protocol version this app speaks.
 const int protocolVersion = 1;
 
@@ -71,6 +73,8 @@ sealed class EngineMessage {
   static EngineMessage fromJson(Map<String, dynamic> j) {
     final type = j['type'];
     if (type is! String) throw const FormatException('missing "type"');
+    final intake = _intakeMessage(type, j);
+    if (intake != null) return intake;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -1785,12 +1789,44 @@ final class EngineCommand {
   factory EngineCommand.send(String text, {List<String> paths = const [], Map<String, List<int>> blobs = const {}}) =>
       EngineCommand('send', {
         'text': text,
-        if (paths.isNotEmpty || blobs.isNotEmpty)
-          'attachments': [
-            for (final p in paths) {'path': p},
-            for (final e in blobs.entries) {'name': e.key, 'data': base64Encode(e.value)},
-          ],
+        if (paths.isNotEmpty || blobs.isNotEmpty) 'attachments': _attachments(paths, blobs),
       });
+
+  /// Start intake (Istilam) for a new request, with its files ([paths], [blobs], as in [send]) and
+  /// [preferences] → `stage_*` messages for the intake stage, then `task`; `source_gate` when a
+  /// page needs a model and the project asks first.
+  factory EngineCommand.submitTask(
+    String text, {
+    List<String> paths = const [],
+    Map<String, List<int>> blobs = const {},
+    TaskPreferences? preferences,
+  }) => EngineCommand('submit_task', {
+    'text': text,
+    if (paths.isNotEmpty || blobs.isNotEmpty) 'attachments': _attachments(paths, blobs),
+    if (preferences != null) 'preferences': preferences.toJson(),
+  });
+
+  /// Ask for the requests → `tasks`.
+  factory EngineCommand.listTasks() => const EngineCommand('list_tasks');
+
+  /// Ask for one request in full → `task`.
+  factory EngineCommand.getTask(String id) => EngineCommand('get_task', {'id': id});
+
+  /// Ask for the sources, of one [request] or all → `sources`.
+  factory EngineCommand.listSources({String? request}) => EngineCommand('list_sources', {'request': ?request});
+
+  /// Read a source's extracted text, [pages] (`"4-6"`) or all of it, up to [maxChars] → `source_text`.
+  factory EngineCommand.readSource(String id, {String? pages, int? maxChars}) =>
+      EngineCommand('read_source', {'id': id, 'pages': ?pages, 'max_chars': ?maxChars});
+
+  /// Search the sources' text, or one source's ([id]) → `source_hits`.
+  factory EngineCommand.searchSources(String query, {String? id, int? limit}) =>
+      EngineCommand('search_sources', {'query': query, 'id': ?id, 'limit': ?limit});
+
+  /// Approve gate G0: read [pages] of a source with a model → `source_updated`, then `ok`; `error`
+  /// with code `not_allowed` when the project never sends sources to the cloud.
+  factory EngineCommand.approveSourceRead(String id, {String? pages}) =>
+      EngineCommand('approve_source_read', {'id': id, if (pages != null && pages.isNotEmpty) 'pages': pages});
 
   /// Stop the running request.
   factory EngineCommand.stop() => const EngineCommand('stop');

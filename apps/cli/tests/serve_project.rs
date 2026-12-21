@@ -94,7 +94,8 @@ fn stages_run_live_and_their_events_stream_to_subscribers() {
     let stages = e.ask("s", json!({ "cmd": "list_stages" }));
     assert_eq!(stages["type"], "stages");
     let ids: Vec<_> = stages["items"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
-    assert_eq!(ids, ["intake", "plan", "assign", "init", "dummy"]);
+    assert_eq!(ids, ["istilam", "plan", "assign", "init", "dummy"]);
+    assert_eq!(stages["items"][0]["available"], true, "intake is built");
     assert_eq!(stages["items"][1]["gate"]["id"], "G1");
 
     assert_eq!(e.ask("sub", json!({ "cmd": "subscribe_events" }))["type"], "ok");

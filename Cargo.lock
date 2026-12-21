@@ -1650,6 +1650,7 @@ dependencies = [
  "nasaq-agent-runtime",
  "nasaq-domain",
  "nasaq-events",
+ "nasaq-intake",
  "nasaq-mcp",
  "nasaq-model-gateway",
  "nasaq-pipeline",
@@ -1693,6 +1694,28 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "nasaq-intake"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "nasaq-domain",
+ "nasaq-events",
+ "nasaq-pipeline",
+ "nasaq-policy",
+ "nasaq-storage",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -1841,6 +1864,7 @@ dependencies = [
  "ignore",
  "jsonschema",
  "nasaq-domain",
+ "nasaq-intake",
  "nasaq-platform",
  "nasaq-storage",
  "nasaq-warsha",

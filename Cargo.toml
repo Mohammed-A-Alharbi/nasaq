@@ -14,6 +14,7 @@ members = [
     "crates/nasaq-warsha",
     "crates/nasaq-mcp",
     "crates/nasaq-policy",
+    "crates/nasaq-intake",
     "crates/nasaq-tools",
     "crates/nasaq-agent-runtime",
     "apps/cli",
@@ -40,6 +41,7 @@ nasaq-model-gateway = { path = "crates/nasaq-model-gateway" }
 nasaq-warsha = { path = "crates/nasaq-warsha" }
 nasaq-mcp = { path = "crates/nasaq-mcp" }
 nasaq-policy = { path = "crates/nasaq-policy" }
+nasaq-intake = { path = "crates/nasaq-intake" }
 nasaq-tools = { path = "crates/nasaq-tools" }
 nasaq-agent-runtime = { path = "crates/nasaq-agent-runtime" }
 

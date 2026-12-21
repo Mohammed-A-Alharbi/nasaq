@@ -237,8 +237,13 @@ pub fn save_layout(root: &Path, layout: &Value) -> Result<()> {
 }
 
 /// `stages`: the pipeline's stages in order.
-pub fn stages() -> Value {
-    json!({ "type": "stages", "items": Pipeline::builtin().list() })
+pub fn stages(root: &Path, http: &reqwest::Client) -> Value {
+    json!({ "type": "stages", "items": pipeline(root, http).list() })
+}
+
+/// The pipeline a front end runs: the built stages, gate G0 left to `approve_source_read`.
+fn pipeline(root: &Path, http: &reqwest::Client) -> Pipeline {
+    crate::intake::pipeline(root, http, Arc::new(nasaq_intake::Later))
 }
 
 /// How a front end receives messages.
@@ -386,7 +391,7 @@ impl Live {
     /// Starts stage `stage` in the background: replies `ok` with the run id (tagged `req`) first,
     /// then the `stage_*` messages follow.
     pub fn run_stage(&self, stage: &str, input: Value, req: &Value) -> Result<()> {
-        let pipeline = Pipeline::builtin();
+        let pipeline = pipeline(&self.root, &self.http);
         pipeline.runnable(stage)?;
         if self.stage_running.swap(true, Ordering::SeqCst) {
             let mut busy = json!({ "type": "error", "code": "busy", "message": "a stage is already running" });
@@ -427,6 +432,10 @@ impl Live {
     pub fn handle(&self, cmd: &Value) -> Option<Result<Value>> {
         let root = &self.root;
         let ok = || json!({ "type": "ok" });
+        let env = crate::intake::api::Env { root, emit: self.emit, http: &self.http, running: &self.stage_running };
+        if let Some(r) = crate::intake::api::handle(&env, cmd) {
+            return Some(r);
+        }
         Some(match cmd["cmd"].as_str()? {
             "list_rules" => Ok(json!({ "type": "rules", "items": rules(root) })),
             "read_rule" => Scope::parse(cmd["scope"].as_str())
@@ -559,7 +568,7 @@ impl Live {
                 .map_err(|e| anyhow!("{e}")),
             "get_layout" => Ok(json!({ "type": "layout", "layout": get_layout(root) })),
             "save_layout" => save_layout(root, &cmd["layout"]).map(|()| ok()),
-            "list_stages" => Ok(stages()),
+            "list_stages" => Ok(stages(root, &self.http)),
             "run_stage" => self
                 .run_stage(cmd["stage"].as_str().unwrap_or(""), cmd["input"].clone(), &cmd["req"])
                 .map(|()| Value::Null),

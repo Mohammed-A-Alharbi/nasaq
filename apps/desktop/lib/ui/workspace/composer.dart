@@ -1,13 +1,14 @@
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pasteboard/pasteboard.dart';
 
 import '../../brand/nasaq_theme.dart';
 import '../../state/draft.dart';
 import '../../state/workspace_session.dart';
 import '../context.dart';
 import '../widgets/nasaq_icon.dart';
+import 'attachments.dart';
+
+export 'attachments.dart' show AttachmentChip, ClipboardReader;
 
 /// Multi-line input: Enter sends, Shift+Enter adds a line. Attachments above the text (dropped,
 /// pasted or picked files, pasted images, long pasted text); Stop while busy; the token counter.
@@ -22,14 +23,6 @@ class Composer extends StatefulWidget {
 
   @override
   State<Composer> createState() => _ComposerState();
-}
-
-/// What a paste can bring: files, an image, or text.
-class ClipboardReader {
-  const ClipboardReader();
-  Future<List<String>> files() => Pasteboard.files();
-  Future<Uint8List?> image() => Pasteboard.image;
-  Future<String?> text() async => (await Clipboard.getData(Clipboard.kTextPlain))?.text;
 }
 
 class _ComposerState extends State<Composer> {
@@ -69,36 +62,8 @@ class _ComposerState extends State<Composer> {
     return KeyEventResult.handled;
   }
 
-  /// Ctrl+V: copied files attach; otherwise text pastes (a long text as a chip); otherwise an
-  /// image attaches. Text wins over an image because copying from a document offers both.
-  Future<void> _paste() async {
-    try {
-      final files = await _clip.files();
-      if (files.isNotEmpty) return widget.draft.addPaths(files);
-      final text = await _clip.text();
-      if (text != null && text.isNotEmpty) {
-        if (Draft.isLong(text)) return widget.draft.addPasted(text);
-        return _insert(text);
-      }
-      final image = await _clip.image();
-      if (image != null && image.isNotEmpty) await widget.draft.addImage(image);
-    } on Object catch (e) {
-      debugPrint('Paste failed: $e');
-    }
-  }
-
-  void _insert(String text) {
-    final v = _c.value;
-    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
-    _c.value = TextEditingValue(
-      text: v.text.replaceRange(sel.start, sel.end, text),
-      selection: TextSelection.collapsed(offset: sel.start + text.length),
-    );
-  }
-
   Future<void> _pick() async {
-    final files = await openFiles();
-    widget.draft.addPaths([for (final f in files) f.path]);
+    await pickInto(widget.draft);
     widget.focusNode.requestFocus();
   }
 
@@ -138,25 +103,14 @@ class _ComposerState extends State<Composer> {
             if (!widget.draft.isEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(NasaqSpace.s1, 0, NasaqSpace.s1, NasaqSpace.s2),
-                child: Wrap(
-                  spacing: NasaqSpace.s2,
-                  runSpacing: NasaqSpace.s2,
-                  children: [
-                    for (final p in widget.draft.parts) AttachmentChip(part: p, onRemove: () => widget.draft.remove(p)),
-                  ],
-                ),
+                child: DraftChips(draft: widget.draft),
               ),
             Focus(
               onFocusChange: (_) => setState(() {}),
-              child: Actions(
-                actions: {
-                  PasteTextIntent: CallbackAction<PasteTextIntent>(
-                    onInvoke: (_) {
-                      _paste();
-                      return null;
-                    },
-                  ),
-                },
+              child: AttachmentPaste(
+                draft: widget.draft,
+                box: _c,
+                clipboard: _clip,
                 child: TextField(
                   controller: _c,
                   focusNode: widget.focusNode,
@@ -248,71 +202,6 @@ class _ComposerState extends State<Composer> {
                 );
               },
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One attachment: icon, name and size (or "Pasted text +464 lines"), and a remove button.
-class AttachmentChip extends StatelessWidget {
-  const AttachmentChip({super.key, required this.part, this.onRemove});
-  final DraftPart part;
-  final VoidCallback? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.tokens;
-    final s = context.s;
-    final (icon, title, detail, tip) = switch (part) {
-      FilePart(:final name, :final path, :final bytes) => ('file', name, bytes == null ? '' : fileSize(bytes), path),
-      BlobPart(:final name, :final data) => ('eye', name, fileSize(data.length), name),
-      PastedText(:final text, :final lines) => (
-        'copy',
-        s.pastedText,
-        s.moreLines(lines),
-        text.length > 600 ? '${text.substring(0, 600)}…' : text,
-      ),
-    };
-    return Tooltip(
-      message: tip,
-      waitDuration: const Duration(milliseconds: 500),
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 280),
-        padding: const EdgeInsetsDirectional.fromSTEB(NasaqSpace.s2, NasaqSpace.s1, NasaqSpace.s1, NasaqSpace.s1),
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(NasaqRadius.sm),
-          border: Border.all(color: t.border),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            NasaqIcon(icon, size: 16, color: t.textMuted),
-            const SizedBox(width: NasaqSpace.s2),
-            Flexible(
-              child: Text(
-                title,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.labelMedium?.copyWith(color: t.text),
-              ),
-            ),
-            if (detail.isNotEmpty) ...[
-              const SizedBox(width: NasaqSpace.s2),
-              Text(detail, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
-            ],
-            if (onRemove != null)
-              SizedBox(
-                width: 28,
-                height: 28,
-                child: IconButton(
-                  padding: EdgeInsets.zero,
-                  tooltip: s.removeAttachment,
-                  onPressed: onRemove,
-                  icon: NasaqIcon('close', size: 14, color: t.textMuted),
-                ),
-              ),
           ],
         ),
       ),

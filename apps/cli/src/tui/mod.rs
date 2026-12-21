@@ -99,6 +99,8 @@ pub fn tool_label(name: &str) -> &str {
         "todo_write" => "plan",
         "image_view" => "view",
         "skill_read" => "skill",
+        "source_read" => "source",
+        "source_search" => "search",
         other => other,
     }
 }

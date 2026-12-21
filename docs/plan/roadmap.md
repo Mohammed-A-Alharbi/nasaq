@@ -10,7 +10,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 9/10 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
-| [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 1/10 |
+| [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 10/10 |
 | [M4 Al-Mukhattit and MIMAR](#m4-al-mukhattit-and-mimar) | L4 | 0/7 |
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 0/5 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 0/7 |
@@ -23,6 +23,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A10** Landing page hosting (Thmanyah is now packed) (Decision, Low priority)
 - **A13** Rotate the LangSearch key (Action, Medium priority)
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
+- **A15** Intake: where source copies live, and the stage id `istilam` (Review, Medium priority)
 
 ## F Foundations
 
@@ -120,16 +121,16 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | Request model; human and agent submitters; `nasaq task` and desktop composer |  |
+| ✅ done | Request model; human and agent submitters; `nasaq task` and desktop composer | Engine (nasaq task, submit_task) and the desktop composer |
 | ✅ done | Project shell creation; default NasaqProjects folder | Done early with nasaq-projects (M0) |
-| ⚪ to do | Source ingest, SRC index and digests |  |
-| ⚪ to do | Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in) | pipeline.md §5.5, ADR 0008 |
-| ⚪ to do | Qari for PDF: text layer per page (built in), OCR for pages without text |  |
-| ⚪ to do | Qari for images: png, jpeg, webp, avif, svg; OCR and vision steps |  |
-| ⚪ to do | Vision and OCR through the model registry by capability; sources.cloud never/ask/allow, gate G0, reading budget |  |
-| ⚪ to do | Agent tools source_read and source_search |  |
-| ⚪ to do | Classification (size, risk, type) and mode selection |  |
-| ⚪ to do | Canvas C2: live events; request, source, stage nodes |  |
+| ✅ done | Source ingest, SRC index and digests | sha256 dedupe per project; index committed, copies and text in .nasaq/local/sources/ (ADR 0017) |
+| ✅ done | Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in) | Encodings (UTF-8, BOM, UTF-16), structure, design tokens, code symbols for rs/py/js/ts/dart/go/java/cs, chunks; secrets refused |
+| ✅ done | Qari for PDF: text layer per page (built in), OCR for pages without text | Through the documents Hirfa (document.read text, then ocr), method by method; DOCX too |
+| ✅ done | Qari for images: png, jpeg, webp, avif, svg; OCR and vision steps | image.read info + OCR locally, vision after G0; SVG read as text; AVIF only where Pillow reads it |
+| ✅ done | Vision and OCR through the model registry by capability; sources.cloud never/ask/allow, gate G0, reading budget | Request > [sources] cloud > privacy setting; local_only forces never; max_pages_to_model and budget_usd; G0 in the terminal, source_gate + approve_source_read for front ends |
+| ✅ done | Agent tools source_read and source_search | Read-only, registered by default; output says it is data from SRCn with method and confidence |
+| ✅ done | Classification (size, risk, type) and mode selection | Deterministic EN/AR keyword heuristics with recorded reasons; auto mode by size, bumped one level for high risk |
+| ✅ done | Canvas C2: live events; request, source, stage nodes |  |
 
 ## M4 Al-Mukhattit and MIMAR
 

@@ -4,6 +4,10 @@ import 'dart:convert';
 import 'package:nasaq_desktop/engine/engine_link.dart';
 import 'package:nasaq_desktop/engine/protocol.dart';
 
+import 'fake_intake.dart';
+
+export 'fake_intake.dart';
+
 /// The stages a [FakeLink] lists: the test stage, then the pipeline, not built yet.
 const fakeStages = [
   {
@@ -405,6 +409,9 @@ class FakeLink implements EngineLink {
 
   /// Holds `prepare_hirfa_env`'s reply back until it completes, to show progress.
   Completer<void>? prepareGate;
+
+  /// Requests and sources (Istilam).
+  final intake = FakeIntake();
 
   /// Why preparing a Hirfa's packages fails, by id.
   final prepareFailures = <String, String>{};
@@ -1206,7 +1213,7 @@ class FakeLink implements EngineLink {
         roleRunning = true;
         return OkMessage(req);
       default:
-        return OkMessage(req);
+        return intake.answer(c, req, this) ?? OkMessage(req);
     }
   }
 
@@ -1529,6 +1536,10 @@ class FakeLink implements EngineLink {
     sent.add(command);
     final req = 't${++_n}';
     if (command.cmd == 'prepare_hirfa_env') await prepareGate?.future;
+    if (command.cmd == 'submit_task') {
+      intake.beforeSubmit(this);
+      await intake.submitGate?.future;
+    }
     final r = reply(command, req);
     scheduleMicrotask(() => emit(r));
     return r;

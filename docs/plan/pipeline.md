@@ -137,7 +137,7 @@ Stages never call each other. They communicate through **artifacts** (files with
 
 ```rust
 pub trait Stage: Send + Sync {
-    fn id(&self) -> StageId;                       // "intake" | "plan" | "assign" | "init"
+    fn id(&self) -> StageId;                       // "istilam" | "plan" | "assign" | "init"
     fn consumes(&self) -> &[ArtifactKind];         // what it needs
     fn produces(&self) -> &[ArtifactKind];         // what it writes
     async fn plan(&self, cx: &StageCx) -> Result<StagePreview>;   // dry run: what would happen
@@ -312,7 +312,7 @@ preferences:
 |---|---|---|
 | 1. Identify | New, existing, or adopt? Match by path, name, or the submitter's choice. | Project ID |
 | 2. Project shell | New: create `~/NasaqProjects/<slug>/` (or a user-chosen folder) with `.nasaq/`. Existing: open it. | Shell |
-| 3. Ingest sources | Copy or link attachments into `.nasaq/sources/`. Hash each one. | Source index |
+| 3. Ingest sources | Hash each attachment; the same file again is the same source. Record it in `.nasaq/sources/index.yaml` and copy it into `.nasaq/local/sources/SRCn/` (§5.4). | Source index |
 | 4. Analyze sources | Per file, through the Qurra (§5.5): type, digest, extracted requirements, constraints, design tokens, open questions. PDFs, docs, Markdown, images, themes, code folders. | `SRC` records |
 | 5. Snapshot state | Existing projects only: Git state, plan state, environment drift, in-flight bricks. | `state.yaml` |
 | 6. Classify | Size (XS–XL), domain, risk, type (§9.2). Picks the planning mode when set to `auto`. | Classification |
@@ -333,10 +333,16 @@ preferences:
 ~/NasaqProjects/<slug>/
   .nasaq/
     project.toml          # id, name, settings, isolation, default budget
-    requests/REQ-0001/    # request.yaml, classification, questions and answers
-    sources/              # index.yaml + digests + extracted text (+ copies or links)
+    requests/REQ-0001/    # request.yaml, classification.yaml, questions and answers
+    sources/index.yaml    # every source: digest, how each page was read, flags (committed)
+    local/sources/SRC3/   # original.<ext>, text.md (===== page N ===== markers), chunks.json,
+                          # page images (never committed: .nasaq/local/ is git-ignored)
   (nothing else yet; code and env come in Stage 3)
 ```
+
+The committed index is enough to plan from: digests, methods and flags travel with the repository. The
+copies and the extracted text stay on the computer that read them, because sources can be large or
+private (ADR 0017); on another computer, attach the file again and the same source is read there.
 
 This is what fixes flaw 1: the Planner now has a place to read from and write to.
 
@@ -380,14 +386,22 @@ budget_usd = 1.00      # cap for reading, inside the request budget
 - `never`: only steps 1–2 and local models. A page that needs `vision` with no local vision model is flagged.
 - `ask`: NASAQ shows what it wants to send (file, pages, model, estimated cost) and waits. Gate G0, shown on the canvas.
 - `allow`: sends within `max_pages_to_model` and `budget_usd`; anything past those asks.
-- A project marked `local-only` (§7.2) forces `never`.
+- A project marked `local-only` (§7.2; `local_only = true` at the top of `.nasaq/project.toml`) forces `never`.
+- Precedence: the request's `sources_cloud`, then `[sources] cloud`, then the privacy setting for
+  capabilities (`[capabilities] cloud`, else the user's default, else `ask`).
+- G0 is asked once per request for all its waiting pages. In a terminal, `nasaq task` asks; elsewhere the
+  pages wait, the request is `needs_input`, and `nasaq source approve SRC3` (or `approve_source_read`)
+  answers it.
 
 **What every read records** (in `sources/index.yaml`, one entry per source and per page where it differs):
 method (`builtin`, `ocr:tesseract`, `vision:<model>`), model and provider if any, cost, a confidence
 (`high`, `medium`, `low`), and what was skipped. Low-confidence pages are listed in the digest and shown to
 the user; they are never silently treated as read.
 
-**Qurra are Hiraf.** The three built-in Qurra ship in the `core-readers` Hirfa. Anyone can add one, for example
+**Qurra are Hiraf.** The text Qari is built into the intake crate (`nasaq-intake`); PDFs and Word files are
+read with the `documents` Hirfa's `document.read` (text layer, then OCR), and images with the `images`
+Hirfa's `image.read` (size, format, OCR), run method by method so the model step only happens when the
+privacy setting or G0 allows it. A later `core-readers` Hirfa may bundle them. Anyone can add one, for example
 a Python OCR reader or an OpenRouter vision reader, with a `readers` entry in `hirfa.toml` (§10.3) that
 declares the file types, the steps it covers, whether it runs locally or calls a model, and a cost hint.
 When two Qurra cover the same step, the project setting picks; otherwise local beats cloud and cheaper beats

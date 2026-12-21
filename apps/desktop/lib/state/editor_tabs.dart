@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../engine/protocol.dart';
 
 /// The workspace views that open as tabs in the editor area, beside files.
-enum WorkspaceView { board, roles, activity, skills, capabilities, toolchain, rules, settings }
+enum WorkspaceView { board, requests, roles, activity, skills, capabilities, toolchain, rules, settings }
 
 /// Reads a project file for preview: the `file` reply, or the engine's error.
 typedef FileReader = Future<(FileMessage?, String?)> Function(String path, {int? maxBytes});
@@ -53,6 +53,36 @@ final class FileTab extends EditorTab {
 
   @override
   String get id => 'file:$path';
+}
+
+/// One request (`REQ-0001`) in full, as a tab; [focus] is a source to scroll to and mark.
+final class RequestTab extends EditorTab {
+  RequestTab(this.request, {this.focus});
+  final String request;
+
+  /// The source to show first (a G0 gate's), changed when the tab is opened again for another.
+  String? focus;
+
+  @override
+  String get id => 'request:$request';
+}
+
+/// One source's extracted text (`SRC3`), as a tab, at [page] (1-based; 0 for a source without pages).
+final class SourceTab extends EditorTab {
+  SourceTab(this.source, {this.name = '', this.page = 0});
+  final String source;
+
+  /// The file name, for the tab title.
+  String name;
+
+  /// The page to show; changed when the tab is opened again at another (a search hit).
+  int page;
+
+  /// Bumped each time the tab is asked to show [page], so the viewer jumps there again.
+  int jumps = 0;
+
+  @override
+  String get id => 'source:$source';
 }
 
 /// The tabs open in the editor area and which one shows. Views and files sit side by side; at most
@@ -110,6 +140,33 @@ class EditorTabs extends ChangeNotifier {
     final t = _find('view:${view.name}');
     if (t != null) return activate(t);
     tabs.insert(_active + 1, ViewTab(view));
+    _activate(_active + 1);
+  }
+
+  /// Opens request [request] in a tab (or shows the one it has), at source [focus] if given.
+  void openRequest(String request, {String? focus}) {
+    final t = _find('request:$request');
+    if (t is RequestTab) {
+      if (focus != null) t.focus = focus;
+      return activate(t);
+    }
+    tabs.insert(_active + 1, RequestTab(request, focus: focus));
+    _activate(_active + 1);
+  }
+
+  /// Opens source [source]'s text in a tab (or shows the one it has), at [page] if given.
+  void openSource(String source, {String name = '', int? page}) {
+    final t = _find('source:$source');
+    if (t is SourceTab) {
+      if (name.isNotEmpty) t.name = name;
+      if (page != null) {
+        t.page = page;
+        t.jumps++;
+      }
+      notifyListeners();
+      return activate(t);
+    }
+    tabs.insert(_active + 1, SourceTab(source, name: name, page: page ?? 0));
     _activate(_active + 1);
   }
 

@@ -5,8 +5,9 @@ import 'package:flutter/foundation.dart';
 
 import '../engine/engine_link.dart';
 import '../engine/protocol.dart';
-import 'setup_model.dart';
 import 'chat_items.dart';
+import 'intake_model.dart';
+import 'setup_model.dart';
 
 /// Where the engine process is.
 enum EngineStatus { starting, running, exited }
@@ -102,6 +103,12 @@ final class StageAlert extends WorkspaceAlert {
   final String? error;
 }
 
+/// Gate G0: intake waits for approval to read a source's pages with a model.
+final class GateAlert extends WorkspaceAlert {
+  const GateAlert(this.gate);
+  final SourceGate gate;
+}
+
 /// One open project: its engine, conversation and lists. Messages go through [apply].
 class WorkspaceSession extends ChangeNotifier {
   WorkspaceSession({required this.projectName, required this.projectPath, required this._connect});
@@ -178,6 +185,9 @@ class WorkspaceSession extends ChangeNotifier {
 
   /// The getting-started checklist and preparing skill packages, over this engine.
   late final setup = SetupModel(_request, onPrepared: refreshHiraf);
+
+  /// Requests and their sources (Istilam), over this engine; its changes notify this session too.
+  late final intake = IntakeModel(_request, onGate: (g) => _alert(GateAlert(g)))..addListener(_notify);
   final events = <EventRecord>[];
   int _lastSeq = 0;
 
@@ -450,7 +460,7 @@ class WorkspaceSession extends ChangeNotifier {
       case EventsMessage():
         m.items.forEach(_addEvent);
       case EventMessage():
-        _addEvent(m.item);
+        if (_addEvent(m.item)) intake.onEvent(m.item);
       case StagesMessage():
         stages = m.items;
       case StageStarted():
@@ -505,6 +515,10 @@ class WorkspaceSession extends ChangeNotifier {
         break;
       case SetupStatusMessage() || HirfaEnvPreparedMessage():
         break;
+      case TaskMessage() || TasksMessage() || SourcesMessage() || SourceUpdatedMessage() || SourceGateMessage():
+        intake.apply(m);
+      case SourceTextMessage() || SourceHitsMessage():
+        break;
       case ErrorMessage(req: null, :final message):
         items.add(NoticeItem(message));
       case ErrorMessage() || OkMessage() || UnknownMessage():
@@ -513,10 +527,12 @@ class WorkspaceSession extends ChangeNotifier {
     _notify();
   }
 
-  void _addEvent(EventRecord e) {
-    if (e.seq <= _lastSeq) return;
+  /// Keeps [e] if it is new; returns whether it was.
+  bool _addEvent(EventRecord e) {
+    if (e.seq <= _lastSeq) return false;
     events.add(e);
     _lastSeq = e.seq;
+    return true;
   }
 
   ToolItem? _tool(String id) {
@@ -969,21 +985,41 @@ class WorkspaceSession extends ChangeNotifier {
 
   static const _eventPage = 200;
 
-  /// Shows events live: fetches the history after the last one seen with `events`, then
-  /// `subscribe_events` from there. Kept across engine restarts until [unwatchEvents].
-  Future<void> watchEvents() async {
+  /// The views that want live events (`activity`, `board`, `requests`).
+  final _watchers = <String>{};
+
+  /// Shows events live for [who]: fetches the history after the last one seen with `events`, then
+  /// `subscribe_events` from there. Kept across engine restarts until every view that asked calls
+  /// [unwatchEvents].
+  Future<void> watchEvents({String who = 'activity'}) async {
+    _watchers.add(who);
     _wantLive = true;
     await _goLive();
   }
 
-  /// Stops live events.
-  void unwatchEvents() {
+  /// [who] no longer needs live events; they stop once no view does.
+  void unwatchEvents({String who = 'activity'}) {
+    _watchers.remove(who);
+    if (_watchers.isNotEmpty) return;
     _wantLive = false;
     if (_live) _link?.send(EngineCommand.unsubscribeEvents());
     _live = false;
   }
 
-  Future<void> _goLive() async {
+  /// The `events` / `subscribe_events` exchange in progress, shared by views that ask meanwhile.
+  Future<void>? _going;
+
+  Future<void> _goLive() {
+    final going = _going;
+    if (going != null) return going;
+    final f = _goLiveOnce();
+    _going = f;
+    return f.whenComplete(() {
+      if (identical(_going, f)) _going = null;
+    });
+  }
+
+  Future<void> _goLiveOnce() async {
     final link = _link;
     if (link == null || _live) return;
     var after = _lastSeq;
@@ -1016,6 +1052,9 @@ class WorkspaceSession extends ChangeNotifier {
     _notices.close();
     _alerts.close();
     setup.dispose();
+    intake
+      ..removeListener(_notify)
+      ..dispose();
     super.dispose();
   }
 }

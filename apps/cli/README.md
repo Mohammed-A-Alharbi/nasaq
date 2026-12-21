@@ -127,7 +127,8 @@ and `sudo -n`, and gives you the command when a password is needed.
 | | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
-`nasaq project new | list | add | open | remove`, `nasaq stage list | run`, `nasaq role list | set | reset | run`,
+`nasaq project new | list | add | open | remove`, `nasaq task [list | show]`,
+`nasaq source list | show | read | search | approve`, `nasaq stage list | run`, `nasaq role list | set | reset | run`,
 `nasaq route list | set | reset`, `nasaq sessions`,
 `nasaq skills`, `nasaq events`,
 `nasaq serve --stdio`, `nasaq doctor`.
@@ -242,11 +243,43 @@ nasaq role run test "NASAQ helps teams build apps with AI"
 nasaq role run test --model anthropic:claude-haiku-5-5 --json < notes.txt
 ```
 
+## Tasks and sources (intake)
+
+`nasaq task` hands NASAQ a task with its files. Intake (Istilam, pipeline.md §5) records the request as
+`.nasaq/requests/REQ-0001/`, gives each file a source id (`SRC1`…) with a one-line digest in
+`.nasaq/sources/index.yaml`, and classifies the request (size, risk, type) to pick the planning mode.
+Copies and extracted text stay in `.nasaq/local/sources/` and are never committed (ADR 0017); the same
+file attached again is the same source.
+
+```text
+nasaq task "Add spend caps per API key" -a spec.md -a theme.json -a requirements.pdf -a screen.png
+nasaq task "أصلح خطأ عرض الحد" --mode mujaz --cloud never --skip-questions
+nasaq task list                      # newest first, with size, risk and mode
+nasaq task show REQ-0001             # classification with its reasons, and the sources
+nasaq source list [--request REQ-0001]
+nasaq source show SRC3               # how each page was read, flags, suspicious lines
+nasaq source read SRC3 --pages 4-6 [--max-chars 5000]
+nasaq source search "payment terms" [--source SRC3] [--limit 10]
+nasaq source approve SRC3 [--pages 2]   # gate G0: read the unread pages with a model
+```
+
+Text-like files (Markdown, text, JSON, YAML, TOML, CSV, XML, HTML, `.env.example`, code) are read by
+NASAQ itself. PDFs and Word files use the `documents` Hirfa, images the `images` Hirfa, on this computer
+first (text layer, then OCR). Pages that still have no text are never dropped: they are listed as unread
+with low confidence. Whether they may go to a vision model is the sources setting: `--cloud`, else
+`[sources] cloud` in `.nasaq/project.toml`, else your privacy setting (`ask` by default). With `ask`,
+`nasaq task` asks once (file, pages, model, estimated cost) when it runs in a terminal; otherwise the
+pages wait for `nasaq source approve`. A missing package comes with its fix (`nasaq hirfa env documents`).
+Files that look like secrets (`.env`, keys) are refused, never copied. Lines in a source that try to
+instruct an AI are listed as suspicious, never followed. Agents read sources with the `source_read` and
+`source_search` tools.
+
 ## Pipeline stages
 
-The pipeline turns a request into a ready project in stages (intake, plan, assign, init; pipeline.md
-§3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it. The
-real stages come in later milestones; the `dummy` test stage is there so the whole path can be tried now:
+The pipeline turns a request into a ready project in stages (istilam, plan, assign, init; pipeline.md
+§3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it.
+`istilam` is built (it is what `nasaq task` runs); the others come in later milestones, and the `dummy`
+test stage is there so the whole path can be tried now:
 
 ```text
 nasaq stage run dummy                         # three steps, then writes .nasaq/local/runs/<run>/hello.yaml
@@ -407,6 +440,7 @@ Type `/` to open the command list; ↑ ↓ and Enter (or Tab) to pick.
 | `/clear` | Start a new conversation and clear the screen (the old one stays saved) |
 | `/copy` | Copy the last answer |
 | `/usage` | Tokens and cost of each request in this session, and the conversation's total |
+| `/task <text>` | Record a task with intake (`REQ`, classification, planning mode); attach files with `nasaq task -a` |
 | `/setup` | The getting-started checklist (also `nasaq setup`): model, role models, skill packages, web search, tools, a first project |
 | `/help` | Commands and keys |
 | `/exit` | Quit (also Ctrl+Q) |

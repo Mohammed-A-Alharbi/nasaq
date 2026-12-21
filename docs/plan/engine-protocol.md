@@ -73,6 +73,13 @@ to the service is a later step.
 | `stage_started` | `run`, `stage` | A stage run begins |
 | `stage_progress` | `run`, `stage`, `step`, `total`, `message` | A stage reports progress |
 | `stage_finished` | `run`, `stage`, `outcome` (`done`, `needs_input`, `send_back`, `failed`), `artifacts` (paths relative to the project), `questions` (for `needs_input`), `error` (for `failed`) | A stage run ends |
+| `task` | `req`, `task` (see [Intake](#intake-istilam)) | Reply to `submit_task` (after its `stage_finished`) and to `get_task` |
+| `tasks` | `req`, `items`: `[{"id","text","created_unix","status","classification":{"size","risk","type","mode"}\|null,"sources","flagged"}]`, newest first; `sources` and `flagged` are counts | Reply to `list_tasks` |
+| `sources` | `req`, `items`: source summaries (see [Intake](#intake-istilam)) | Reply to `list_sources` |
+| `source_text` | `req`, `id`, `pages` (the pages returned, e.g. `4-6`), `text` (paged sources keep `===== page N =====` lines), `truncated` | Reply to `read_source` |
+| `source_hits` | `req`, `items`: `[{"id","page","score","snippet"}]`, best first | Reply to `search_sources` |
+| `source_gate` | `request`, `source`, `name`, `pages`, `capability` (`vision`), `model` (`provider:model` or `null`), `estimated_cost_usd` (`null` when unknown), `reason` | Gate G0: pages of a source wait for approval before a model reads them. Sent during `submit_task`, before its `stage_finished` (`needs_input`). Answer with `approve_source_read` |
+| `source_updated` | `source` (a source summary) | A source changed after `approve_source_read`, before its `ok` |
 | `roles` | `req`, `items`: `[{"id","display":{"en","ar"},"purpose","available","binding","source","default","fallback":[…],"resolved"}]`; `binding` is what's set (`provider:model` or `route:<name>`), `source` where (`project`, `global`, `default`); `resolved` is `{"provider","model","binding","source","route","skipped":[…]}` (the model used now, and each choice skipped with its reason) or `{"error"}` | Reply to `list_roles` |
 | `routes` | `req`, `items`: `[{"route","model","source"}]`; `model` is `null` when unset, `source` is `project`, `global` or `unset` | Reply to `list_routes` |
 | `role_started` | `role` | A role run begins |
@@ -87,7 +94,7 @@ to the service is a later step.
 | `rules` | `req`, `items`: `[{"scope","kind","name","path","exists","truncated","starter","inherit"?}]`. `scope: default` items are your defaults for every project, beside `config.json`: `NASAQ.md` and `policy.toml`. `scope: project` items are this project's: `kind` is `instructions` (NASAQ.md, AGENTS.md, CLAUDE.md, all read when present, after the default NASAQ.md), `policy` (`.nasaq/policy.toml`, adds to the default rules; `inherit: false` when it ignores them) or `project` (`.nasaq/project.toml`). `starter`: `write_rule` can create it from a starter; `truncated`: longer than the agent reads | Reply to `list_rules` |
 | `events` | `req`, `items`: event records as in `nasaq events --json` | Reply to `events`; a finished request's events are in the log before its `request_finished` is sent |
 | `ok` | `req` | A command without a list reply succeeded |
-| `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed |
+| `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed |
 
 ## Front end → engine
 
@@ -134,16 +141,54 @@ to the service is a later step.
 | `subscribe_events` | `after` (optional `seq`; default: only new events) | → `ok`, then `event` messages until `unsubscribe_events` (also while busy) |
 | `unsubscribe_events` | | → `ok` |
 | `list_stages` | | → `stages` (also while busy) |
-| `run_stage` | `stage` (an available stage id; `dummy` for now), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
+| `run_stage` | `stage` (an available stage id: `istilam` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
 | `list_roles` | | → `roles` (also while busy) |
 | `list_routes` | | → `routes` (also while busy) |
 | `set_role` | `role`, `binding` (`provider:model`, `route:<name>`, or `null` for the default), `scope` (`global`, default, or `project`) | → `ok` with `from` (the previous value); recorded as `role.binding_changed` |
 | `set_route` | `route`, `binding` (`provider:model` or `null`), `scope` | → `ok` with `from`; recorded as `route.binding_changed` |
 | `run_role` | `role` (an available role; `test` for now), `input` (text), `model` (optional binding for this run only) | → `ok`, then `role_started`, `role_attempt`, `role_rejected`…, `role_finished`. One role run at a time (`busy` otherwise) |
+| `submit_task` | `text`, `attachments?` (`[{"path"}]`, relative to the project or absolute, or `[{"name","data"}]` with base64 data), `preferences?` (`planning_mode`: `auto`, `lamha`, `mujaz`, `mufassal`, `shamil`; `clarification`: `ask`, `skip`; `sources_cloud`: `never`, `ask`, `allow`; `budget`: `{"ai_cost_usd_cap"}`) | Runs the intake stage `istilam`: `stage_started`, `stage_progress`…, `source_gate` for pages waiting at G0, `stage_finished`, then `task` with the `req`. A failed intake replies `error` (code `failed`, with the request `id`) instead of `task`. Shares the one-stage-at-a-time slot with `run_stage` (`busy` otherwise). Also while busy |
+| `list_tasks` | | → `tasks` (also while busy) |
+| `get_task` | `id` (`REQ-0003`) | → `task` (also while busy) |
+| `list_sources` | `request?` | → `sources`: every source, or the request's (also while busy) |
+| `read_source` | `id`, `pages?` (`4-6`, `1,3`), `max_chars?` (default 20000) | → `source_text` (also while busy) |
+| `search_sources` | `query`, `id?` (one source), `limit?` (default 10) | → `source_hits`: keyword search over the sources' text, Arabic-normalised (also while busy) |
+| `approve_source_read` | `id`, `pages?` (default: all unread pages) | Gate G0 answered yes: the model step reads the pages → `source_updated`, then `ok`. `error` with code `not_allowed` when the privacy setting in force is `never` (a local-only project always is) and no model on this computer can read it |
 | `get_layout` | | → `layout` (also while busy) |
 | `save_layout` | `layout` | → `ok`; written atomically to `.nasaq/canvas/layout.json` (also while busy) |
 | `events` | `after` (seq, default 0), `limit` (default 200) | → `events` |
 | `shutdown` | | Saves and exits |
+
+## Intake (Istilam)
+
+`submit_task` runs the first pipeline stage (pipeline.md §5). It writes
+`.nasaq/requests/REQ-NNNN/request.yaml` and `classification.yaml`, and the source index
+`.nasaq/sources/index.yaml`; the copies and extracted text stay in `.nasaq/local/sources/SRCn/`
+(ADR 0017). The same file attached again is the same source.
+
+**`task`**: the request's fields (`request` (schema), `id`, `submitter` `{kind: human|agent, id,
+on_behalf_of?}`, `project`, `text`, `attachments` (names), `sources` (ids replaced by summaries,
+below), `preferences`, `created_unix`, `status` (`draft`, `intake`, `needs_input`, `ready`,
+`failed`), `error?`) plus `classification`: `{size (XS, S, M, L, XL), risk (low, medium, high), type
+(hotfix, addition, new_feature, change, scope_change, foundation_change, new_project), mode, why}`
+(`why` is one line of reasons; `null` before intake classified it).
+
+**Source summary** (in `task.sources`, `sources`, `source_updated`): `{id, name, path (relative path
+in the project, "pasted" or "external"), kind (text, pdf, docx, image, other), size, pages, digest,
+method, confidence (high, medium, low), cost_usd, flags: [text], suspicious: [{page, text}],
+needs: [{pages, capability, reason, awaiting}], requests: [REQ ids]}`. `method` is how most pages
+were read (`builtin`, `text-layer`, `python-docx`, `ocr:tesseract`, `vision:<provider:model>`,
+`refused`, `unread`); `needs` lists pages nothing read yet, `awaiting: true` when they wait at G0.
+`suspicious` lines tried to instruct an AI; they are shown, never followed.
+
+What may go to a model: the request's `sources_cloud`, else the project's `[sources] cloud`, else
+the privacy setting (`cloud`, below). `local_only = true` in `.nasaq/project.toml` forces `never`.
+Under `allow`, at most `[sources] max_pages_to_model` pages (40) and `budget_usd` (1.00) per request
+are read without asking; the rest wait at G0 like under `ask`.
+
+Events in the folder's log: `intake.request_created`, `intake.source_added`, `intake.source_read`,
+`intake.source_gate` (with `decision`: `approved`, `declined`, `waiting`) and `intake.classified`,
+besides the stage's `stage.*` events.
 
 ## Defaults and projects
 
@@ -159,6 +204,7 @@ them or sets its own:
 | Role and route models | `config.json` `roles`, `routes` | `.nasaq/project.toml` `[roles]`, `[routes]` | The narrowest wins (`set_role`, `set_route`) |
 | Privacy (`cloud`: never, ask, allow) | `config.json` `capabilities.cloud` (`ask` when unset) | `.nasaq/project.toml` `[capabilities] cloud` | The project's wins. `ask` makes every call that sends data to a cloud service or model need approval, in any mode but bypass |
 | Pinned methods, a model per model capability | `config.json` `capabilities.pins`, `capabilities.models` | `[capabilities.pins]`, `[capabilities.models]` | The project's wins, key by key |
+| Sources sent to models (intake) | the privacy setting above | `.nasaq/project.toml` `[sources] cloud`, `max_pages_to_model` (40), `budget_usd` (1.00); top-level `local_only = true` | A request's `sources_cloud` wins, then `[sources] cloud`, then the privacy setting; `local_only` forces `never` |
 
 ## Logic lives in the engine
 

@@ -1,6 +1,32 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-21
+    title: "Desktop intake: Requests view, composer, request detail, source viewer, board nodes"
+    branch: feat/m3-intake
+    areas: [desktop, L3]
+    summary: >-
+      The desktop app draws M3 from the engine: a Requests view (status, size, risk, mode, flagged
+      sources), a New request composer sharing chat's drag, paste and pick attachments, the istilam
+      stage live, request detail with classification and why, each source's digest, method,
+      confidence, flags, ignored instructions and the G0 "read these pages with a model" action, a
+      source viewer by page with search, and live request and source nodes on the board. Requests
+      record the submitter as user:local, never the OS account name.
+  - date: 2026-12-21
+    title: "M3 Istilam engine: tasks, sources, Qurra, G0 and classification"
+    branch: feat/m3-intake-engine
+    areas: [L0, L3, L7, L8, docs]
+    summary: >-
+      New crate nasaq-intake (layer 3) is the intake stage `istilam`: requests (REQ-NNNN), sources
+      (SRCn) deduplicated by sha256 with one-line digests, a built-in text Qari (encodings, JSON/YAML/
+      TOML keys, CSV columns, design tokens, code symbols, chunks), suspicious-line detection in
+      English and Arabic, BM25 search with Arabic normalisation, and deterministic classification with
+      the planning mode. The index is committed; copies and extracted text stay in
+      .nasaq/local/sources/ (ADR 0017). PDFs, Word files and images are read with the documents and
+      images Hiraf on the computer first; unread pages go to a vision model only under the sources
+      setting or after gate G0. New `nasaq task`, `nasaq source`, `/task`, the serve commands
+      submit_task, list_tasks, get_task, list_sources, read_source, search_sources and
+      approve_source_read, and the agent tools source_read and source_search.
+  - date: 2026-12-21
     title: "CI: free on the public repo, faster, and covers the landing page"
     branch: ci/free-minutes
     areas: [ci, docs]

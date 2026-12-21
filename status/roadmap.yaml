@@ -94,16 +94,16 @@ milestones:
     goal: A task inbox that reads and digests files.
     exit: Drop a task with a PDF and a theme file; request and source nodes appear with digests and requirements.
     items:
-      - { title: "Request model; human and agent submitters; `nasaq task` and desktop composer", status: todo }
+      - { title: "Request model; human and agent submitters; `nasaq task` and desktop composer", status: done, note: "Engine (nasaq task, submit_task) and the desktop composer" }
       - { title: "Project shell creation; default NasaqProjects folder", status: done, note: "Done early with nasaq-projects (M0)" }
-      - { title: "Source ingest, SRC index and digests", status: todo }
-      - { title: "Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in)", status: todo, note: "pipeline.md §5.5, ADR 0008" }
-      - { title: "Qari for PDF: text layer per page (built in), OCR for pages without text", status: todo }
-      - { title: "Qari for images: png, jpeg, webp, avif, svg; OCR and vision steps", status: todo }
-      - { title: "Vision and OCR through the model registry by capability; sources.cloud never/ask/allow, gate G0, reading budget", status: todo }
-      - { title: "Agent tools source_read and source_search", status: todo }
-      - { title: "Classification (size, risk, type) and mode selection", status: todo }
-      - { title: "Canvas C2: live events; request, source, stage nodes", status: todo }
+      - { title: "Source ingest, SRC index and digests", status: done, note: "sha256 dedupe per project; index committed, copies and text in .nasaq/local/sources/ (ADR 0017)" }
+      - { title: "Qari for text-like files: txt, md, json, yaml, toml, csv, code and config (built in)", status: done, note: "Encodings (UTF-8, BOM, UTF-16), structure, design tokens, code symbols for rs/py/js/ts/dart/go/java/cs, chunks; secrets refused" }
+      - { title: "Qari for PDF: text layer per page (built in), OCR for pages without text", status: done, note: "Through the documents Hirfa (document.read text, then ocr), method by method; DOCX too" }
+      - { title: "Qari for images: png, jpeg, webp, avif, svg; OCR and vision steps", status: done, note: "image.read info + OCR locally, vision after G0; SVG read as text; AVIF only where Pillow reads it" }
+      - { title: "Vision and OCR through the model registry by capability; sources.cloud never/ask/allow, gate G0, reading budget", status: done, note: "Request > [sources] cloud > privacy setting; local_only forces never; max_pages_to_model and budget_usd; G0 in the terminal, source_gate + approve_source_read for front ends" }
+      - { title: "Agent tools source_read and source_search", status: done, note: "Read-only, registered by default; output says it is data from SRCn with method and confidence" }
+      - { title: "Classification (size, risk, type) and mode selection", status: done, note: "Deterministic EN/AR keyword heuristics with recorded reasons; auto mode by size, bumped one level for high risk" }
+      - { title: "Canvas C2: live events; request, source, stage nodes", status: done }
 
   - id: M4
     title: Al-Mukhattit and MIMAR

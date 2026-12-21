@@ -183,3 +183,16 @@ items:
       `npx wrangler login`, `npx supabase login`); NASAQ asks before every push, deploy or change to a
       hosted database. A small app is a good first test, e.g. "a notes app with sign-in: Cloudflare
       for the site and API, Supabase for data, GitHub with CI".
+
+  - id: A15
+    kind: review
+    priority: medium
+    status: open
+    title: "Intake: where source copies live, and the stage id `istilam`"
+    detail: >-
+      M3's engine keeps the source index and digests in .nasaq/sources/index.yaml (committed) but the
+      copies and extracted text in .nasaq/local/sources/ (git-ignored), unlike pipeline.md §5.4 which
+      put everything in .nasaq/sources/; ADR 0017 has the reasons. The planned stage id `intake` is now
+      `istilam` in list_stages. OCR needs Tesseract, which isn't installed on this computer (pages
+      without text wait for a vision model instead): `winget install UB-Mannheim.TesseractOCR`, then
+      `nasaq hirfa env documents`. Say if any of this should change.

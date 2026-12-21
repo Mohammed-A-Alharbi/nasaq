@@ -128,6 +128,10 @@ class S {
     'Enter to send · Shift+Enter for a new line · drop or paste files',
     'Enter للإرسال · Shift+Enter لسطر جديد · أفلت الملفات أو الصقها',
   );
+  String get requestAttachKeys => _(
+    'Drop or paste files: PDFs, images, documents. Intake reads each one.',
+    'أفلت الملفات أو الصقها: PDF وصور ومستندات. يقرأ الاستلام كل ملف.',
+  );
   String get showAll => _('Show all', 'عرض الكل');
   String get showLess => _('Show less', 'عرض أقل');
 
@@ -816,4 +820,144 @@ class S {
   String get pickModelTitle => _('Choose a model', 'اختر نموذجًا');
   String get pickModelLead => _('You can change it later in Settings.', 'يمكنك تغييره لاحقًا من الإعدادات.');
   String get keepDefaultModel => _('Keep the default model', 'إبقاء النموذج الافتراضي');
+
+  // Requests (Istilam, intake)
+  String get requests => _('Requests', 'الطلبات');
+  String get requestsLead => _(
+    'Each request NASAQ has taken in: what was asked, its sources and how intake sized it.',
+    'كل طلب استلمه نسق: ما طُلب، ومصادره، وكيف قدّره الاستلام.',
+  );
+  String get newRequest => _('New request', 'طلب جديد');
+  String get noRequests => _('No requests yet', 'لا طلبات بعد');
+  String get noRequestsLead => _(
+    'Describe what you want built and attach specs, designs or screenshots. Intake reads them and sizes the work.',
+    'صف ما تريد بناءه وأرفق المواصفات أو التصاميم أو لقطات الشاشة. يقرؤها الاستلام ويقدّر حجم العمل.',
+  );
+  String get requestText => _('What should NASAQ build or change?', 'ماذا تريد من نسق أن يبني أو يغيّر؟');
+  String get requestHint =>
+      _('Add spend caps per API key with a warning at 80%…', 'أضف حدًا للإنفاق لكل مفتاح API مع تنبيه عند 80%…');
+  String get startIntake => _('Start intake', 'بدء الاستلام');
+  String get cancelRequest => _('Discard', 'تجاهل');
+  String get intakeRunning => _('Intake is reading the request', 'الاستلام يقرأ الطلب');
+  String get intakeStarting => _('Starting intake…', 'بدء الاستلام…');
+  String get preferences => _('Preferences', 'التفضيلات');
+  String get planningMode => _('Planning mode', 'نمط التخطيط');
+  String planningModeLabel(String m) => switch (m) {
+    'auto' => _('Auto (by size)', 'تلقائي (حسب الحجم)'),
+    'lamha' => _('Lamha · glance', 'لمحة'),
+    'mujaz' => _('Mujaz · brief', 'موجز'),
+    'mufassal' => _('Mufassal · detailed', 'مفصّل'),
+    'shamil' => _('Shamil · comprehensive', 'شامل'),
+    _ => m,
+  };
+  String modeName(String m) => switch (m) {
+    'lamha' => _('Lamha', 'لمحة'),
+    'mujaz' => _('Mujaz', 'موجز'),
+    'mufassal' => _('Mufassal', 'مفصّل'),
+    'shamil' => _('Shamil', 'شامل'),
+    'auto' => _('Auto', 'تلقائي'),
+    _ => m,
+  };
+  String get askClarifying => _('Ask clarifying questions', 'اطرح أسئلة توضيحية');
+  String get askClarifyingLead => _(
+    'Off: the planner picks the likeliest reading and lists its assumptions.',
+    'عند الإيقاف: يختار المخطط القراءة الأرجح ويذكر افتراضاته.',
+  );
+  String get sourcesCloud => _('Sources and the cloud', 'المصادر والسحابة');
+  String sourcesCloudDefault(String v) => _('Project setting: ${cloudChoice(v)}', 'إعداد المشروع: ${cloudChoice(v)}');
+  String get sourcesCloudUnknown => _('Project setting', 'إعداد المشروع');
+  String requestStatus(String status) => switch (status) {
+    'draft' => _('Draft', 'مسودة'),
+    'intake' => _('Taking in', 'قيد الاستلام'),
+    'needs_input' => _('Needs you', 'بانتظارك'),
+    'ready' => _('Ready to plan', 'جاهز للتخطيط'),
+    'failed' => _('Failed', 'فشل'),
+    _ => status,
+  };
+  String riskLabel(String r) => switch (r) {
+    'low' => _('Low risk', 'خطر منخفض'),
+    'medium' => _('Medium risk', 'خطر متوسط'),
+    'high' => _('High risk', 'خطر مرتفع'),
+    _ => r,
+  };
+  String sizeLabel(String size) => _('Size $size', 'الحجم $size');
+  String sourceCount(int n) => isArabic
+      ? (n == 0
+            ? 'لا مصادر'
+            : n == 1
+            ? 'مصدر واحد'
+            : n == 2
+            ? 'مصدران'
+            : '$n مصادر')
+      : (n == 1 ? '1 source' : '$n sources');
+  String flaggedCount(int n) => _('$n flagged', 'عليه ملاحظات: $n');
+  String get searchSources => _('Search the sources', 'ابحث في المصادر');
+  String get searchSourcesHint => _('Words in any source…', 'كلمات في أي مصدر…');
+  String get searchThisSource => _('Search this source…', 'ابحث في هذا المصدر…');
+  String get noHits => _('Nothing found.', 'لم يُعثر على شيء.');
+  String hitPage(int page) => _('Page $page', 'الصفحة $page');
+  String get request => _('Request', 'الطلب');
+  String get submittedBy => _('Submitted by', 'أرسله');
+  String submitterKind(String kind) => switch (kind) {
+    'human' => _('Person', 'شخص'),
+    'agent' => _('Agent', 'وكيل'),
+    _ => kind,
+  };
+  String get classification => _('Classification', 'التصنيف');
+  String get notClassified => _('Not classified yet.', 'لم يُصنَّف بعد.');
+  String get why => _('Why', 'السبب');
+  String get sources => _('Sources', 'المصادر');
+  String get noSources => _('No sources: the request is its text alone.', 'لا مصادر: الطلب هو نصه فقط.');
+  String pagesCount(int n) => _(n == 1 ? '1 page' : '$n pages', n == 1 ? 'صفحة واحدة' : '$n صفحات');
+  String readWith(String method) => _('Read with $method', 'قُرئ بـ $method');
+  String get notReadYet => _('Not read yet', 'لم يُقرأ بعد');
+  String confidenceLabel(String c) => switch (c) {
+    'high' => _('High confidence', 'ثقة عالية'),
+    'medium' => _('Medium confidence', 'ثقة متوسطة'),
+    'low' => _('Low confidence: check it', 'ثقة منخفضة: راجعه'),
+    _ => c,
+  };
+  String costLabel(double usd) => _('Cost \$${usd.toStringAsFixed(2)}', 'التكلفة \$${usd.toStringAsFixed(2)}');
+  String get freeRead => _('Read on this computer, free', 'قُرئ على هذا الجهاز مجانًا');
+  String get suspiciousTitle =>
+      _('Ignored: this text tried to give instructions', 'تم تجاهله: هذا النص حاول إعطاء تعليمات');
+  String suspiciousAt(int page) => _('Page $page', 'الصفحة $page');
+  String get needsTitle => _('Not read yet: needs a model', 'لم يُقرأ بعد: يحتاج إلى نموذج');
+  String needCapability(String c) => switch (c) {
+    'ocr' => _('Text recognition (OCR)', 'التعرّف على النص (OCR)'),
+    'vision' => _('Vision', 'الرؤية'),
+    _ => c,
+  };
+  String pagesRange(String pages) => _(
+    pages.isEmpty ? 'all pages' : 'pages ${pages.replaceAll('-', '–')}',
+    pages.isEmpty ? 'كل الصفحات' : 'الصفحات ${pages.replaceAll('-', '–')}',
+  );
+  String readPagesWith(String pages, String model, double? cost) {
+    final p = pagesRange(pages);
+    final c = cost == null ? '' : ' (~\$${cost.toStringAsFixed(2)})';
+    if (model.isEmpty) return _('Read $p with a model$c', 'اقرأ $p بنموذج$c');
+    return _('Read $p with $model$c', 'اقرأ $p باستخدام $model$c');
+  }
+
+  String get readingPages => _('Reading…', 'جارٍ القراءة…');
+  String get readNotAllowed => _(
+    'This project never sends sources to the cloud. Change Privacy in Capabilities to allow it.',
+    'هذا المشروع لا يرسل المصادر إلى السحابة أبدًا. غيّر الخصوصية في القدرات للسماح بذلك.',
+  );
+  String get gateWaiting => _('Waiting for you (G0)', 'بانتظارك (G0)');
+  String alertGate(String name, String pages, String model) => _(
+    'Intake wants to read $name ${pagesRange(pages)} with ${model.isEmpty ? 'a model' : model}',
+    'يريد الاستلام قراءة $name (${pagesRange(pages)}) باستخدام ${model.isEmpty ? 'نموذج' : model}',
+  );
+  String get reviewSource => _('Review source', 'مراجعة المصدر');
+  String get openText => _('Open text', 'فتح النص');
+  String get sourceText => _('Extracted text', 'النص المستخرج');
+  String get textCut => _('The text is cut here.', 'النص مقطوع هنا.');
+  String get loadMoreText => _('Load more', 'تحميل المزيد');
+  String get noText => _('No text was extracted from this page.', 'لم يُستخرج نص من هذه الصفحة.');
+  String get openRequest => _('Open request', 'فتح الطلب');
+  String createdAt(String when) => _('Created $when', 'أُنشئ $when');
+  String get intakeFailed => _('Intake failed', 'فشل الاستلام');
+  String get on => _('On', 'مفعّل');
+  String get off => _('Off', 'متوقف');
 }

@@ -9,6 +9,7 @@ mod image;
 mod search;
 mod shell;
 mod skill;
+mod source;
 mod todo;
 
 use std::collections::{BTreeMap, HashSet};
@@ -20,7 +21,7 @@ use futures_util::future::BoxFuture;
 use nasaq_domain::{Capability, Subject, ToolSpec, Value};
 use serde::{Deserialize, Serialize};
 
-pub use capability::{Broker, CapabilityTool, McpReply, ModelCall, ModelReply};
+pub use capability::{Broker, CapabilityTool, McpReply, MethodResult, ModelCall, ModelReply, run_one};
 pub use shell::shell_name;
 pub use skill::skills_prompt;
 pub use todo::{Todo, TodoStatus, render as render_todos};
@@ -215,6 +216,8 @@ impl ToolRegistry {
             Box::new(search::Grep),
             Box::new(shell::Run),
             Box::new(skill::Read),
+            Box::new(source::Read),
+            Box::new(source::Search),
             Box::new(todo::TodoWrite),
         ];
         Self { tools: list.into_iter().map(|t| (t.spec().name, t)).collect() }

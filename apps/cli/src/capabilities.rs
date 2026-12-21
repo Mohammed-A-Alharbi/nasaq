@@ -92,7 +92,7 @@ pub fn cloud_policy(cfg: &Config, root: &Path) -> CloudPolicy {
 }
 
 /// Whether `p` runs on this machine.
-fn is_local(p: &ProviderConnection) -> bool {
+pub(crate) fn is_local(p: &ProviderConnection) -> bool {
     let url = p.base_url.clone().unwrap_or_default();
     matches!(p.manifest_id.as_str(), "ollama" | "lmstudio") || url.contains("localhost") || url.contains("127.0.0.1")
 }

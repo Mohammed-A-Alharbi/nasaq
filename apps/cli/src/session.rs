@@ -42,6 +42,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("/copy", "copy the last answer"),
     ("/usage", "tokens and cost of this conversation"),
     ("/setup", "getting-started checklist: model, roles, skills, search"),
+    ("/task", "record a task with intake (REQ, classification, planning mode)"),
     ("/help", "commands and keys"),
     ("/exit", "quit (ctrl+q)"),
 ];
@@ -67,7 +68,7 @@ Commands
   /resume            earlier conversations    (saved after every request; `nasaq -c` continues the last)
   /copy              copy the last answer     /usage       tokens, cost
   /role              models for each role     /setup       getting-started checklist
-  /exit              quit";
+  /task <text>       record a task (intake)   /exit        quit";
 
 const VERBS: &[&str] = &[
     "Arranging",
@@ -1144,6 +1145,15 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
                 let text = app.last_answer.clone();
                 let ok = app.clip.copy(&text);
                 app.notify(if ok { "Copied the last answer" } else { "Couldn't reach the clipboard" });
+            }
+        }
+        "/task" => {
+            let http = ctx.http.clone();
+            let text = arg.to_string();
+            match app.wait("recording the task", async move { crate::intake::cli::slash(&http, &text).await }).await {
+                Some(Ok(line)) => app.say(line, pal.muted),
+                Some(Err(e)) => app.notify(format!("{e:#}")),
+                None => {}
             }
         }
         "/setup" => {

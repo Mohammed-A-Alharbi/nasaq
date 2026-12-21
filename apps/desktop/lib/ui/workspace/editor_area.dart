@@ -20,12 +20,16 @@ class EditorArea extends StatelessWidget {
     required this.viewLabel,
     required this.buildView,
     required this.buildFile,
+    required this.buildRequest,
+    required this.buildSource,
     this.onMenu,
   });
   final EditorTabs tabs;
   final ViewLabel Function(WorkspaceView view) viewLabel;
   final Widget Function(WorkspaceView view) buildView;
   final Widget Function(FileTab tab) buildFile;
+  final Widget Function(RequestTab tab) buildRequest;
+  final Widget Function(SourceTab tab) buildSource;
 
   /// A right click on a tab, at a global position.
   final void Function(EditorTab tab, Offset at)? onMenu;
@@ -55,6 +59,8 @@ class EditorArea extends StatelessWidget {
                         child: switch (tab) {
                           ViewTab(:final view) => buildView(view),
                           FileTab() => buildFile(tab),
+                          RequestTab() => buildRequest(tab),
+                          SourceTab() => buildSource(tab),
                         },
                       ),
                   ],
@@ -175,6 +181,8 @@ class _TabStripState extends State<TabStrip> {
                       file != null && file.kind.name == 'secret' ? 'lock' : 'file',
                       name,
                     ),
+                    RequestTab(:final request) => ('tasks', request),
+                    SourceTab(:final source, :final name) => ('file', name.isEmpty ? source : name),
                   },
                   onTap: () => _tap(tab),
                   onClose: () => tabs.close(tab),
@@ -218,7 +226,8 @@ class _TabChipState extends State<_TabChip> {
     final (icon, label) = widget.label;
     final tab = widget.tab;
     final preview = tab is FileTab && tab.preview;
-    final file = tab is FileTab;
+    // File names and request and source ids stay left to right.
+    final file = tab is FileTab || tab is RequestTab || tab is SourceTab;
     final color = widget.active ? t.text : t.textMuted;
     return Listener(
       onPointerDown: (e) {

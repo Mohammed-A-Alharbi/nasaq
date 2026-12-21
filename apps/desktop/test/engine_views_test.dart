@@ -181,6 +181,13 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('tab-view:activity')), findsNothing, reason: 'middle click closes a tab');
+      expect(
+        link.sent.map((c) => c.cmd),
+        isNot(contains('unsubscribe_events')),
+        reason: 'the Board keeps events live for its request and source nodes',
+      );
+      await tester.tap(find.byKey(const ValueKey('close-view:board')));
+      await tester.pump();
       expect(link.sent.map((c) => c.cmd), contains('unsubscribe_events'));
       expect(session.eventsLive, isFalse);
     });

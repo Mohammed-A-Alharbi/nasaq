@@ -1,0 +1,27 @@
+[package]
+name = "nasaq-intake"
+description = "Istilam (intake): requests, sources and their digests, the built-in text Qari, search and classification"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nasaq-domain.workspace = true
+nasaq-pipeline.workspace = true
+nasaq-policy.workspace = true
+nasaq-storage.workspace = true
+base64.workspace = true
+futures-util.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+nasaq-events.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
