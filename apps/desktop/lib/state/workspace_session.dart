@@ -9,6 +9,7 @@ import 'chat_items.dart';
 import 'intake_model.dart';
 import 'assign_model.dart';
 import 'env_model.dart';
+import 'execution_model.dart';
 import 'existing_model.dart';
 import 'history_model.dart';
 import 'plan_model.dart';
@@ -132,6 +133,13 @@ final class EnvGateAlert extends WorkspaceAlert {
   final EnvGate gate;
 }
 
+/// A B-gate of brick [brick] waits for a person (a review, or approval before it is built).
+final class BrickGateAlert extends WorkspaceAlert {
+  const BrickGateAlert(this.brick, this.gate);
+  final String brick;
+  final BrickGate gate;
+}
+
 /// One open project: its engine, conversation and lists. Messages go through [apply].
 class WorkspaceSession extends ChangeNotifier {
   WorkspaceSession({required this.projectName, required this.projectPath, required this._connect});
@@ -232,6 +240,17 @@ class WorkspaceSession extends ChangeNotifier {
   /// of a folder that isn't a NASAQ project yet, over this engine; its changes notify this session.
   late final existing = ExistingModel(_request, onAdopted: (_) => _afterAdopt(), onFlowEnded: _afterFlow)
     ..addListener(_notify);
+
+  /// Execution (Al-Banna, Al-Mudaqqiq): the run, each brick's live build and checks, the review
+  /// queue, B-gates and evidence, over this engine; its changes notify this session too. A brick
+  /// that moves has a new status in the plan, so the plan is read again.
+  late final execution = ExecutionModel(
+    _request,
+    onGate: (brick, g) => _alert(BrickGateAlert(brick, g)),
+    onBrickMoved: (_, to) {
+      if (to == 'dispatched' || to == 'done' || to == 'skipped' || to == 'ready') plan.load();
+    },
+  )..addListener(_notify);
 
   /// Canvas C7: the history, the time scrubber, revision compare and the facet filters, over this
   /// engine; its changes notify this session too.
@@ -543,6 +562,7 @@ class WorkspaceSession extends ChangeNotifier {
           assign.onEvent(m.item);
           env.onEvent(m.item);
           existing.onEvent(m.item);
+          execution.onEvent(m.item);
           history.onEvent(m.item);
         }
       case StagesMessage():
@@ -637,6 +657,19 @@ class WorkspaceSession extends ChangeNotifier {
           AdoptProposalMessage() ||
           AdoptedMessage():
         existing.apply(m);
+      case RunMessage() ||
+          RunsMessage() ||
+          RunPreflightMessage() ||
+          BrickStateMessage() ||
+          BuildStepMessage() ||
+          BudgetMessage() ||
+          CheckResultMessage() ||
+          VerdictMessage() ||
+          BrickGateMessage() ||
+          BrickRunMessage() ||
+          EvidenceMessage() ||
+          ReviewQueueMessage():
+        execution.apply(m);
       case TimelineMessage() || HistoryStateMessage() || RevisionCompareMessage() || PlanFacetsMessage():
         history.apply(m);
       case ErrorMessage(req: null, :final message):
@@ -1198,6 +1231,9 @@ class WorkspaceSession extends ChangeNotifier {
       ..removeListener(_notify)
       ..dispose();
     existing
+      ..removeListener(_notify)
+      ..dispose();
+    execution
       ..removeListener(_notify)
       ..dispose();
     history

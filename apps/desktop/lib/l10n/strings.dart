@@ -1063,6 +1063,7 @@ class S {
     'blocked' => _('Blocked', 'معلّقة'),
     'rework' => _('Rework', 'إعادة عمل'),
     'superseded' => _('Superseded', 'مستبدَلة'),
+    'skipped' => _('Skipped', 'تُخطّيت'),
     _ => st,
   };
   String planRiskLabel(String r) => switch (r) {
@@ -2449,4 +2450,236 @@ class S {
     'risk' => _('Risk', 'الخطر'),
     _ => f,
   };
+
+  // Execution (Al-Banna, Al-Mudaqqiq)
+  String get runView => _('Run', 'التنفيذ');
+  String get runLead => _(
+    'Al-Banna builds one brick in its own worktree. Al-Mudaqqiq checks it in a clean checkout and reviews it on a different model. You decide its gate; your branch is never touched.',
+    'يبني البنّاء لبنة واحدة في نسخة عمل خاصة بها. ويفحصها المدقِّق في نسخة نظيفة ويراجعها بنموذج آخر. وأنت تقرر بوابتها؛ ولا يُمسّ فرعك أبدًا.',
+  );
+  String get noBrickRunYet => _('No run yet', 'لا تشغيل بعد');
+  String get noRunLead => _(
+    'Pick a ready brick to build it. The work goes to a run branch, never to your own.',
+    'اختر لبنة جاهزة لتُبنى. يذهب العمل إلى فرع تشغيل، لا إلى فرعك.',
+  );
+  String get executionUnsupported => _(
+    'This engine can\'t build bricks yet (M8). Update nasaq to run them here.',
+    'هذا المحرك لا يبني اللبنات بعد (M8). حدّث nasaq لتشغيلها هنا.',
+  );
+  String runStatus(String st) => switch (st) {
+    'running' => _('Running', 'قيد التشغيل'),
+    'waiting' => _('Waiting for you', 'بانتظارك'),
+    'stopped' => _('Stopped', 'متوقف'),
+    'done' => _('Done', 'منتهٍ'),
+    'blocked' => _('Blocked', 'معلّق'),
+    'failed' => _('Failed', 'فشل'),
+    _ => st,
+  };
+  String get stopRun => _('Stop after this step', 'الإيقاف بعد هذه الخطوة');
+  String get stoppingRun => _('Stopping after the current step…', 'سيتوقف بعد الخطوة الحالية…');
+  String get runBranch => _('Run branch', 'فرع التشغيل');
+  String runCost(String spent, String? cap) => cap == null ? spent : _('$spent of $cap', '$spent من $cap');
+  String get unpricedRunNote => _('A model call had no known price', 'استدعاء نموذج بلا سعر معروف');
+  String get reviewQueue => _('Waiting for you', 'بانتظارك');
+  String get reviewQueueEmpty => _('Nothing waits for you.', 'لا شيء بانتظارك.');
+  String get readyToBuild => _('Ready to build', 'جاهزة للبناء');
+  String get readyToBuildEmpty =>
+      _('No brick is ready: approve G1, G2 and G3 first.', 'لا لبنة جاهزة: اعتمد G1 وG2 وG3 أولًا.');
+  String get inThisRun => _('In this run', 'في هذا التشغيل');
+  String get selectBrickToRun =>
+      _('Select a brick to see its build, checks and review.', 'اختر لبنة لترى بناءها وفحوصها ومراجعتها.');
+  String buildBrickOn(String brick, String branch) => _('Build $brick on $branch', 'بناء $brick على $branch');
+  String buildBrick(String brick) => _('Build $brick', 'بناء $brick');
+  String get checkBeforeStart => _('Check it can start', 'التحقق من إمكان البدء');
+  String get preflightTitle => _('Before it starts', 'قبل البدء');
+  String get cantStartYet => _('It can\'t start yet', 'لا يمكن البدء بعد');
+  String get plannedChecks => _('Checks Al-Mudaqqiq will run', 'الفحوص التي سيجريها المدقِّق');
+  String get builderRole => _('Al-Banna builds with', 'يبني البنّاء بـ');
+  String get reviewerRole => _('Al-Mudaqqiq reviews with', 'يراجع المدقِّق بـ');
+  String autonomyMode(int? autonomy, String mode) => [
+    if (autonomy != null) _('Autonomy $autonomy', 'الاستقلالية $autonomy'),
+    if (mode == 'ask')
+      _('asks before each write', 'يستأذن قبل كل كتابة')
+    else if (mode.isNotEmpty)
+      _('works on its own', 'يعمل وحده'),
+  ].join(' · ');
+  String get sameModelTitle => _('Reviewed on the same model', 'رُوجعت بالنموذج نفسه');
+  String get sameModelLead => _(
+    'Only one model is connected, so the review ran on the builder\'s model. The gate was raised: a person reviews this brick.',
+    'لا يتصل إلا نموذج واحد، فجرت المراجعة بنموذج البنّاء نفسه. فرُفعت البوابة: يراجع شخصٌ هذه اللبنة.',
+  );
+  String brickAttemptOf(int attempt, int? max) => max == null
+      ? _('Attempt $attempt', 'المحاولة $attempt')
+      : _('Attempt $attempt of $max', 'المحاولة $attempt من $max');
+  String get buildSteps => _('The build', 'البناء');
+  String get buildStepsEmpty => _('Steps appear here as Al-Banna works.', 'تظهر الخطوات هنا أثناء عمل البنّاء.');
+  String get buildStepsEarlier => _(
+    'Steps of earlier sessions aren\'t kept here; the evidence has the commits.',
+    'لا تُحفظ هنا خطوات الجلسات السابقة؛ الأدلة فيها الإيداعات.',
+  );
+  String committed(String sha) => _('Committed $sha', 'أُودِع $sha');
+  String refusedStep(String subject, String reason) => _('Refused $subject: $reason', 'رُفض $subject: $reason');
+  String buildRetryStep(int attempt, int secs, String error) =>
+      _('Retry $attempt in $secs s: $error', 'إعادة $attempt بعد $secs ث: $error');
+  String limitReached(String limit) => _('Limit reached: ${limitName(limit)}', 'بلغ الحد: ${limitName(limit)}');
+  String limitName(String l) => switch (l) {
+    'turns' => _('turns', 'الدورات'),
+    'cost_usd' => _('cost', 'التكلفة'),
+    'minutes' || 'time' => _('time', 'الوقت'),
+    _ => l,
+  };
+  String get handedOver => _('Al-Banna handed it over', 'سلّمها البنّاء');
+  String get askFirstTitle => _('Al-Banna asks first', 'يستأذن البنّاء أولًا');
+  String get allowOnce => _('Allow once', 'السماح مرة');
+  String get allowAlways => _('Allow for this brick', 'السماح لهذه اللبنة');
+  String get denyStep => _('Deny', 'رفض');
+  String get limits => _('Limits', 'الحدود');
+  String get turnsLabel => _('Turns', 'الدورات');
+  String get costLabelShort => _('Cost', 'التكلفة');
+  String get timeLabel => _('Time', 'الوقت');
+  String ofMax(String used, String? max) => max == null ? used : _('$used of $max', '$used من $max');
+  String secsShort(int secs) =>
+      secs < 60 ? _('$secs s', '$secs ث') : _('${secs ~/ 60} min ${secs % 60} s', '${secs ~/ 60} د ${secs % 60} ث');
+  String tokensInOut(String input, String output) => _('$input in · $output out', '$input داخل · $output خارج');
+  String get checksTitle => _('Checks', 'الفحوص');
+  String get selfCheck => _('Al-Banna\'s self-check', 'فحص البنّاء الذاتي');
+  String get cleanCheckout => _('In a clean checkout', 'في نسخة نظيفة');
+  String get checksPending => _('Checks run once Al-Banna hands over.', 'تجري الفحوص بعد أن يسلّم البنّاء.');
+  String checkKind(String k) => switch (k) {
+    'acceptance' => _('Acceptance', 'معيار القبول'),
+    'project' => _('Project checks', 'فحوص المشروع'),
+    'touch_set' => _('Touch set', 'نطاق التعديل'),
+    'forbidden_paths' => _('Protected paths', 'المسارات المحمية'),
+    'secret_scan' => _('Secret scan', 'فحص الأسرار'),
+    'false_fix' => _('False-fix detection', 'كشف الإصلاح الزائف'),
+    'diff_size' => _('Diff size', 'حجم الفرق'),
+    _ => k,
+  };
+  String checkOutcome({required bool ok, required bool warning}) => ok
+      ? _('Passed', 'نجح')
+      : warning
+      ? _('Warning', 'تنبيه')
+      : _('Failed', 'فشل');
+  String exitCode(int code) => _('exit $code', 'الخروج $code');
+  String get timedOut => _('timed out', 'انتهت المهلة');
+  String checksSummary(int passed, int failed, int warned) => [
+    _('$passed passed', '$passed نجح'),
+    if (failed > 0) _('$failed failed', '$failed فشل'),
+    if (warned > 0) _('$warned warnings', '$warned تنبيهات'),
+  ].join(' · ');
+  String get reviewTitle => _('Review', 'المراجعة');
+  String reviewVerdict(String v) => switch (v) {
+    'pass' => _('Passed the review', 'اجتازت المراجعة'),
+    'rework' => _('Needs rework', 'تحتاج إعادة عمل'),
+    _ => v,
+  };
+  String reviewSkipped(String why) => _('No review: $why', 'بلا مراجعة: $why');
+  String acceptanceVerdict(String v) => switch (v) {
+    'met' => _('Met', 'مستوفى'),
+    'not_met' => _('Not met', 'غير مستوفى'),
+    _ => _('Unclear', 'غير واضح'),
+  };
+  String acceptanceItem(int n) => _('Item $n', 'البند $n');
+  String get missingTests => _('Missing tests', 'اختبارات ناقصة');
+  String get reviewRisks => _('Risks', 'المخاطر');
+  String get falseFixSuspected => _('The reviewer suspects a false fix', 'يشتبه المراجع في إصلاح زائف');
+  String get reviewPending => _('The review runs once every check passes.', 'تجري المراجعة بعد نجاح كل الفحوص.');
+  String builtAndReviewed(String builder, String reviewer) =>
+      _('Built by $builder · reviewed by $reviewer', 'بناها $builder · راجعها $reviewer');
+  String brickGateTitle(String gate) => switch (gate) {
+    'approve_before' => _('Approve before the build', 'الاعتماد قبل البناء'),
+    _ => _('Review the brick', 'مراجعة اللبنة'),
+  };
+  String brickGateStatus(String st) => switch (st) {
+    'pending' => _('Not reached yet', 'لم تُبلغ بعد'),
+    'awaiting' => _('Waiting for you', 'بانتظارك'),
+    'approved' => _('Approved', 'اعتُمدت'),
+    'sent_back' => _('Sent back', 'أُعيدت'),
+    'cancelled' => _('Cancelled', 'أُلغيت'),
+    _ => st,
+  };
+  String gateSource(String src) => switch (src) {
+    'plan' => _('from the plan', 'من الخطة'),
+    'risk' => _('for its risk', 'بسبب خطرها'),
+    'same_model' => _('raised: one model', 'مرفوعة: نموذج واحد'),
+    _ => src,
+  };
+  String approveAndMerge(String branch) => _('Approve and merge into $branch', 'اعتماد ودمج في $branch');
+  String get approveAndBuild => _('Approve and start the build', 'اعتماد وبدء البناء');
+  String get sendBackToBanna => _('Send back to Al-Banna', 'إعادة إلى البنّاء');
+  String get sendBackNoteHint => _('What should Al-Banna change?', 'ما الذي يغيّره البنّاء؟');
+  String sendBackTitle(String brick) => _('Send $brick back to Al-Banna', 'إعادة $brick إلى البنّاء');
+  String get sendBackLead => _(
+    'Your note goes to the next attempt, which starts at once from the last checkpoint.',
+    'تذهب ملاحظتك إلى المحاولة التالية، وتبدأ فورًا من آخر نقطة حفظ.',
+  );
+  String get noteRequired => _('Write what should change.', 'اكتب ما الذي يجب تغييره.');
+  String startAttempt(int n) => _('Start attempt $n', 'بدء المحاولة $n');
+  String get retryNoteHint => _('A note for Al-Banna (optional)', 'ملاحظة للبنّاء (اختيارية)');
+  String get skipBrick => _('Take out of the run', 'إخراج من التشغيل');
+  String skipTitle(String brick) => _('Take $brick out of the run?', 'إخراج $brick من التشغيل؟');
+  String get skipLead => _(
+    'Its worktree is removed and its branch kept; the plan shows it ready again.',
+    'تُزال نسخة عملها ويُحتفظ بفرعها؛ وتظهر في الخطة جاهزة من جديد.',
+  );
+  String get skipReasonHint => _('Why (required)', 'السبب (مطلوب)');
+  String get reasonRequired => _('Give a reason.', 'اكتب السبب.');
+  String get gateNotAllowed => _('Only a person decides this gate.', 'لا يقرر هذه البوابة إلا شخص.');
+  String get gateConflict => _(
+    'The brick moved on since this was shown. It has been read again.',
+    'تغيّرت حالة اللبنة منذ عرضها. أُعيدت قراءتها.',
+  );
+  String get executionBusy => _('Another brick is running in this engine.', 'لبنة أخرى قيد التشغيل في هذا المحرك.');
+  String whyInState(String state) => switch (state) {
+    'blocked' => _('Why it is blocked', 'لماذا هي معلّقة'),
+    _ => _('Why it went back', 'لماذا أُعيدت'),
+  };
+  String attemptOutcome(String o) => switch (o) {
+    'handed_over' => _('Handed over', 'سُلّمت'),
+    'max_turns' => _('Ran out of turns', 'نفدت الدورات'),
+    'cost_cap' => _('Reached the cost cap', 'بلغت سقف التكلفة'),
+    'time_limit' => _('Ran out of time', 'نفد الوقت'),
+    'repeated_failure' => _('Failed the same way again', 'فشلت بالطريقة نفسها مجددًا'),
+    'self_check_failed' => _('Its self-check failed', 'فشل فحصها الذاتي'),
+    'no_changes' => _('Changed nothing', 'لم تغيّر شيئًا'),
+    'stopped' => _('Stopped by you', 'أوقفتها أنت'),
+    'failed' => _('Failed', 'فشلت'),
+    'passed' => _('Passed', 'نجحت'),
+    'blocked' => _('Blocked', 'عُلّقت'),
+    _ => o,
+  };
+  String get evidenceTitle => _('Evidence', 'الأدلة');
+  String get evidenceNone => _('No evidence yet: it is written after verification.', 'لا أدلة بعد: تُكتب بعد التحقق.');
+  String diffSummary(int files, int added, int removed) => _(
+    files == 1 ? '1 file · +$added −$removed' : '$files files · +$added −$removed',
+    files == 1 ? 'ملف واحد · +$added −$removed' : '$files ملفات · +$added −$removed',
+  );
+  String diffStatus(String st) => switch (st) {
+    'added' => _('added', 'مضاف'),
+    'deleted' => _('deleted', 'محذوف'),
+    'renamed' => _('renamed', 'معاد تسميته'),
+    _ => _('modified', 'معدّل'),
+  };
+  String get commitsTitle => _('Commits', 'الإيداعات');
+  String get showPatch => _('Show the patch', 'عرض الفرق');
+  String get hidePatch => _('Hide the patch', 'إخفاء الفرق');
+  String get patchTruncated => _('The patch was cut at 512 KB.', 'قُطع الفرق عند 512 ك.ب.');
+  String costSplit(String builder, String reviewer, String total) => _(
+    'Builder $builder · reviewer $reviewer · total $total',
+    'البنّاء $builder · المراجع $reviewer · المجموع $total',
+  );
+  String timingsLine(String build, String verify, String review) =>
+      _('Build $build · checks $verify · review $review', 'البناء $build · الفحوص $verify · المراجعة $review');
+  String get reportTitle => _('Al-Banna\'s report', 'تقرير البنّاء');
+  String get attemptsTitle => _('Attempts', 'المحاولات');
+  String get contextCut => _('Cut from the context to fit', 'حُذف من السياق ليتسع');
+  String get openInRun => _('Open in Run', 'فتح في التنفيذ');
+  String get buildThisBrick => _('Build this brick', 'بناء هذه اللبنة');
+  String alertBrickGate(String brick, String gate) => gate == 'approve_before'
+      ? _('Brick $brick waits for your approval before it is built', 'اللبنة $brick تنتظر اعتمادك قبل بنائها')
+      : _('Brick $brick waits for your review', 'اللبنة $brick تنتظر مراجعتك');
+  String get reviewBrick => _('Review the brick', 'مراجعة اللبنة');
+  String waitingSince(String ago) => _('Waiting $ago', 'تنتظر $ago');
+  String reviewMinutes(int min) => _('$min min review', '$min د مراجعة');
+  String runBricksCount(int n, int done) => _('$done of $n done', '$done من $n منجزة');
 }

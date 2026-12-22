@@ -1,0 +1,530 @@
+//! One build attempt (execution.md §3.2): the `banna` role as an agent loop in the brick's
+//! worktree, on its assigned model, with the brick's write scope (writes outside the touch set and
+//! to NASAQ's records are refused by the tools), its permission mode, limits (turns, cost, time),
+//! a checkpoint commit after each step that changed files, the `brick_report` hand-over and a
+//! self-check of the acceptance checks (at most two rounds back to the builder).
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use futures_util::future::BoxFuture;
+use nasaq_agent_runtime::{
+    Agent, AgentConfig, AgentEvent, AgentIo, Approval, ApprovalRequest, Limits as AgentLimits, StopReason,
+};
+use nasaq_domain::{Capability, Message, NewEvent, Part, Role, Subject, ToolSpec, Value};
+use nasaq_mimar::Node;
+use nasaq_mudaqqiq::{CheckResult, CompletionReport, command, secrets};
+use nasaq_policy::Mode;
+use nasaq_tools::{Tool, ToolContext, ToolOutput, TouchSet};
+use serde_json::json;
+
+use crate::git::Git;
+use crate::run::{Limits, RunStore};
+use crate::{BuilderModel, ExecHost};
+
+/// Rounds a failing self-check goes back to the builder in one attempt.
+pub const SELF_CHECK_ROUNDS: u32 = 2;
+/// Most characters of a tool's output or a turn's text in a `build_step`.
+pub const STEP_CHARS: usize = 2000;
+
+/// The role's definition (instructions and the report's schema).
+pub fn role() -> Option<nasaq_roles::RoleDef> {
+    nasaq_roles::builtin().ok()?.into_iter().find(|r| r.id == "banna")
+}
+
+/// `brick_report`: the builder hands over by calling it with its completion report, checked
+/// against the role's schema.
+pub struct ReportTool {
+    spec: ToolSpec,
+    schema: Value,
+    slot: Arc<Mutex<Option<CompletionReport>>>,
+}
+
+impl ReportTool {
+    /// The tool, filling `slot` when the report is valid.
+    pub fn new(slot: Arc<Mutex<Option<CompletionReport>>>) -> Self {
+        let out = role().and_then(|r| r.output);
+        let (description, schema) = match out {
+            Some(o) => (o.description, o.schema),
+            None => ("Hand the brick over with a completion report.".to_string(), json!({ "type": "object" })),
+        };
+        Self { spec: ToolSpec { name: "brick_report".into(), description, input_schema: schema.clone() }, schema, slot }
+    }
+}
+
+impl Tool for ReportTool {
+    fn spec(&self) -> ToolSpec {
+        self.spec.clone()
+    }
+    fn capability(&self) -> Capability {
+        Capability::Read
+    }
+    fn subject(&self, _args: &Value, _ctx: &ToolContext) -> Subject {
+        Subject::None
+    }
+    fn execute<'a>(&'a self, args: Value, _ctx: &'a ToolContext) -> BoxFuture<'a, ToolOutput> {
+        Box::pin(async move {
+            if let Ok(v) = jsonschema::validator_for(&self.schema) {
+                let errors: Vec<String> = v.iter_errors(&args).take(5).map(|e| e.to_string()).collect();
+                if !errors.is_empty() {
+                    return ToolOutput::err(format!("The report doesn't match its schema: {}", errors.join("; ")));
+                }
+            }
+            match serde_json::from_value::<CompletionReport>(args) {
+                Ok(r) => {
+                    if let Ok(mut s) = self.slot.lock() {
+                        *s = Some(r);
+                    }
+                    ToolOutput::ok("Report received. NASAQ now runs the acceptance checks.")
+                }
+                Err(e) => ToolOutput::err(format!("invalid report: {e}")),
+            }
+        })
+    }
+}
+
+/// What an attempt needs.
+pub struct AttemptInput<'a> {
+    pub host: Arc<dyn ExecHost>,
+    pub root: &'a Path,
+    pub worktree: &'a Path,
+    pub run: &'a str,
+    pub brick: &'a Node,
+    pub attempt: u32,
+    pub pack: &'a str,
+    pub model: BuilderModel,
+    pub mode: Mode,
+    pub limits: &'a Limits,
+    /// Spent in the run before this attempt, and the run's cap.
+    pub run_usd: f64,
+    pub run_cap: Option<f64>,
+    pub check_timeout: u64,
+}
+
+/// What an attempt did.
+#[derive(Debug, Clone, Default)]
+pub struct AttemptResult {
+    /// `handed_over`, `max_turns`, `cost_cap`, `time_limit`, `repeated_failure`,
+    /// `self_check_failed`, `no_changes`, `stopped` or `failed`.
+    pub outcome: String,
+    pub report: Option<CompletionReport>,
+    pub turns: u32,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cost_usd: f64,
+    pub unpriced: bool,
+    pub secs: u64,
+    pub self_checks: Vec<CheckResult>,
+    pub error: Option<String>,
+}
+
+struct BuildIo {
+    host: Arc<dyn ExecHost>,
+    root: PathBuf,
+    git: Git,
+    run: String,
+    brick: String,
+    attempt: u32,
+    text: String,
+    turns: u32,
+    max_turns: u32,
+    cost: f64,
+    cap: f64,
+    run_usd: f64,
+    run_cap: Option<f64>,
+    price: Option<nasaq_providers::Price>,
+    started: Instant,
+    max_secs: u64,
+    approvals: u32,
+    scope: TouchSet,
+    /// Paths already reported as left out of the commits.
+    left_out: std::collections::HashSet<String>,
+}
+
+fn subject_text(s: &Subject) -> String {
+    match s {
+        Subject::None => String::new(),
+        Subject::Path(p) => p.clone(),
+        Subject::Command(c) => c.clone(),
+    }
+}
+
+impl BuildIo {
+    /// Commits what changed inside the touch set; changes elsewhere (a command's lock file, a
+    /// write outside the touch set) stay out of the brick and are reported once.
+    async fn checkpoint(&mut self, msg: &str) -> Option<String> {
+        let scope = self.scope.clone();
+        let keep = move |p: &str| !nasaq_tools::protected(p) && scope.matches(p);
+        let (sha, out) = self.git.commit_scoped(msg, &keep).await.ok()?;
+        for p in out {
+            if self.left_out.insert(p.clone()) {
+                self.step(json!({ "kind": "refused", "tool": "commit", "subject": p,
+                    "reason": format!("`{p}` changed outside the brick's touch set; it is left out of the brick") }));
+            }
+        }
+        let sha = sha?;
+        let files = self.git.files_of(&sha).await;
+        self.step(json!({ "kind": "commit", "sha": sha, "message": msg, "files": files }));
+        self.host.log(
+            &self.root,
+            NewEvent::new("brick.checkpoint").node(self.brick.clone()).payload(
+                json!({ "run": self.run, "brick": self.brick, "attempt": self.attempt, "sha": sha, "files": files }),
+            ),
+        );
+        Some(sha)
+    }
+
+    fn step(&self, step: Value) {
+        self.host.emit(json!({ "type": "build_step", "run": self.run, "brick": self.brick, "attempt": self.attempt, "step": step }));
+    }
+
+    fn flush_text(&mut self) {
+        let t = std::mem::take(&mut self.text);
+        let t = t.trim();
+        if !t.is_empty() {
+            let (t, _) = cut(&secrets::redact(t), STEP_CHARS);
+            self.step(json!({ "kind": "text", "text": t }));
+        }
+    }
+
+    fn budget(&self) {
+        self.host.emit(json!({
+            "type": "budget", "run": self.run, "brick": self.brick, "attempt": self.attempt,
+            "turns": self.turns, "max_turns": self.max_turns,
+            "brick_usd": round(self.cost), "brick_cap_usd": self.cap,
+            "run_usd": round(self.run_usd + self.cost), "run_cap_usd": self.run_cap,
+            "secs": self.started.elapsed().as_secs(), "max_secs": self.max_secs,
+            "unpriced": self.price.is_none(),
+        }));
+    }
+}
+
+fn round(v: f64) -> f64 {
+    (v * 1_000_000.0).round() / 1_000_000.0
+}
+
+fn cut(text: &str, max: usize) -> (String, bool) {
+    if text.chars().count() <= max {
+        (text.to_string(), false)
+    } else {
+        (text.chars().take(max).collect::<String>() + "…", true)
+    }
+}
+
+/// The checkpoint commit's message: `nasaq(<brick>): ` and the first line of the model's text in
+/// the step, or the tools it ran.
+fn checkpoint_message(brick: &str, messages: &[Message]) -> String {
+    let last = messages.iter().rev().find(|m| m.role == Role::Assistant);
+    let mut text = String::new();
+    let mut tools: Vec<String> = Vec::new();
+    for p in last.map(|m| m.parts.as_slice()).unwrap_or_default() {
+        match p {
+            Part::Text { text: t } if text.is_empty() => {
+                text = t.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string()
+            }
+            Part::ToolCall { name, .. } if !tools.contains(name) => tools.push(name.clone()),
+            _ => {}
+        }
+    }
+    let line = if text.is_empty() { tools.join(", ") } else { text };
+    let (line, _) = cut(&secrets::redact(&line), 72);
+    format!("nasaq({brick}): {line}")
+}
+
+impl AgentIo for BuildIo {
+    fn event(&mut self, ev: &AgentEvent) {
+        match ev {
+            AgentEvent::TextDelta { text } => self.text.push_str(text),
+            AgentEvent::ToolStart { id, name, subject } => {
+                self.flush_text();
+                self.step(json!({ "kind": "tool", "id": id, "tool": name, "subject": subject_text(subject), "phase": "start" }));
+            }
+            AgentEvent::ToolEnd { id, name, is_error, output } => {
+                let (out, _) = cut(&secrets::redact(output), STEP_CHARS);
+                if *is_error && output.starts_with("Refused:") {
+                    self.step(json!({ "kind": "refused", "tool": name, "subject": "", "reason": out }));
+                }
+                self.step(json!({ "kind": "tool", "id": id, "tool": name, "subject": "", "phase": "end", "ok": !is_error, "output": out }));
+            }
+            AgentEvent::Usage { usage } => {
+                self.flush_text();
+                self.turns += 1;
+                if let Some(p) = &self.price {
+                    self.cost += nasaq_providers::cost_usd(usage, p);
+                }
+                self.budget();
+            }
+            AgentEvent::Retry { attempt, wait_secs, error } => {
+                self.step(json!({ "kind": "retry", "attempt": attempt, "wait_secs": wait_secs, "error": secrets::redact(error) }));
+            }
+            AgentEvent::Todos { .. } => {}
+            AgentEvent::Finished { .. } => self.flush_text(),
+        }
+    }
+
+    fn approve<'a>(&'a mut self, req: &'a ApprovalRequest) -> BoxFuture<'a, Approval> {
+        Box::pin(async move {
+            self.approvals += 1;
+            let id = format!("a{}", self.approvals);
+            self.step(json!({ "kind": "approval", "id": id, "tool": req.tool, "subject": subject_text(&req.subject), "reason": req.reason }));
+            let a = self.host.approve(&self.run, &self.brick, &id, req).await;
+            let decision = match &a {
+                Approval::Once => "once",
+                Approval::Always => "always",
+                Approval::Deny { .. } => "deny",
+            };
+            self.step(json!({ "kind": "approval_decided", "id": id, "decision": decision }));
+            a
+        })
+    }
+
+    fn after_step<'a>(&'a mut self, messages: &'a [Message]) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let msg = checkpoint_message(&self.brick, messages);
+            self.checkpoint(&msg).await;
+        })
+    }
+}
+
+/// Runs the brick's acceptance checks in `dir`, sending each as a `check_result` of `layer`.
+pub async fn run_checks(
+    host: &dyn ExecHost,
+    specs: &[command::CheckSpec],
+    dir: &Path,
+    timeout: u64,
+    ids: (&str, &str, u32, Value),
+) -> Vec<CheckResult> {
+    let (run, brick, attempt, layer) = ids;
+    let mut out = Vec::new();
+    for s in specs {
+        let r = command::run(s, dir, timeout).await;
+        host.emit(json!({ "type": "check_result", "run": run, "brick": brick, "attempt": attempt, "layer": layer, "check": r }));
+        out.push(r);
+    }
+    out
+}
+
+fn outcome_of(reason: StopReason) -> &'static str {
+    match reason {
+        StopReason::Handover => "handed_over",
+        StopReason::MaxTurns => "max_turns",
+        StopReason::CostCap => "cost_cap",
+        StopReason::TimeLimit => "time_limit",
+        StopReason::RepeatedFailure => "repeated_failure",
+        // The model stopped without calling brick_report.
+        StopReason::Completed => "no_report",
+    }
+}
+
+/// Runs one attempt. Never fails: what went wrong is the result's `outcome` and `error`.
+pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
+    let started = Instant::now();
+    let mut result = AttemptResult { unpriced: input.model.price.is_none(), ..AttemptResult::default() };
+    let store = RunStore::new(input.root);
+    let git = Git::new(input.worktree);
+
+    let policy = match input.host.policy(input.root, input.mode) {
+        Ok(p) => p,
+        Err(e) => {
+            result.outcome = "failed".into();
+            result.error = Some(format!("the permission policy: {e}"));
+            return result;
+        }
+    };
+    let scope = match TouchSet::new(&input.brick.touches) {
+        Ok(s) => s,
+        Err(e) => {
+            result.outcome = "failed".into();
+            result.error = Some(format!("the brick's touch set: {e}"));
+            return result;
+        }
+    };
+    let mut ctx = match ToolContext::new(input.worktree) {
+        Ok(c) => c.with_write_scope(scope.clone()).with_sources_root(input.root),
+        Err(e) => {
+            result.outcome = "failed".into();
+            result.error = Some(format!("the worktree: {e}"));
+            return result;
+        }
+    };
+    if let Some(b) = input.host.broker() {
+        ctx = ctx.with_broker(b);
+    }
+    let role = role();
+    let mut system = nasaq_agent_runtime::system_prompt(input.worktree, input.mode, nasaq_tools::shell_name(), None);
+    if let Some(r) = &role {
+        system.push_str("\n\n# Your role: Al-Banna, the builder\n\n");
+        system.push_str(&r.instructions);
+    }
+    let run_left = input.run_cap.map(|c| (c - input.run_usd).max(0.0));
+    let cap = run_left.map_or(input.limits.cost_usd, |l| l.min(input.limits.cost_usd));
+    let max_secs = u64::from(input.limits.minutes) * 60;
+    let cfg = AgentConfig {
+        model: input.model.id.clone(),
+        max_tokens: role.as_ref().map(|r| r.budgets.max_tokens).unwrap_or(8192),
+        max_turns: input.limits.turns,
+        system,
+        tools_enabled: true,
+        finish_tool: Some("brick_report".into()),
+        limits: AgentLimits {
+            max_cost_usd: input.model.price.as_ref().map(|_| cap),
+            price: input.model.price.clone(),
+            deadline: Some(started + Duration::from_secs(max_secs)),
+        },
+    };
+    let slot = Arc::new(Mutex::new(None));
+    let mut agent = Agent::new(input.model.model.clone(), cfg, policy, ctx);
+    agent.add_tool(Box::new(ReportTool::new(slot.clone())));
+    let mut io = BuildIo {
+        host: input.host.clone(),
+        root: input.root.to_path_buf(),
+        git: git.clone(),
+        run: input.run.to_string(),
+        brick: input.brick.id.clone(),
+        attempt: input.attempt,
+        text: String::new(),
+        turns: 0,
+        max_turns: input.limits.turns,
+        cost: 0.0,
+        cap,
+        run_usd: input.run_usd,
+        run_cap: input.run_cap,
+        price: input.model.price.clone(),
+        started,
+        max_secs,
+        approvals: 0,
+        scope,
+        left_out: Default::default(),
+    };
+    let specs = command::acceptance(input.brick);
+    let mut prompt = input.pack.to_string();
+    let mut rounds = 0;
+    loop {
+        if let Ok(mut s) = slot.lock() {
+            *s = None;
+        }
+        let stop = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                if store.stop_requested(input.run) {
+                    break;
+                }
+            }
+        };
+        let reason = tokio::select! {
+            r = agent.run(&prompt, &mut io) => r,
+            _ = stop => {
+                result.outcome = "stopped".into();
+                break;
+            }
+        };
+        match reason {
+            Err(e) => {
+                result.outcome = "failed".into();
+                result.error = Some(secrets::redact(&e.to_string()));
+                break;
+            }
+            Ok(r) if r != StopReason::Handover => {
+                result.outcome = outcome_of(r).into();
+                if r == StopReason::Completed {
+                    result.outcome = "failed".into();
+                    result.error = Some("the builder stopped without calling brick_report".into());
+                }
+                let limit = match r {
+                    StopReason::MaxTurns => Some(("turns", json!(io.turns), json!(input.limits.turns))),
+                    StopReason::CostCap => Some(("cost_usd", json!(round(io.cost)), json!(cap))),
+                    StopReason::TimeLimit => {
+                        Some(("minutes", json!(started.elapsed().as_secs() / 60), json!(input.limits.minutes)))
+                    }
+                    _ => None,
+                };
+                if let Some((l, used, max)) = limit {
+                    io.step(json!({ "kind": "limit", "limit": l, "used": used, "max": max }));
+                }
+                break;
+            }
+            Ok(_) => {}
+        }
+        // Handed over: commit what is left, then the self-check.
+        let msg = format!("nasaq({}): hand over", input.brick.id);
+        io.checkpoint(&msg).await;
+        let report = slot.lock().ok().and_then(|s| s.clone());
+        if let Some(r) = &report {
+            io.step(json!({ "kind": "report", "report": r }));
+        }
+        result.report = report;
+        let checks = run_checks(
+            input.host.as_ref(),
+            &specs,
+            input.worktree,
+            input.check_timeout,
+            (input.run, &input.brick.id, input.attempt, json!("self")),
+        )
+        .await;
+        let failed = checks.iter().any(CheckResult::fails);
+        result.self_checks = checks.clone();
+        if !failed {
+            result.outcome = "handed_over".into();
+            break;
+        }
+        rounds += 1;
+        if rounds > SELF_CHECK_ROUNDS {
+            result.outcome = "self_check_failed".into();
+            break;
+        }
+        prompt = format!(
+            "NASAQ ran the acceptance checks after your report and some failed:\n{}\nFix the cause (never by \
+             weakening a test or changing a check), then call brick_report again.",
+            nasaq_mudaqqiq::findings_text(&checks)
+        );
+    }
+    // Whatever is left after a limit or a stop is committed too, so the next attempt has it.
+    if result.outcome != "handed_over" {
+        io.checkpoint(&format!("nasaq({}): work in progress ({})", input.brick.id, result.outcome)).await;
+    }
+    result.turns = agent.turns;
+    result.input_tokens = agent.usage.input_tokens;
+    result.output_tokens = agent.usage.output_tokens;
+    result.cost_usd = if input.model.price.is_some() { agent.cost_usd } else { 0.0 };
+    result.secs = started.elapsed().as_secs();
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_report_tool_checks_the_schema() {
+        let slot = Arc::new(Mutex::new(None));
+        let tool = ReportTool::new(slot.clone());
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let ctx = ToolContext::new(std::env::temp_dir()).unwrap();
+        let bad = rt.block_on(tool.execute(json!({ "summary": "" }), &ctx));
+        assert!(bad.is_error);
+        let ok = rt.block_on(tool.execute(
+            json!({ "summary": "Added b", "changes": [{ "path": "lib.rs", "why": "b" }], "acceptance": [{ "item": 1, "how": "test" }] }),
+            &ctx,
+        ));
+        assert!(!ok.is_error, "{}", ok.content);
+        assert_eq!(slot.lock().unwrap().as_ref().unwrap().summary, "Added b");
+    }
+
+    #[test]
+    fn checkpoint_messages_name_the_step() {
+        let m = vec![Message {
+            role: Role::Assistant,
+            parts: vec![
+                Part::Text { text: "\nAdd the limiter module\nmore".into() },
+                Part::ToolCall { id: "1".into(), name: "fs_write".into(), arguments: json!({}) },
+            ],
+        }];
+        assert_eq!(checkpoint_message("1.1.1.1", &m), "nasaq(1.1.1.1): Add the limiter module");
+        let m = vec![Message {
+            role: Role::Assistant,
+            parts: vec![Part::ToolCall { id: "1".into(), name: "fs_write".into(), arguments: json!({}) }],
+        }];
+        assert_eq!(checkpoint_message("1.1.1.1", &m), "nasaq(1.1.1.1): fs_write");
+    }
+}

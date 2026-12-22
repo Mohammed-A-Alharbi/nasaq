@@ -1,0 +1,37 @@
+[package]
+name = "nasaq-banna"
+description = "Al-Banna, the builder, and the build stage: runs and their storage, a Git worktree per brick, the context pack, the builder loop with limits and checkpoints, verification through Al-Mudaqqiq, B-gates and the merge into the run branch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nasaq-agent-runtime.workspace = true
+nasaq-assign.workspace = true
+nasaq-domain.workspace = true
+nasaq-intake.workspace = true
+nasaq-mimar.workspace = true
+nasaq-mudaqqiq.workspace = true
+nasaq-muassis.workspace = true
+nasaq-pipeline.workspace = true
+nasaq-projects.workspace = true
+nasaq-platform.workspace = true
+nasaq-policy.workspace = true
+nasaq-providers.workspace = true
+nasaq-roles.workspace = true
+nasaq-storage.workspace = true
+nasaq-tools.workspace = true
+futures-util.workspace = true
+jsonschema.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["process", "time", "io-util", "rt", "sync", "macros"] }
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

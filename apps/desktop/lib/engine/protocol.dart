@@ -7,6 +7,7 @@ import 'dart:convert';
 
 part 'protocol_assign.dart';
 part 'protocol_env.dart';
+part 'protocol_execution.dart';
 part 'protocol_existing.dart';
 part 'protocol_intake.dart';
 part 'protocol_plan.dart';
@@ -87,6 +88,8 @@ sealed class EngineMessage {
     if (env != null) return env;
     final existing = _existingMessage(type, j);
     if (existing != null) return existing;
+    final execution = _executionMessage(type, j);
+    if (execution != null) return execution;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -260,6 +263,7 @@ sealed class EngineMessage {
         from: _optStr(j, 'from'),
         removed: _strings(j, 'removed'),
         pin: j['pin'] is Map ? HirfaPin.fromJson((j['pin'] as Map).cast<String, dynamic>()) : null,
+        stopping: j['stopping'] is bool ? j['stopping'] as bool : null,
       ),
       'error' => ErrorMessage(
         req: _optStr(j, 'req'),
@@ -1764,7 +1768,7 @@ final class RoleFinished extends EngineMessage {
 
 /// A command without a list reply succeeded.
 final class OkMessage extends EngineMessage {
-  const OkMessage(this.req, {this.run, this.from, this.removed = const [], this.pin});
+  const OkMessage(this.req, {this.run, this.from, this.removed = const [], this.pin, this.stopping});
   @override
   final String? req;
 
@@ -1779,6 +1783,9 @@ final class OkMessage extends EngineMessage {
 
   /// The pin `pin_hirfa` wrote.
   final HirfaPin? pin;
+
+  /// In the reply to `run_stop`: whether the run was running.
+  final bool? stopping;
 }
 
 /// A command failed; the engine keeps running.
@@ -2284,6 +2291,86 @@ final class EngineCommand {
 
   /// Save the canvas layout.
   factory EngineCommand.saveLayout(CanvasLayout layout) => EngineCommand('save_layout', {'layout': layout.toJson()});
+
+  // ---- Execution (Al-Banna, Al-Mudaqqiq) ----
+
+  /// Build [brick] in a run of its own (M8: one brick) → `ok` with `run`, then `run`,
+  /// `brick_state`, `build_step`, `budget`, `check_result`, `verdict` and `brick_gate` as it goes;
+  /// [dryRun] → `run_preflight` only, nothing written.
+  factory EngineCommand.runStart(String brick, {bool dryRun = false, String? by}) =>
+      EngineCommand('run_start', {'brick': brick, if (dryRun) 'dry_run': true, 'by': ?by});
+
+  /// Ask for [run] (the newest when null) → `run` (`run: null` when there is none).
+  factory EngineCommand.getRun({String? run}) => EngineCommand('get_run', {'run': ?run});
+
+  /// The runs, newest first → `runs`.
+  factory EngineCommand.listRuns() => const EngineCommand('list_runs');
+
+  /// Stop [run] after the builder's current step → `ok` with `stopping`; the brick is `blocked`.
+  factory EngineCommand.runStop({String? run}) => EngineCommand('run_stop', {'run': ?run});
+
+  /// Ask for [brick]'s run, contract, assignment, checks, review and report → `brick_run`.
+  factory EngineCommand.getBrickRun(String brick, {String? run}) =>
+      EngineCommand('get_brick_run', {'brick': brick, 'run': ?run});
+
+  /// Decide [brick]'s B-gate [gate] (`approve_before`, `review`): `approve`, `send_back` (with a
+  /// [comment]) or `cancel` → `brick_gate`; with [continueRun] false a send-back doesn't start the
+  /// next attempt at once.
+  factory EngineCommand.decideBrickGate(
+    String brick, {
+    required String gate,
+    required String decision,
+    String? comment,
+    String? by,
+    String? run,
+    bool? continueRun,
+  }) => EngineCommand('decide_brick_gate', {
+    'brick': brick,
+    'gate': gate,
+    'decision': decision,
+    if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+    'by': ?by,
+    'run': ?run,
+    'continue': ?continueRun,
+  });
+
+  /// Send [brick] (in review or blocked) back to the builder with [note] → `ok`, then the next
+  /// attempt's messages.
+  factory EngineCommand.sendBackBrick(String brick, String note, {String? run, bool? continueRun}) =>
+      EngineCommand('send_back_brick', {'brick': brick, 'note': note.trim(), 'run': ?run, 'continue': ?continueRun});
+
+  /// Start a new attempt of a blocked brick (or one in rework), with an optional [note] → `ok`.
+  factory EngineCommand.retryBrick(String brick, {String? note, String? run}) => EngineCommand('retry_brick', {
+    'brick': brick,
+    if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    'run': ?run,
+  });
+
+  /// Take [brick] out of the run for [reason] → `ok` and `brick_state` `skipped`.
+  factory EngineCommand.skipBrick(String brick, String reason, {String? run}) =>
+      EngineCommand('skip_brick', {'brick': brick, 'reason': reason.trim(), 'run': ?run});
+
+  /// Answer the builder's approval step [id] (autonomy 2) → `ok`.
+  factory EngineCommand.approveBuildStep({
+    required String run,
+    required String brick,
+    required String id,
+    required ApprovalDecision decision,
+    String? feedback,
+  }) => EngineCommand('approve_build_step', {
+    'run': run,
+    'brick': brick,
+    'id': id,
+    'decision': decision.name,
+    if (feedback != null && feedback.trim().isNotEmpty) 'feedback': feedback.trim(),
+  });
+
+  /// Ask for [brick]'s evidence pack, with the patch when [diff] → `evidence`.
+  factory EngineCommand.getEvidence(String brick, {bool diff = false}) =>
+      EngineCommand('get_evidence', {'brick': brick, if (diff) 'diff': true});
+
+  /// The bricks waiting for a person → `review_queue`.
+  factory EngineCommand.listReviewQueue() => const EngineCommand('list_review_queue');
 
   /// Ask for events after [after].
   factory EngineCommand.events({int after = 0, int limit = 200}) =>

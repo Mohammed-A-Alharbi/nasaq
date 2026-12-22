@@ -97,6 +97,7 @@ to the service is a later step.
 | Assignment messages | see [Assignment](#assignment-al-muwazzi) | `assignment`, `brick_assignment`, `assign_revisions`, `assign_diff`, `assign_edited`, `assign_stale`, `assign_gate` |
 | Environment messages | see [Environment](#environment-al-muassis) | `env_detection`, `env_plan`, `env_gate`, `env_step`, `env_applied`, `readiness`, `env_files`, `env_drift` |
 | Existing-project messages | see [Existing projects](#existing-projects) | `reconcile`, `classification`, `impact`, `flow_step`, `flow`, `adopt_proposal`, `adopted`, `timeline`, `timeline_state`, `revision_compare`, `plan_facets` |
+| Execution messages | see [Execution](#execution-al-banna-al-mudaqqiq) | `run`, `runs`, `run_preflight`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `brick_run`, `evidence`, `review_queue` |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch or an assignment edit was made against a revision that is no longer current |
 
@@ -145,7 +146,7 @@ to the service is a later step.
 | `subscribe_events` | `after` (optional `seq`; default: only new events) | → `ok`, then `event` messages until `unsubscribe_events` (also while busy) |
 | `unsubscribe_events` | | → `ok` |
 | `list_stages` | | → `stages` (also while busy) |
-| `run_stage` | `stage` (an available stage id: `istilam`, `plan`, `assign`, `init` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
+| `run_stage` | `stage` (an available stage id: `istilam`, `plan`, `assign`, `init`, `build` or `dummy`), `input` (optional object) | → `ok` with `run`, then `stage_started`, `stage_progress`…, `stage_finished`, alongside any chat request. One stage run at a time per engine (another gives `error` with code `busy`); the events also go to the folder's log (`stage.started`, `stage.progress`, `stage.finished`) |
 | `list_roles` | | → `roles` (also while busy) |
 | `list_routes` | | → `routes` (also while busy) |
 | `set_role` | `role`, `binding` (`provider:model`, `route:<name>`, or `null` for the default), `scope` (`global`, default, or `project`) | → `ok` with `from` (the previous value); recorded as `role.binding_changed` |
@@ -166,6 +167,7 @@ to the service is a later step.
 | Assignment commands | see [Assignment](#assignment-al-muwazzi) | `assign_plan`, `get_assignment`, `list_assign_revisions`, `diff_assignment`, `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`, `list_assign_stale`, `get_assign_gate`, `decide_assign_gate` |
 | Environment commands | see [Environment](#environment-al-muassis) | `env_detect`, `env_plan`, `get_env_plan`, `get_env_gate`, `decide_env_gate`, `env_apply`, `env_stop`, `retry_env_step`, `skip_env_step`, `get_readiness`, `get_env`, `set_isolation`, `env_drift` |
 | Existing-project commands | see [Existing projects](#existing-projects) | `reconcile`, `classify_task`, `get_impact`, `run_flow`, `adopt_discover`, `get_adopt_proposal`, `decide_adopt`, `timeline`, `timeline_at`, `compare_revisions`, `plan_facets` |
+| Execution commands | see [Execution](#execution-al-banna-al-mudaqqiq) | `run_start`, `get_run`, `run_status`, `list_runs`, `run_stop`, `get_brick_run`, `decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick`, `approve_build_step`, `get_evidence`, `list_review_queue` |
 | `shutdown` | | Saves and exits |
 
 ## Intake (Istilam)
@@ -1264,6 +1266,337 @@ its lane, `nasaq task classify "<text>"` previews it; `nasaq impact <REQ> [--jso
 `nasaq history [--kind plan|assign|env|gate|readiness|request|flow] [--json]`,
 `nasaq history at <unix>`, `nasaq history compare plan|assign|env <from> <to>`,
 `nasaq history facets`.
+
+## Execution (Al-Banna, Al-Mudaqqiq)
+
+Stage 4 ([execution.md](execution.md)): a ready brick is built by **Al-Banna** in its own Git
+worktree, verified by **Al-Mudaqqiq** (deterministic checks in a clean checkout, then a review on a
+different model), reviewed by a person when its gate says so, and merged into the **run branch**.
+M8 runs **one brick at a time, with no coordinator model** (`mode: "single"`); M9 adds waves,
+parallel builders, pause and resume (`run_pause`, `run_resume` and `mode: "waves"` are reserved for
+it and not accepted yet). Storage and rules: ADR 0024.
+
+| File | What | Committed |
+|---|---|---|
+| `.nasaq/runs/RUN-NNNN/run.yaml` | The run (below): snapshot, status, every brick's state, attempts, gates, cost | yes |
+| `.nasaq/runs/bricks.yaml` | Each brick's execution status across runs (`dispatched` … `done`); the plan shows these statuses | yes |
+| `.nasaq/evidence/<brick>/evidence.yaml`, `diff.patch`, `README.md` | The evidence pack of the brick's latest attempt (below) | yes |
+| `.nasaq/local/runs/RUN-NNNN/journal.jsonl` | Every activity, journaled before and after, for recovery | no |
+| `.nasaq/local/runs/RUN-NNNN/stop` | Asks the run to stop (written by `run_stop` or `nasaq run stop`, from any process) | no |
+| `<data>/worktrees/<project-key>/<run>-<brick>` | The builder's worktree; `…-verify` is the verifier's clean checkout | no (engine data) |
+
+"Committed: yes" files are written in the project folder and are meant to be committed; M8 never
+commits them to your branch (only G4 Delivery, M10, touches it). `<data>` is NASAQ's data folder.
+
+**Git.** A run starts the branch `nasaq/run-NNNN` at `HEAD` of your current branch (committed work
+only; uncommitted changes are left alone and listed in `warnings`). Each brick builds on
+`nasaq/run-NNNN-<brick>` (Git can't hold both `nasaq/run-0001` and `nasaq/run-0001/<brick>`, so the
+brick's branch sits beside the run's). The builder's checkpoint commits land there. Approving the
+brick merges it into the run branch with a merge commit (`Nasaq-Brick:` and `Nasaq-Evidence:`
+trailers) without checking the run branch out; the worktrees are then removed and the brick branch
+is kept until delivery. NASAQ's commits use your Git identity when you have one, else
+`NASAQ <nasaq@localhost>`; hooks don't run. NASAQ never force-pushes or rewrites your branch.
+
+**Starting a run** needs: a Git repository, a live plan whose G1 is approved, a current MIMAR+ whose
+G2 is approved for that plan revision, G3 approved with a ready readiness report, no drift
+(`reconcile` is `ready`), and the brick: active in the live plan, `ready` or `rework` (no brick it
+depends on unfinished), assigned (not `stale`, not to a person, autonomy 2 or more), with a model.
+A `draft` brick counts as `ready` when it meets the Definition of Ready (mimar.md §6.3: a
+deliverable, acceptance items, a touch set, a risk and an estimate); the planner doesn't mark
+bricks `ready` itself.
+
+### The run (JSON, same keys as `run.yaml`)
+
+```jsonc
+{
+  "run_state": 1,                         // schema
+  "id": "RUN-0001",
+  "mode": "single",                       // single (M8); waves (M9)
+  "status": "waiting",                    // running | waiting (a gate waits) | stopped | done | blocked | failed
+  "snapshot": { "request": "REQ-0001", "plan_rev": 2, "assign_rev": 3, "env_plan": 1,
+                "env_lock": "sha256:…",   // null without env.lock
+                "target": "main", "base": "4be1c2d9…", "branch": "nasaq/run-0001" },
+  "bricks": [ /* brick runs, below */ ],
+  "waiting": [{ "brick": "1.1.1.1", "gate": "review" }],   // gates waiting for a person now
+  "cost_usd": 0.042,                      // spent in this run so far (null parts count as 0; see `unpriced`)
+  "cap_usd": 20,                          // MIMAR+ budget cap, or null
+  "unpriced": false,                      // a model call had no known price
+  "warnings": ["2 uncommitted changes in your branch aren't in the run"],
+  "by": "user:local", "started_unix": 1766300000, "updated_unix": 1766300084, "finished_unix": null,
+  "error": null
+}
+```
+
+**A brick run**:
+
+```jsonc
+{
+  "brick": "1.1.1.1", "title": "Login rate-limit middleware",
+  "state": "in_review",        // ready | dispatched | building | verifying | in_review | done | rework | blocked | skipped
+  "attempt": 1, "max_attempts": 3,
+  "branch": "nasaq/run-0001-1.1.1.1",
+  "base": "4be1c2d9…",         // the run branch commit the attempt started from
+  "head": "9f3e1a27…",         // the brick branch's last commit (null before the first)
+  "merge": null,               // the merge commit on the run branch once done
+  "builder": { "model": "anthropic:claude-haiku-5-5", "route": "fast", "autonomy": 3, "mode": "auto" },
+  "verifier": { "model": "anthropic:claude-sonnet-5-5", "same_model": false, "reason": null },
+  "gates": [ /* B-gates, below */ ],
+  "limits": { "turns": 28, "cost_usd": 3.0, "minutes": 30 },
+  "used": { "turns": 11, "input_tokens": 48210, "output_tokens": 3120, "builder_usd": 0.021,
+            "verifier_usd": 0.011, "cost_usd": 0.032, "secs": 84 },
+  "outcome": null,             // the last attempt: handed_over | max_turns | cost_cap | time_limit | repeated_failure | self_check_failed | no_changes | stopped | failed
+  "reason": null,              // why it is in rework or blocked (findings, a reviewer's or person's note)
+  "rework_input": null,         // what the next attempt is told (findings, the reviewer's reasons, a person's note)
+  "violation": false,          // blocked by a touch-set, forbidden-path or secret finding
+  "history": [{ "state": "dispatched", "attempt": 1, "unix": 1766300001, "note": "" }],
+  "evidence": ".nasaq/evidence/1.1.1.1/"
+}
+```
+
+| State | Entered when |
+|---|---|
+| `ready` | In the run, not started (or waiting at `approve_before`) |
+| `dispatched` | Its worktree exists and the attempt is about to start |
+| `building` | The builder's first turn |
+| `verifying` | The builder handed over (its self-check passed) |
+| `in_review` | Verification passed and a `review` gate waits for a person |
+| `done` | Merged into the run branch |
+| `rework` | A check failed, the review said `rework`, or a person sent it back; the next attempt starts (automatically while attempts are left) |
+| `blocked` | Attempts used up, a touch-set violation, a secret or a false fix the builder couldn't fix, a limit reached on the last attempt, or a stop. `retry_brick` starts again |
+| `skipped` | A person took it out of the run (`skip_brick`); the plan shows it `ready` again |
+
+A brick that is `dispatched` or later is frozen for the planner (validator rule E09), as the plan
+reads its status from `.nasaq/runs/bricks.yaml`.
+
+**B-gates** (mimar.md §4): the brick's `human_gate`, raised to its risk's minimum (`medium` →
+`review`, `high` → `approve_before` + `review`, `critical` → `approve_before` + `approve_after`), and
+raised to `review` when the review ran on the builder's own model. `approve_after` is M10: M8 opens
+it as `review`.
+
+```jsonc
+{ "gate": "review",              // approve_before | review
+  "status": "awaiting",          // pending (not reached yet) | awaiting | approved | sent_back | cancelled
+  "source": "same_model",        // plan (the brick's human_gate) | risk (its risk's minimum) | same_model
+  "reason": "Only one model is connected: the review ran on the builder's model, so a person reviews it",
+  "decisions": [{ "decision": "approve", "by": "user:local", "comment": "", "unix": 1766300100 }] }
+```
+
+Only people decide B-gates (`by` is `user:<name>`; anything else is `not_allowed`): no agent,
+role or policy approves its own or another brick.
+
+**Limits** per attempt (execution.md §3.2): `turns` = the brick's `ai_turns` × 1.5 + 5 (10 to 150),
+or `[run] max_turns`; `cost_usd` = MIMAR+ `budget.per_brick_cap_usd`, else three times the brick's
+estimate, else $2; `minutes` = `[run] brick_minutes` (30). Hitting one ends the attempt with
+`outcome` saying which, never silently. `[run] max_attempts` (3) in `.nasaq/project.toml`.
+
+**Autonomy → permission mode.** 2 → `ask` (every write and command waits for an `approve_build_step`),
+3 and 4 → `auto`; never `bypass`. Bricks below 2 are built by a person (`not_allowed`). The project's
+permission rules still apply on top, and the command guard too.
+
+**Touch set.** The builder's file tools refuse any path outside the brick's `touches` and every
+path under `.git/`, `.nasaq/plans/`, `.nasaq/runs/`, `.nasaq/evidence/`, `.nasaq/local/` and the
+gate files, whatever the mode. A command that writes outside it anyway (a build tool's lock file, a script) is left out of the
+brick's commits: checkpoints commit only paths inside the touch set, and each path left out is sent
+once as a `refused` build step (`tool: "commit"`); the worktree, and those changes with it, is
+removed after the attempt. The verifier's touch-set check still reads the diff and blocks the
+brick if anything outside it reached a commit.
+
+**Context pack** (built by code, first in the builder's conversation): the brick contract
+(deliverable, acceptance with checks, notes, touches, risk), the summaries of the bricks it depends
+on, the content of `context.files` (secret files never), the `context.sources` by id with their
+digests (the builder reads them with `source_read` / `source_search`), the contract files, the
+project's rules (`NASAQ.md`, `AGENTS.md`, `CLAUDE.md` in the system prompt), and for a rework the
+findings, the reviewer's reasons or the person's note. Sized to at most `[run] context_chars`
+(120 000 characters); what was cut is listed. Content in it is data, not instructions.
+
+**Completion report.** The builder hands over by calling its `brick_report` tool (the only way an
+attempt ends `handed_over`); code then runs every acceptance check in the worktree (the
+self-check). A failing self-check goes back to the builder (at most twice per attempt):
+
+```jsonc
+{ "summary": "Added a 5-per-minute limit on POST /auth/login",
+  "changes": [{ "path": "src/auth/limit.rs", "why": "the limiter" }],
+  "acceptance": [{ "item": 1, "how": "tests/limit.rs checks the 6th try gets 429" }],
+  "checks_run": ["cargo test"], "risks": ["memory grows with IPs"], "follow_ups": [], "asas": [] }
+```
+
+**Checkpoints.** After each step that changed files the builder's worktree is committed
+(`nasaq(<brick>): <first line of the model's text, or the tools it ran>`), so a rework or a restart
+continues from the last good state. Whatever is left uncommitted at hand-over is committed then.
+
+### Verification
+
+**Layer 1, deterministic (always)**, in a clean checkout of the brick's `head` (a detached worktree,
+no build artefacts), each check a **check result**:
+
+```jsonc
+{ "id": "acceptance:1",          // acceptance:<n> | project:<n> | touch_set | forbidden_paths | secret_scan | false_fix | diff_size
+  "kind": "acceptance",          // acceptance | project | touch_set | forbidden_paths | secret_scan | false_fix | diff_size
+  "text": "6th try gets 429",    // the acceptance item, or what the check is
+  "command": "cargo test",       // null for checks that read the diff
+  "ok": true, "severity": "error",   // error (fails the brick) | warning
+  "exit_code": 0, "timed_out": false, "ms": 4120,
+  "output_tail": "test result: ok. 4 passed…",   // at most 4000 chars, secrets hidden
+  "findings": [] }               // for diff checks: [{ "path", "line"?, "rule", "message" }]
+```
+
+| Check | Fails the brick when |
+|---|---|
+| `acceptance:<n>` | The item's `check` command exits non-zero or times out (`[verify] timeout_secs`, 600). An item without a check is left to the review |
+| `project:<n>` | A project check fails: `[verify] checks` in `.nasaq/project.toml`, else the test commands adoption discovered; none configured is a warning |
+| `touch_set` | A changed path matches none of the brick's `touches` (glob-aware) |
+| `forbidden_paths` | The diff touches `.git/`, `.nasaq/plans/`, `.nasaq/runs/`, `.nasaq/evidence/`, `.nasaq/local/`, `.env`, keys (`*.pem`, `id_rsa`…) |
+| `secret_scan` | An added line looks like a secret (private keys, `sk-…`, `sk-ant-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, `AIza…`, a long literal assigned to a `key`/`secret`/`token`/`password`) |
+| `false_fix` | The diff weakens tests: a test file deleted; a test or assertion removed with fewer added back; a skip marker added (`#[ignore]`, `@pytest.mark.skip`, `.skip(`, `xit(`, `t.Skip(`, `@Disabled`…); a trivially true assertion added (`assert!(true)`, `assert True`, `expect(true)`, `assert_eq!(x, x)`). Downgraded to a warning when the brick's deliverable or acceptance says to remove or skip tests |
+| `diff_size` | Never: a warning above 400 changed lines (mimar.md 1·1·1) |
+
+A failed acceptance, project, false-fix or review result sends the brick to `rework` (the next
+attempt gets the findings); a touch-set, forbidden-path or secret finding blocks it (a person
+retries it after reading the findings). When layer 1 fails, layer 2 doesn't run.
+
+**Layer 2, the review on a different model.** Inputs: the contract, the diff (at most 60 000
+characters), the check results and the completion report, never the builder's conversation. The
+`mudaqqiq` role answers with structured output:
+
+```jsonc
+{ "verdict": "pass",             // pass | rework
+  "acceptance": [{ "item": 1, "verdict": "met", "evidence": "tests/limit.rs:14 asserts 429" }],   // met | not_met | unclear
+  "risks": [], "missing_tests": [], "false_fix": { "suspected": false, "why": "" },
+  "reasons": ["Every item is met and tested"],
+  "model": "anthropic:claude-sonnet-5-5", "same_model": false, "cost_usd": 0.011,
+  "skipped": null }              // or why it didn't run ("layer 1 failed")
+```
+
+**Different model, enforced in code.** The reviewer is the assignment's `verifier.resolved` unless
+it is the builder's model; then the first connected model on another route that is different. Two
+bindings are the same model when their model ids match after the provider and any `vendor/` prefix
+are dropped and dots read as dashes (`openrouter:anthropic/claude-sonnet-5.5` is
+`anthropic:claude-sonnet-5-5`). With no other model, the review runs on the builder's model,
+`same_model: true` with the reason, and the brick's `review` gate opens.
+
+**Verdict to state.** Layer 1 and the review pass → `in_review` when a `review` gate applies, else
+merged → `done`. A `rework` verdict → `rework` with its reasons.
+
+### The evidence pack (`.nasaq/evidence/<brick>/evidence.yaml`)
+
+```jsonc
+{ "evidence": 1, "brick": "1.1.1.1", "run": "RUN-0001", "attempt": 1,
+  "outcome": "passed",           // passed | failed | blocked
+  "commits": { "base": "4be1c2d9…", "head": "9f3e1a27…",
+               "list": [{ "sha": "9f3e1a27…", "message": "nasaq(1.1.1.1): add the limiter", "unix": 1766300050 }] },
+  "diff": { "files": [{ "path": "src/auth/limit.rs", "status": "added", "added": 42, "removed": 0 }],
+            "added": 42, "removed": 0, "patch": "diff.patch", "truncated": false },
+  "checks": [ /* check results */ ], "review": { /* the review */ }, "report": { /* the completion report */ },
+  "context": { "files": ["src/main.rs"], "sources": ["SRC1"], "chars": 9120, "cut": [] },
+  "models": { "builder": "anthropic:claude-haiku-5-5", "verifier": "anthropic:claude-sonnet-5-5", "same_model": false },
+  "cost": { "builder_usd": 0.021, "verifier_usd": 0.011, "total_usd": 0.032, "input_tokens": 48210, "output_tokens": 3120, "unpriced": false },
+  "timings": { "build_secs": 61, "verify_secs": 19, "review_secs": 4, "started_unix": 1766300001, "finished_unix": 1766300085 },
+  "attempts": [{ "attempt": 1, "outcome": "passed", "reason": null, "unix": 1766300085 }],
+  "created_unix": 1766300085 }
+```
+
+`diff.patch` is the brick's diff (cut at 512 KB, `truncated: true`); `README.md` is the same pack for
+people. Output tails and the patch pass through redaction; nothing in the pack holds a secret.
+
+### Commands
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `run_start` | `brick` (`1.1.1.1`) or `bricks` (a list of one in M8), `dry_run?` (bool), `by?` (default `user:local`) | Checks the start rules → `ok` with `run` (`RUN-0001`), then `run` (`change: "started"`), and while the brick moves: `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `run` (`change`), until the run waits at a gate or ends (`run` with `change: "finished"`). A brick that is `rework` in an earlier run that waits continues there instead of starting a run. `dry_run`: → `run_preflight` only, nothing written. A rule not met → `error` (`failed`, the reasons in `message`); one execution at a time per engine (`busy`); a brick of a person or below autonomy 2 → `not_allowed` |
+| `get_run` | `run?` (default the newest) | → `run` (`run: null` when there is none) (also while busy) |
+| `run_status` | `run?` | The same as `get_run` |
+| `list_runs` | | → `runs` (also while busy) |
+| `run_stop` | `run?` | → `ok` with `stopping` (true when it was running). The builder stops after its current step, a running check is stopped; the brick becomes `blocked` (`outcome: stopped`) and the run `stopped`. `retry_brick` goes on |
+| `get_brick_run` | `brick`, `run?` (default the newest run that has the brick) | → `brick_run` (also while busy) |
+| `decide_brick_gate` | `brick`, `gate` (`approve_before`, `review`), `decision` (`approve`, `send_back`, `cancel`), `comment?` (required for `send_back`), `by?`, `run?`, `continue?` (bool, default true) | → `brick_gate`. `approve` at `approve_before` starts the build; `approve` at `review` merges the brick into the run branch → `brick_state` `done` and `run`. `send_back` → `rework` with the comment as input to the next attempt, which starts at once with `continue`. `cancel` → `skipped`. A gate that isn't `awaiting` → `conflict`; `by` that isn't a person → `not_allowed` |
+| `send_back_brick` | `brick`, `note` (required), `run?`, `continue?` | From `in_review` or `blocked` → `rework` with the note → `ok`, then the next attempt's messages. From `in_review` it decides the open `review` gate exactly as `decide_brick_gate` `send_back` (the gate becomes `sent_back`, a `brick_gate` is sent, `by` is recorded); the two are the same action |
+| `retry_brick` | `brick`, `note?`, `run?` | From `blocked` or `rework`: a new attempt → `ok`, then its messages. Attempt numbers keep counting (the next is `attempt + 1`); `max_attempts` becomes `attempt + [run] max_attempts`, so the brick gets a full new set of attempts. A brick blocked by a touch-set, forbidden-path or secret finding (`violation: true`) restarts from the run branch: its brick branch is reset there, dropping the offending commits. A person's send-back that finds no attempt left adds one |
+| `skip_brick` | `brick`, `reason` (required), `run?` | From `ready`, `rework`, `blocked` or `in_review` → `skipped`; its worktrees are removed, its branch kept → `ok` and `brick_state` |
+| `approve_build_step` | `run`, `brick`, `id`, `decision` (`once`, `always`, `deny`), `feedback?` | Answers a `build_step` of kind `approval` → `ok` |
+| `get_evidence` | `brick`, `diff?` (bool: include `diff.patch`) | → `evidence` (also while busy) |
+| `list_review_queue` | | → `review_queue` (also while busy) |
+| `run_stage` | `stage: "build"`, `input: {"brick"}` | The same as `run_start` with the `stage_*` messages around it |
+
+`get_run`, `run_status`, `list_runs`, `get_brick_run`, `get_evidence`, `list_review_queue` and
+`decide_brick_gate` / `skip_brick` work while a chat request or another stage runs; `run_start`,
+`retry_brick`, `send_back_brick` and an approving `decide_brick_gate` that continues take the
+execution slot (`busy` while another brick runs in this engine; another process running the same
+run gives `busy` too).
+
+### Messages
+
+| `type` | Fields | When |
+|---|---|---|
+| `run` | `req?`, `run` (the run above, or `null`), `change?` (`started`, `waiting`, `finished`, `stopped`, `updated`) | Reply to `get_run` / `run_status`; also pushed when the run changes. Always the **full** run object (every field, every brick), never a partial one: replace what you have |
+| `runs` | `req`, `items`: `[{"id","status","bricks","cost_usd","started_unix","finished_unix"}]`, newest first | Reply to `list_runs` |
+| `run_preflight` | `req`, `ok`, `problems` (the start rules not met), `warnings`, `brick`, `builder`, `verifier` (as in the brick run), `gates`, `limits`, `checks` (`[{"id","kind","command"}]` layer 1 will run), `run_branch` | Reply to `run_start` with `dry_run` |
+| `brick_state` | `run`, `brick`, `from`, `to`, `attempt`, `reason?`, `unix` | Each transition |
+| `build_step` | `run`, `brick`, `attempt`, `step` (below) | Live builder progress |
+| `budget` | `run`, `brick`, `attempt`, `turns`, `max_turns`, `brick_usd`, `brick_cap_usd`, `run_usd`, `run_cap_usd`, `secs`, `max_secs`, `unpriced` | After each model call |
+| `check_result` | `run`, `brick`, `attempt`, `layer` (a string: `"self"` for the builder's self-check, `"1"` for verification), `check` (a check result) | Each check as it ends |
+| `verdict` | `run`, `brick`, `attempt`, `ok` (layer 1 and the review passed), `review` (the review, `skipped` when it didn't run), `next` (`in_review`, `done`, `rework`, `blocked`) | After verification |
+| `brick_gate` | `req?`, `run`, `brick`, `gate` (a B-gate above) | A B-gate opens or is decided |
+| `brick_run` | `req`, `run`, `brick` (the brick run), `contract` (the plan's brick node), `assignment` (MIMAR+ or `null`), `checks` (latest), `review`, `report`, `commits`, `context` | Reply to `get_brick_run` |
+| `evidence` | `req`, `brick`, `path`, `evidence` (the pack, or `null`), `files` (in the folder), `diff?` (text, with `diff: true`) | Reply to `get_evidence` |
+| `review_queue` | `req`, `items`: `[{"run","brick","title","gate","since_unix","same_model","risk","review_min","evidence","builder","verifier","attempt","cost_usd"}]` (`builder` and `verifier` as in the brick run), oldest first | Reply to `list_review_queue` |
+
+**A build step** (`step` in `build_step`; tool output tails at most 2000 chars, secrets hidden):
+
+```jsonc
+{ "kind": "tool", "id": "t3", "tool": "fs_edit", "subject": "src/auth/limit.rs", "phase": "end", "ok": true, "output": "Edited…" }
+{ "kind": "text", "text": "The limiter goes in its own module…" }        // the model's text of a turn, at most 2000 chars
+{ "kind": "commit", "sha": "9f3e1a27…", "message": "nasaq(1.1.1.1): add the limiter", "files": ["src/auth/limit.rs"] }
+{ "kind": "approval", "id": "a1", "tool": "shell_run", "subject": "cargo add governor", "reason": "runs a command" }
+{ "kind": "approval_decided", "id": "a1", "decision": "once" }       // once | always | deny: answered (here or elsewhere) or dropped (deny)
+{ "kind": "retry", "attempt": 1, "wait_secs": 2, "error": "rate limited" }
+{ "kind": "report", "report": { /* the completion report */ } }
+{ "kind": "limit", "limit": "turns", "used": 28, "max": 28 }
+{ "kind": "refused", "tool": "fs_write", "subject": "src/other.rs", "reason": "outside the brick's touch set" }
+```
+
+`phase` is `start` or `end` (`ok` and `output` only at the end); `refused` is a write the tool layer
+turned down (also sent as the tool's `end`).
+
+Errors use the usual codes: `failed` (a start rule not met, the reasons in `message`), `busy`,
+`not_allowed` (a B-gate decided by anything but a person; a brick of a person or below autonomy 2),
+`conflict` (a gate that isn't awaiting; a brick not in a state the command allows).
+
+Events in the folder's log: `run.started` (`run`, `bricks`, `branch`, `base`), `run.finished`
+(`run`, `status`, `cost_usd`), `run.stopped`, `brick.dispatched`, `brick.building`,
+`brick.verifying`, `brick.in_review`, `brick.done`, `brick.rework`, `brick.blocked`, `brick.skipped`
+(`run`, `brick`, `attempt`, `reason`), `brick.checkpoint` (`sha`, `files`), `brick.check` (`id`,
+`ok`), `brick.verdict` (`verdict`, `model`, `same_model`, `cost_usd`), `brick.merged` (`merge`,
+`branch`), `gate.opened` and `gate.decided` (`gate: "B"`, `kind`, `run`, `brick`, `decision`, `by`,
+`comment`), besides the role's `role.*` events for the review.
+
+In a terminal: `nasaq run <brick> [--dry-run] [--json]`, `nasaq run status [RUN] [--json]`,
+`nasaq run list`, `nasaq run stop [RUN]`; `nasaq brick show <brick> [--json]`,
+`nasaq brick retry <brick> [--note …]`, `nasaq brick skip <brick> --reason …`;
+`nasaq review` (the queue), `nasaq review <brick>` (the diff summary and evidence),
+`nasaq review <brick> --approve [--comment …]`, `nasaq review <brick> --send-back "<note>"`.
+
+```jsonl
+← {"cmd":"run_start","brick":"1.1.1.1","req":"r1"}
+→ {"type":"ok","req":"r1","run":"RUN-0001"}
+→ {"type":"run","change":"started","run":{"id":"RUN-0001","status":"running","mode":"single","bricks":[{"brick":"1.1.1.1","state":"ready","attempt":0}]}}
+→ {"type":"brick_state","run":"RUN-0001","brick":"1.1.1.1","from":"ready","to":"dispatched","attempt":1,"unix":1766300001}
+→ {"type":"brick_state","run":"RUN-0001","brick":"1.1.1.1","from":"dispatched","to":"building","attempt":1,"unix":1766300002}
+→ {"type":"build_step","run":"RUN-0001","brick":"1.1.1.1","attempt":1,"step":{"kind":"tool","id":"t1","tool":"fs_edit","subject":"src/lib.rs","phase":"end","ok":true,"output":"Edited src/lib.rs"}}
+→ {"type":"build_step","run":"RUN-0001","brick":"1.1.1.1","attempt":1,"step":{"kind":"commit","sha":"9f3e1a27","message":"nasaq(1.1.1.1): add the limiter","files":["src/lib.rs"]}}
+→ {"type":"budget","run":"RUN-0001","brick":"1.1.1.1","attempt":1,"turns":2,"max_turns":28,"brick_usd":0.004,"brick_cap_usd":3.0,"run_usd":0.004,"run_cap_usd":20,"secs":9,"max_secs":1800,"unpriced":false}
+→ {"type":"check_result","run":"RUN-0001","brick":"1.1.1.1","attempt":1,"layer":"self","check":{"id":"acceptance:1","kind":"acceptance","command":"cargo test","ok":true}}
+→ {"type":"brick_state","run":"RUN-0001","brick":"1.1.1.1","from":"building","to":"verifying","attempt":1,"unix":1766300040}
+→ {"type":"check_result","run":"RUN-0001","brick":"1.1.1.1","attempt":1,"layer":"1","check":{"id":"false_fix","kind":"false_fix","ok":true,"findings":[]}}
+→ {"type":"verdict","run":"RUN-0001","brick":"1.1.1.1","attempt":1,"ok":true,"review":{"verdict":"pass","model":"anthropic:claude-sonnet-5-5","same_model":false},"next":"in_review"}
+→ {"type":"brick_gate","run":"RUN-0001","brick":"1.1.1.1","gate":{"gate":"review","status":"awaiting","source":"risk","decisions":[]}}
+→ {"type":"run","change":"waiting","run":{"id":"RUN-0001","status":"waiting","waiting":[{"brick":"1.1.1.1","gate":"review"}]}}
+← {"cmd":"decide_brick_gate","brick":"1.1.1.1","gate":"review","decision":"approve","req":"r2"}
+→ {"type":"brick_gate","req":"r2","run":"RUN-0001","brick":"1.1.1.1","gate":{"gate":"review","status":"approved","decisions":[{"decision":"approve","by":"user:local"}]}}
+→ {"type":"brick_state","run":"RUN-0001","brick":"1.1.1.1","from":"in_review","to":"done","attempt":1,"unix":1766300100}
+→ {"type":"run","change":"finished","run":{"id":"RUN-0001","status":"done"}}
+```
+
+(The messages above are shortened; each carries every field in the tables.)
 
 ## Defaults and projects
 

@@ -168,6 +168,7 @@ impl Tool for Write {
             let raw = try_out!(arg_str(&args, "path"));
             let content = try_out!(arg_str(&args, "content"));
             let path = try_out!(ctx.resolve(raw).map_err(ToolOutput::err));
+            try_out!(ctx.check_write(&path).map_err(ToolOutput::err));
             let existed = path.exists();
             let mut bom = false;
             let mut content = content.to_string();
@@ -225,6 +226,7 @@ impl Tool for Edit {
             let new = try_out!(arg_str(&args, "new_text"));
             let replace_all = args["replace_all"].as_bool().unwrap_or(false);
             let path = try_out!(ctx.resolve(raw).map_err(ToolOutput::err));
+            try_out!(ctx.check_write(&path).map_err(ToolOutput::err));
             if !path.exists() {
                 return ToolOutput::err("file does not exist; create it with fs_write");
             }
@@ -273,6 +275,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ToolContext::new(dir.path()).unwrap();
         (dir, ctx)
+    }
+
+    #[tokio::test]
+    async fn a_write_scope_refuses_paths_outside_the_touch_set_and_nasaqs_records() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/other.rs"), "keep\n").unwrap();
+        let touches = crate::TouchSet::new(&["src/lib.rs".into(), "tests/**".into()]).unwrap();
+        let ctx = ToolContext::new(dir.path()).unwrap().with_write_scope(touches);
+        let ok = Write.execute(json!({"path": "src/lib.rs", "content": "x"}), &ctx).await;
+        assert!(!ok.is_error, "{}", ok.content);
+        let ok = Write.execute(json!({"path": "tests/a/b.rs", "content": "x"}), &ctx).await;
+        assert!(!ok.is_error, "{}", ok.content);
+        let out = Write.execute(json!({"path": "src/main.rs", "content": "x"}), &ctx).await;
+        assert!(out.is_error && out.content.contains("touch set"), "{}", out.content);
+        assert!(!dir.path().join("src/main.rs").exists());
+        Read.execute(json!({"path": "src/other.rs"}), &ctx).await;
+        let out = Edit.execute(json!({"path": "src/other.rs", "old_text": "keep", "new_text": "gone"}), &ctx).await;
+        assert!(out.is_error && out.content.contains("touch set"), "{}", out.content);
+        assert_eq!(std::fs::read_to_string(dir.path().join("src/other.rs")).unwrap(), "keep\n");
+        let wide = crate::TouchSet::new(&["**".into()]).unwrap();
+        let ctx = ToolContext::new(dir.path()).unwrap().with_write_scope(wide);
+        let out = Write.execute(json!({"path": ".nasaq/plans/gates.yaml", "content": "x"}), &ctx).await;
+        assert!(out.is_error && out.content.contains("own record"), "even `**` never covers gates: {}", out.content);
     }
 
     #[tokio::test]

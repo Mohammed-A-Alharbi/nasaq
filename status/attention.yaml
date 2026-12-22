@@ -344,3 +344,43 @@ items:
       you know, on a clean Windows 11 and an Ubuntu LTS machine.
     resolution: >-
       Folded into M11 on 2026-12-22. The reconcile, fast-lane and adoption flows run on fresh Windows and Ubuntu GitHub runners on every PR (apps/cli/tests/existing.rs); the clean-VM run with a real model is part of the M11 exit run.
+  - id: A25
+    kind: decision
+    priority: medium
+    status: resolved
+    title: "M8: brick branch names, run files left uncommitted, and the false-fix rules"
+    detail: >-
+      Defaults to confirm or change (ADR 0024). (1) A brick builds on nasaq/run-NNNN-<brick>, not
+      nasaq/run-NNNN/<brick> as execution.md planned: Git can't hold both nasaq/run-0001 and
+      nasaq/run-0001/1.1.1.1. (2) Run state and evidence (.nasaq/runs/, .nasaq/evidence/) are written
+      in your working tree and stay uncommitted until G4 (M10) commits them; brick branches stay
+      after merging. (3) Checkpoints commit only paths in the brick's touch set, so a command's
+      lock-file change is left out (a brick that adds a dependency must list the lock file). (4)
+      Tests weakened by deleting, removing, skipping or trivially true assertions fail the brick;
+      a rewritten expected value is left to the reviewer. (5) A draft brick counts as ready when the
+      Definition of Ready holds; the planner doesn't mark bricks ready.
+    resolution: >-
+      Accepted as built 2026-12-22 (ADR 0024). Lock files: a brick that adds a dependency lists its lock file in the touch set; the planner is told to do so.
+  - id: A26
+    kind: risk
+    priority: medium
+    status: resolved
+    title: "Planner acceptance checks that can't run"
+    detail: >-
+      In the real M8 run the planner wrote checks such as `cargo test; echo $?` (always exits 0 in
+      bash) and `git diff -U0 src/lib.rs | grep '^@@' shows hunks only inside mod tests` (not a
+      command). Verification runs checks as written, so such a brick can never pass and ends blocked
+      after its attempts. The planner's prompt or validator should reject checks like these (M10
+      planner work, or a validator rule); until then, look at a brick's checks at G1.
+    resolution: >-
+      Fixed 2026-12-22: validator rule E11 rejects a check that discards its exit status (`; echo $?`, `|| true`), so the planner revises it before G1; `review: …` checks go to the reviewer and are not run; the planner prompt says both, and tells bricks that add a dependency to list the lock file.
+  - id: A27
+    kind: action
+    priority: low
+    status: open
+    title: "Try nasaq run on a project of yours"
+    detail: >-
+      On a ready project: `nasaq run <brick> --dry-run`, then `nasaq run <brick>`, `nasaq review <brick>`
+      and `--approve` or `--send-back "…"`. The real run here built a small Rust brick on
+      claude-haiku-5-5 with a claude-sonnet-5-5 review for $0.015. Real models declined to weaken a test
+      when tempted, so the false-fix check was exercised only with the fake model (apps/cli/tests/run.rs).

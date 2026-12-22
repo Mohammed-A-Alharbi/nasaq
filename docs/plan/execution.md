@@ -216,7 +216,7 @@ rule E09 since M7). Changes become new bricks that `follow` them.
 |---|---|---|
 | Target (for example `main`) | The user's branch | The user |
 | `nasaq/run-NNNN` | The run's integration branch, from the target's HEAD at run start | Al-Munassiq |
-| `nasaq/run-NNNN/<brick-code>` | One brick's work, in its own worktree | Al-Munassiq for Al-Banna |
+| `nasaq/run-NNNN-<brick-code>` | One brick's work, in its own worktree (beside the run branch: Git can't hold `nasaq/run-NNNN` and `nasaq/run-NNNN/…` at once; ADR 0024) | Al-Munassiq for Al-Banna |
 
 - Bricks merge into the run branch with a merge commit that carries the brick code and evidence link.
 - The run branch is rebased or merged with the target before G4 if the target moved.
@@ -277,7 +277,7 @@ rule E09 since M7). Changes become new bricks that `follow` them.
 
 ## 9. Engine protocol (outline)
 
-The full section is written in [engine-protocol.md](engine-protocol.md) when M8 starts. Planned surface:
+The M8 part is written in [engine-protocol.md](engine-protocol.md#execution-al-banna-al-mudaqqiq); M9 and M10 extend it. Planned surface:
 
 | Command | Purpose |
 |---|---|

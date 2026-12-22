@@ -39,3 +39,4 @@ Name it `NNNN-short-title.md` with the next free number. Never renumber or delet
 | [0021](0021-routes-filled-from-connected-models.md) | Routes the user hasn't set are filled from the models they have | accepted |
 | [0022](0022-environment-storage-and-rules.md) | Environment plans, the step journal and G3: only the difference, resumable, never a silent downgrade | accepted |
 | [0023](0023-existing-projects-and-adoption.md) | Existing projects: reconcile, rules-first classification, a fast lane by policy, delta rules in the validator, adoption at G1 | accepted |
+| [0024](0024-execution-storage-worktrees-and-the-different-model-rule.md) | Execution: runs in `.nasaq/runs/`, a worktree and branch per brick, scoped checkpoints, deterministic false-fix checks, a review on a different model | accepted |

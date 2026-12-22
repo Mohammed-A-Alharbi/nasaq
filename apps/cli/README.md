@@ -460,11 +460,55 @@ FILE]` writes NASAQ's files, records G1 and commits only those files as a baseli
 hooks don't run, and your own uncommitted work is left alone). The environment is planned, not
 installed: `nasaq env apply` runs it after G3. `nasaq adopt cancel` drops the proposal.
 
+## Building bricks (Al-Banna, Al-Mudaqqiq)
+
+On a ready project (G1–G3 approved, the environment ready), NASAQ builds one brick at a time
+(execution.md, ADR 0024). The brick is built in its own Git worktree in NASAQ's data folder, on
+the branch `nasaq/run-NNNN-<brick>`, off a run branch `nasaq/run-NNNN` started at your `HEAD`.
+Your branch and working tree never move.
+
+```text
+nasaq run 1.1.1.1 --dry-run              # the start rules, the models, limits, gates and checks; writes nothing
+nasaq run 1.1.1.1                        # build, verify, review; waits at a gate or merges into the run branch
+nasaq run status [RUN-0001] | list | stop [RUN-0001]
+nasaq brick show 1.1.1.1 | retry 1.1.1.1 [--note "…"] | skip 1.1.1.1 --reason "…"
+nasaq review                             # the bricks waiting for you
+nasaq review 1.1.1.1                     # its diff summary, checks, the review and cost
+nasaq review 1.1.1.1 --approve [--comment "…"]   # merged into the run branch
+nasaq review 1.1.1.1 --send-back "Return 429, not 500"   # a new attempt with your note
+```
+
+- **The builder** runs on the brick's assigned model with its autonomy as the permission mode
+  (2 asks, 3–4 `auto`, never bypass). Its file tools refuse writes outside the brick's touch set and
+  to NASAQ's or Git's records; after each step what changed inside the touch set is committed
+  (`nasaq(<brick>): …`), anything else a command wrote is left out. It hands over with a report;
+  NASAQ then runs the acceptance checks itself (twice back to the builder at most).
+- **Limits** per attempt: turns (the brick's estimate × 1.5 + 5), cost (MIMAR+'s per-brick cap, else
+  three times the estimate, else $2) and time.
+- **Verification** runs in a clean checkout: every acceptance check, the project's checks, the touch
+  set, forbidden paths, a secret scan and a false-fix check (tests deleted, removed, skipped or made
+  trivially true). Then a review on a **different model** from the builder's. With only one model
+  connected the review still runs, and the brick waits for you.
+- **Evidence** is in `.nasaq/evidence/<brick>/` (`evidence.yaml`, `diff.patch`, `README.md`); runs in
+  `.nasaq/runs/`. Settings in `.nasaq/project.toml`:
+
+```toml
+[run]
+max_attempts = 3     # per brick, before it is blocked
+max_turns = 40       # default: from the brick's estimate
+brick_minutes = 30
+context_chars = 120000
+
+[verify]
+checks = ["cargo test"]   # default: the test commands adoption found
+timeout_secs = 600
+```
+
 ## Pipeline stages
 
-The pipeline turns a request into a ready project in stages (istilam, plan, assign, init; pipeline.md
-§3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it.
-`istilam`, `plan`, `assign` and `init` are built (`nasaq task`, `nasaq plan`, `nasaq assign` and `nasaq env apply` run them), and the `dummy`
+The pipeline turns a request into a ready project in stages (istilam, plan, assign, init), then builds
+it (build; pipeline.md §3.2). `nasaq stage list` shows them in order, what each reads and writes, and the gate after it.
+`istilam`, `plan`, `assign`, `init` and `build` are built (`nasaq task`, `nasaq plan`, `nasaq assign`, `nasaq env apply` and `nasaq run` run them), and the `dummy`
 test stage is there so the whole path can be tried now:
 
 ```text

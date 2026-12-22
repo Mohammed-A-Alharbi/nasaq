@@ -663,6 +663,8 @@ impl App {
                         StopReason::RepeatedFailure => {
                             self.say("Stopped: the same failing action repeated", pal.warning)
                         }
+                        // A chat sets no finish tool, cost cap or deadline.
+                        StopReason::Handover | StopReason::CostCap | StopReason::TimeLimit => {}
                     }
                 }
                 AgentEvent::Usage { usage } => {

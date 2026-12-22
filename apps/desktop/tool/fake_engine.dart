@@ -48,7 +48,14 @@
 // feature whose flow stops at G1 for a conflict; the gates carry their deltas.
 // FAKE_NASAQ_ADOPT=1: the folder isn't a NASAQ project yet and can be adopted
 // (FAKE_NASAQ_ADOPT_CONFLICT=1: the repository changes after the first discovery).
-// All are kept in memory (tool/fake_existing.dart, tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
+// The execution commands (`run_start`, `get_run`, `run_status`, `list_runs`, `run_stop`,
+// `get_brick_run`, `decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick`,
+// `approve_build_step`, `get_evidence`, `list_review_queue`) build one brick at a time with live
+// steps: 0.1.1.1 passes and waits for review, 1.1.1.1 is caught as a false fix then passes,
+// 1.2.1.1 fails its check, is blocked by the secret scan and passes on retry, 1.1.2.1 waits at
+// approve_before and asks before a command (FAKE_NASAQ_ONE_MODEL=1: one model is connected, so
+// every review runs on the builder's model and raises the gate).
+// All are kept in memory (tool/fake_execution.dart, tool/fake_existing.dart, tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
 // tool/fake_env.dart; the desktop tests use the same code).
 
 import 'dart:async';
@@ -57,6 +64,7 @@ import 'dart:io';
 
 import 'fake_assign.dart';
 import 'fake_env.dart';
+import 'fake_execution.dart';
 import 'fake_existing.dart';
 import 'fake_planning.dart';
 import 'fake_requests.dart';
@@ -227,6 +235,11 @@ class FakeServer {
         ..adopted = Platform.environment['FAKE_NASAQ_ADOPT'] != '1'
         ..changeAfterDiscover = Platform.environment['FAKE_NASAQ_ADOPT_CONFLICT'] == '1'
         ..seed();
+
+  /// One brick at a time, built and verified (M8).
+  late final execution = FakeExecution(emit: emit, record: record)
+    ..stepDelay = const Duration(milliseconds: 700)
+    ..singleModel = Platform.environment['FAKE_NASAQ_ONE_MODEL'] == '1';
 
   static String _newId() {
     final r = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
@@ -587,6 +600,16 @@ class FakeServer {
           err('a stage is already running', 'busy');
           break;
         }
+        // Al-Banna runs as `run_start` does, on the brick in `input`.
+        if (stage == 'build') {
+          final input = c['input'] is Map ? (c['input'] as Map).cast<String, Object?>() : const <String, Object?>{};
+          final r = execution.answer('run_start', input, req)!;
+          emit({
+            for (final e in r.entries)
+              if (e.value != null || e.key != 'req') e.key: e.value,
+          });
+          break;
+        }
         // Al-Muassis runs as `env_apply` does.
         if (stage == 'init') {
           final r = environment.answer('env_apply', const {}, req)!;
@@ -816,6 +839,7 @@ class FakeServer {
           requests.beforeSubmit();
         }
         final reply =
+            execution.answer(cmd, fields, req) ??
             existing.answer(cmd, fields, req) ??
             existing.decorate(
               requests.answer(cmd, fields, req) ??
@@ -2102,6 +2126,14 @@ const _stages = [
     'consumes': ['mimar-plus.yaml'],
     'produces': ['env.toml', 'env.lock'],
     'gate': 'G3',
+    'available': true,
+  },
+  {
+    'id': 'build',
+    'title': 'Al-Banna (build)',
+    'consumes': ['mimar-plus.yaml', 'env.lock'],
+    'produces': ['evidence.yaml'],
+    'gate': null,
     'available': true,
   },
 ];

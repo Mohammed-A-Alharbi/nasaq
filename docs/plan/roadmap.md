@@ -15,7 +15,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M5 Al-Muwazzi and MIMAR+](#m5-al-muwazzi-and-mimar) | L5 | 7/7 |
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 9/10 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 5/5 |
-| [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 3/10 |
+| [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 10/10 |
 | [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 0/7 |
 | [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 0/5 |
 | [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 0/5 |
@@ -23,6 +23,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 ## Needs the owner
 
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
+- **A27** Try nasaq run on a project of yours (Action, Low priority)
 
 ## F Foundations
 
@@ -206,13 +207,13 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Agent loop: tools, approvals, retries, repeated-failure breaker | From the parked execution prototype; becomes the builder loop |
 | ✅ done | Built-in tools: fs_read/write/edit, search_glob/grep, shell_run, todo_write | From the parked execution prototype; becomes the builder loop |
 | ✅ done | Policy engine: plan/ask/auto, .nasaq/policy.toml, command splitting | From the parked execution prototype; becomes the builder loop |
-| ⚪ to do | nasaq-banna and nasaq-mudaqqiq crates, stage build, hardened agent runtime |  |
-| ⚪ to do | Worktree per brick, context pack, touch-set enforcement, autonomy to permission mode |  |
-| ⚪ to do | Per-brick limits, checkpoint commits, structured completion report |  |
-| ⚪ to do | Verification: clean checkout, acceptance and project checks, touch-set check, secret scan |  |
-| ⚪ to do | Model review on a different model (enforced); same-model reviews raise the gate |  |
-| ⚪ to do | Evidence pack, brick states and B-gates (review, approve_before) |  |
-| ⚪ to do | nasaq run / brick show / review, engine protocol, desktop brick panel and review card |  |
+| ✅ done | nasaq-banna and nasaq-mudaqqiq crates, stage build, hardened agent runtime | Both at L7 (ADR 0024); the runtime gains a finish tool, cost and time limits, an after-step hook; the build stage is listed after init |
+| ✅ done | Worktree per brick, context pack, touch-set enforcement, autonomy to permission mode | Worktrees in the data folder on nasaq/run-NNNN-<brick>; the file tools refuse writes outside the touch set; checkpoints commit only touch-set paths; 2 asks, 3-4 auto |
+| ✅ done | Per-brick limits, checkpoint commits, structured completion report | Turns, cost and minutes per attempt; brick_report checked against the banna role schema, then a self-check |
+| ✅ done | Verification: clean checkout, acceptance and project checks, touch-set check, secret scan | Plus forbidden paths, diff size and a deterministic false-fix check (tests deleted, removed, skipped or trivially true) |
+| ✅ done | Model review on a different model (enforced); same-model reviews raise the gate | Checked before and after the call; one model: the review runs and a review gate opens (source same_model) |
+| ✅ done | Evidence pack, brick states and B-gates (review, approve_before) | .nasaq/evidence/<brick>/, .nasaq/runs/RUN-NNNN/run.yaml, bricks.yaml laid over the plan; only user:* decides B-gates; approving merges into the run branch |
+| ✅ done | nasaq run / brick show / review, engine protocol, desktop brick panel and review card | CLI, engine-protocol.md Execution section, e2e over serve --stdio (apps/cli/tests/run.rs), desktop Run view, review card, evidence and Board run card; a real run on Haiku with a Sonnet review. The Linux exit check runs in CI |
 
 ## M9 Execution: Al-Munassiq, waves and parallel builders
 

@@ -26,12 +26,15 @@ const _sideBySide = 900.0;
 /// picker shows older revisions read-only; *Compare* diffs any two. Everything is the engine's: this
 /// view sends commands and draws replies.
 class PlanView extends StatefulWidget {
-  const PlanView({super.key, required this.session, this.onOpenRequest, this.onOpenAssign});
+  const PlanView({super.key, required this.session, this.onOpenRequest, this.onOpenAssign, this.onOpenRun});
   final WorkspaceSession session;
   final ValueChanged<String>? onOpenRequest;
 
   /// Opens the Assignment view (after G1 is approved).
   final VoidCallback? onOpenAssign;
+
+  /// Opens the Run view at a brick: to build it, or to follow its build.
+  final ValueChanged<String>? onOpenRun;
 
   @override
   State<PlanView> createState() => _PlanViewState();
@@ -494,6 +497,7 @@ class _PlanViewState extends State<PlanView> {
               readOnly: readOnly,
               onSelect: (c) => setState(() => _selected = c),
               onAsk: _ask,
+              onOpenRun: widget.onOpenRun,
             ),
     );
     if (width < _sideBySide) {

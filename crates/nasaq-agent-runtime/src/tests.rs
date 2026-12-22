@@ -70,8 +70,15 @@ impl AgentIo for TestIo {
 }
 
 fn agent(dir: &tempfile::TempDir, mode: Mode, replies: Vec<Vec<StreamEvent>>) -> Agent<Scripted> {
-    let cfg =
-        AgentConfig { model: "test".into(), max_tokens: 100, max_turns: 10, system: "sys".into(), tools_enabled: true };
+    let cfg = AgentConfig {
+        model: "test".into(),
+        max_tokens: 100,
+        max_turns: 10,
+        system: "sys".into(),
+        tools_enabled: true,
+        finish_tool: None,
+        limits: Limits::default(),
+    };
     Agent::new(Scripted::new(replies), cfg, Policy::defaults(mode), ToolContext::new(dir.path()).unwrap())
 }
 
@@ -223,4 +230,76 @@ async fn each_step_is_checkpointed_and_a_resumed_request_keeps_turns_alternating
     let roles: Vec<Role> = b.messages.iter().map(|m| m.role).collect();
     assert_eq!(roles, [Role::User, Role::Assistant, Role::User, Role::Assistant]);
     assert!(matches!(b.messages[2].parts.last(), Some(Part::Text { text }) if text == "continue"));
+}
+
+/// A finish tool that accepts any object with a `summary`.
+struct Report;
+
+impl Tool for Report {
+    fn spec(&self) -> nasaq_domain::ToolSpec {
+        nasaq_domain::ToolSpec {
+            name: "brick_report".into(),
+            description: "hand over".into(),
+            input_schema: json!({"type": "object"}),
+        }
+    }
+    fn capability(&self) -> Capability {
+        Capability::Read
+    }
+    fn subject(&self, _args: &Value, _ctx: &ToolContext) -> Subject {
+        Subject::None
+    }
+    fn execute<'a>(&'a self, args: Value, _ctx: &'a ToolContext) -> BoxFuture<'a, ToolOutput> {
+        Box::pin(async move {
+            if args.get("summary").is_some() { ToolOutput::ok("received") } else { ToolOutput::err("needs summary") }
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_finish_tool_ends_the_run_only_when_it_accepts_the_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = agent(
+        &dir,
+        Mode::Auto,
+        vec![
+            vec![call("c1", "brick_report", json!({}))],
+            vec![call("c2", "brick_report", json!({"summary": "done"}))],
+            vec![say("never reached")],
+        ],
+    );
+    a.cfg.finish_tool = Some("brick_report".into());
+    a.add_tool(Box::new(Report));
+    let mut io = TestIo::answering(vec![]);
+    assert_eq!(a.run("build it", &mut io).await.unwrap(), StopReason::Handover);
+    assert_eq!(a.turns, 2);
+    assert_eq!(a.model.requests.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn the_cost_cap_and_the_deadline_stop_before_the_next_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let step = || {
+        vec![
+            call("c", "fs_write", json!({"path": "a.txt", "content": "a"})),
+            StreamEvent::Usage { usage: Usage { input_tokens: 1_000_000, output_tokens: 0, ..Usage::default() } },
+        ]
+    };
+    let mut a = agent(&dir, Mode::Auto, vec![step(), step(), step()]);
+    a.cfg.limits.price = Some(nasaq_providers::Price {
+        input: 1.0,
+        output: 5.0,
+        cached_input: None,
+        cache_write_input: None,
+        long_context: None,
+    });
+    a.cfg.limits.max_cost_usd = Some(1.5);
+    let mut io = TestIo::answering(vec![]);
+    assert_eq!(a.run("go", &mut io).await.unwrap(), StopReason::CostCap);
+    assert!((a.cost_usd - 2.0).abs() < 1e-9, "{}", a.cost_usd);
+
+    let mut b = agent(&dir, Mode::Auto, vec![]);
+    b.cfg.limits.deadline = Some(std::time::Instant::now());
+    assert_eq!(b.run("go", &mut TestIo::answering(vec![])).await.unwrap(), StopReason::TimeLimit);
+    assert_eq!(b.turns, 0);
 }

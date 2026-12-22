@@ -1,0 +1,151 @@
+//! Al-Banna, the builder, and the `build` stage (execution.md §3.2, §4–§6; ADR 0024).
+//!
+//! One brick at a time (M8, `mode: single`): [`Exec::start`] checks the start rules, opens a run
+//! (`.nasaq/runs/RUN-NNNN/`, [`run`]) with its branch `nasaq/run-NNNN`, and [`Exec::advance`] moves
+//! the brick through `ready → dispatched → building → verifying → in_review → done` (or `rework`,
+//! `blocked`): a Git worktree on `nasaq/run-NNNN-<brick>` ([`git`]), a context pack built by code
+//! ([`context`]), the builder's agent loop with the brick's write scope, limits and checkpoint
+//! commits ([`builder`]), verification through Al-Mudaqqiq in a clean checkout ([`verify`]), the
+//! B-gates and the merge into the run branch. Models, approvals, the project snapshot and live
+//! messages come from the application through [`ExecHost`].
+
+pub mod builder;
+pub mod context;
+pub mod engine;
+pub mod git;
+pub mod run;
+pub mod settings;
+pub mod stage;
+pub mod verify;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use futures_util::future::BoxFuture;
+use nasaq_agent_runtime::{Approval, ApprovalRequest, Model};
+use nasaq_domain::NewEvent;
+use nasaq_intake::state::ProjectState;
+use nasaq_policy::{Mode, Policy};
+use nasaq_providers::Price;
+use serde_json::Value;
+
+pub use engine::{Decide, Exec, Preflight, StartOptions};
+pub use run::{BrickRun, BrickState, Run, RunStatus, RunStore};
+
+/// Why an execution command failed. [`ExecError::code`] is the protocol's error code.
+#[derive(Debug, thiserror::Error)]
+pub enum ExecError {
+    #[error("{path}: {source}")]
+    Io { path: PathBuf, source: std::io::Error },
+    #[error("{path}: {message}")]
+    Parse { path: PathBuf, message: String },
+    #[error(transparent)]
+    Storage(#[from] nasaq_storage::StorageError),
+    #[error(transparent)]
+    Mimar(#[from] nasaq_mimar::MimarError),
+    #[error(transparent)]
+    Verify(#[from] nasaq_mudaqqiq::VerifyError),
+    #[error("{0}")]
+    Git(String),
+    /// A start rule isn't met (the reasons, one per line).
+    #[error("{0}")]
+    Failed(String),
+    #[error("{0}")]
+    Busy(String),
+    #[error("{0}")]
+    NotAllowed(String),
+    #[error("{0}")]
+    Conflict(String),
+    #[error("no run {0}")]
+    NoRun(String),
+    #[error("{0}")]
+    Model(String),
+}
+
+impl ExecError {
+    /// An I/O error on `path`.
+    pub fn io(path: &Path, source: std::io::Error) -> Self {
+        Self::Io { path: path.to_path_buf(), source }
+    }
+
+    /// The protocol's error code: `failed`, `busy`, `not_allowed` or `conflict`.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Busy(_) => "busy",
+            Self::NotAllowed(_) => "not_allowed",
+            Self::Conflict(_) => "conflict",
+            _ => "failed",
+        }
+    }
+}
+
+/// A connected model for the builder.
+#[derive(Clone)]
+pub struct BuilderModel {
+    pub model: Arc<dyn Model>,
+    /// The id sent to the provider.
+    pub id: String,
+    /// Its price, to meter the cost cap (`None`: unpriced, the cap can't be enforced).
+    pub price: Option<Price>,
+}
+
+/// The reviewer's structured answer.
+#[derive(Debug, Clone)]
+pub struct ReviewAnswer {
+    pub output: Value,
+    /// The model that answered (`provider:model`).
+    pub model: String,
+    pub cost_usd: Option<f64>,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+/// What the application gives execution: models, the project's state, policy, approvals, and
+/// where live messages and events go.
+pub trait ExecHost: Send + Sync {
+    /// The project's state now (reconcile).
+    fn snapshot<'a>(&'a self, root: &'a Path) -> BoxFuture<'a, Result<ProjectState, String>>;
+
+    /// Connects `binding` (`provider:model`) for the builder.
+    fn connect<'a>(&'a self, binding: &'a str) -> BoxFuture<'a, Result<BuilderModel, String>>;
+
+    /// Runs the `mudaqqiq` role on `binding` with `input`.
+    fn review<'a>(
+        &'a self,
+        root: &'a Path,
+        binding: &'a str,
+        input: String,
+    ) -> BoxFuture<'a, Result<ReviewAnswer, String>>;
+
+    /// The connected models, `provider:model`, in route order (to find a reviewer).
+    fn models(&self, root: &Path) -> Vec<String>;
+
+    /// The project's permission policy in `mode`.
+    fn policy(&self, root: &Path, mode: Mode) -> Result<Policy, String>;
+
+    /// A live protocol message.
+    fn emit(&self, msg: Value);
+
+    /// An event for the project's log.
+    fn log(&self, root: &Path, ev: NewEvent);
+
+    /// Asks a person to approve a builder's action in `ask` mode (`id` names the request).
+    fn approve<'a>(
+        &'a self,
+        run: &'a str,
+        brick: &'a str,
+        id: &'a str,
+        req: &'a ApprovalRequest,
+    ) -> BoxFuture<'a, Approval>;
+
+    /// Capability tools' broker for the builder (`None`: local tools only).
+    fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
+        None
+    }
+}
+
+/// `<data>/worktrees/<project-key>/`: where a project's brick worktrees live.
+pub fn worktrees_dir(root: &Path) -> Result<PathBuf, ExecError> {
+    let data = nasaq_platform::paths::data_dir().map_err(|e| ExecError::Git(e.to_string()))?;
+    Ok(data.join("worktrees").join(nasaq_projects::key(root)))
+}

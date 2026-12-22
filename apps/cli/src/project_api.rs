@@ -256,6 +256,8 @@ pub struct Live {
     subscription: Mutex<Option<AbortHandle>>,
     stage_running: Arc<AtomicBool>,
     role_running: Arc<AtomicBool>,
+    /// Execution: the brick being built and the builder's actions waiting for a person.
+    exec: Arc<crate::exec::Slot>,
     http: reqwest::Client,
 }
 
@@ -274,6 +276,7 @@ impl Live {
             subscription: Mutex::new(None),
             stage_running: Arc::new(AtomicBool::new(false)),
             role_running: Arc::new(AtomicBool::new(false)),
+            exec: Arc::new(crate::exec::Slot::default()),
             http,
         }
     }
@@ -392,8 +395,11 @@ impl Live {
     /// then the `stage_*` messages follow.
     pub fn run_stage(&self, stage: &str, input: Value, req: &Value) -> Result<()> {
         // `init` reports its steps as `env_step` messages, as with `env_apply`.
+        let emit = self.emit;
+        let host = crate::exec::AppExec::serve(&self.http, Arc::new(emit), self.exec.clone());
         let pipeline = pipeline(&self.root, &self.http)
-            .replace(Arc::new(crate::muassis::stage(&self.http, Some(Arc::new(self.emit)))));
+            .replace(Arc::new(crate::muassis::stage(&self.http, Some(Arc::new(self.emit)))))
+            .replace(Arc::new(nasaq_banna::stage::Banna { host }));
         pipeline.runnable(stage)?;
         if self.stage_running.swap(true, Ordering::SeqCst) {
             let mut busy = json!({ "type": "error", "code": "busy", "message": "a stage is already running" });
@@ -452,6 +458,10 @@ impl Live {
         }
         let env = crate::existing::api::Env { root, emit: self.emit, http: &self.http, running: &self.stage_running };
         if let Some(r) = crate::existing::api::handle(&env, cmd) {
+            return Some(r);
+        }
+        let env = crate::exec::api::Env { root, emit: self.emit, http: &self.http, slot: &self.exec };
+        if let Some(r) = crate::exec::api::handle(&env, cmd) {
             return Some(r);
         }
         Some(match cmd["cmd"].as_str()? {

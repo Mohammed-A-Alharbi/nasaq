@@ -175,13 +175,13 @@ milestones:
       - { title: "Agent loop: tools, approvals, retries, repeated-failure breaker", status: done, note: "From the parked execution prototype; becomes the builder loop" }
       - { title: "Built-in tools: fs_read/write/edit, search_glob/grep, shell_run, todo_write", status: done, note: "From the parked execution prototype; becomes the builder loop" }
       - { title: "Policy engine: plan/ask/auto, .nasaq/policy.toml, command splitting", status: done, note: "From the parked execution prototype; becomes the builder loop" }
-      - { title: "nasaq-banna and nasaq-mudaqqiq crates, stage build, hardened agent runtime", status: todo }
-      - { title: "Worktree per brick, context pack, touch-set enforcement, autonomy to permission mode", status: todo }
-      - { title: "Per-brick limits, checkpoint commits, structured completion report", status: todo }
-      - { title: "Verification: clean checkout, acceptance and project checks, touch-set check, secret scan", status: todo }
-      - { title: "Model review on a different model (enforced); same-model reviews raise the gate", status: todo }
-      - { title: "Evidence pack, brick states and B-gates (review, approve_before)", status: todo }
-      - { title: "nasaq run / brick show / review, engine protocol, desktop brick panel and review card", status: todo }
+      - { title: "nasaq-banna and nasaq-mudaqqiq crates, stage build, hardened agent runtime", status: done, note: "Both at L7 (ADR 0024); the runtime gains a finish tool, cost and time limits, an after-step hook; the build stage is listed after init" }
+      - { title: "Worktree per brick, context pack, touch-set enforcement, autonomy to permission mode", status: done, note: "Worktrees in the data folder on nasaq/run-NNNN-<brick>; the file tools refuse writes outside the touch set; checkpoints commit only touch-set paths; 2 asks, 3-4 auto" }
+      - { title: "Per-brick limits, checkpoint commits, structured completion report", status: done, note: "Turns, cost and minutes per attempt; brick_report checked against the banna role schema, then a self-check" }
+      - { title: "Verification: clean checkout, acceptance and project checks, touch-set check, secret scan", status: done, note: "Plus forbidden paths, diff size and a deterministic false-fix check (tests deleted, removed, skipped or trivially true)" }
+      - { title: "Model review on a different model (enforced); same-model reviews raise the gate", status: done, note: "Checked before and after the call; one model: the review runs and a review gate opens (source same_model)" }
+      - { title: "Evidence pack, brick states and B-gates (review, approve_before)", status: done, note: ".nasaq/evidence/<brick>/, .nasaq/runs/RUN-NNNN/run.yaml, bricks.yaml laid over the plan; only user:* decides B-gates; approving merges into the run branch" }
+      - { title: "nasaq run / brick show / review, engine protocol, desktop brick panel and review card", status: done, note: "CLI, engine-protocol.md Execution section, e2e over serve --stdio (apps/cli/tests/run.rs), desktop Run view, review card, evidence and Board run card; a real run on Haiku with a Sonnet review. The Linux exit check runs in CI" }
 
   - id: M9
     title: "Execution: Al-Munassiq, waves and parallel builders"

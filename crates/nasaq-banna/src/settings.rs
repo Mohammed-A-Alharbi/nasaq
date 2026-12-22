@@ -1,0 +1,198 @@
+//! A brick's settings for a run: limits (execution.md §3.2), the permission mode from its
+//! autonomy, its B-gates (mimar.md §4) and the project's checks. `.nasaq/project.toml`:
+//!
+//! ```toml
+//! [run]
+//! max_attempts = 3      # attempts per brick before it is blocked
+//! max_turns = 40        # model calls per attempt (default: ai_turns × 1.5 + 5, 10 to 150)
+//! brick_minutes = 30    # wall clock per attempt
+//! context_chars = 120000
+//!
+//! [verify]
+//! checks = ["cargo test"]   # the project's checks (default: what adoption discovered)
+//! timeout_secs = 600
+//! ```
+
+use std::path::Path;
+
+use nasaq_mimar::{Gate as PlanGate, Node, Risk};
+use nasaq_policy::Mode;
+
+use crate::run::{Gate, GateKind, GateSource, GateStatus, Limits};
+
+/// The `[run]` and `[verify]` settings.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    pub max_attempts: u32,
+    pub max_turns: Option<u32>,
+    pub brick_minutes: u32,
+    pub context_chars: usize,
+    pub checks: Vec<String>,
+    pub timeout_secs: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            max_attempts: 3,
+            max_turns: None,
+            brick_minutes: 30,
+            context_chars: 120_000,
+            checks: Vec::new(),
+            timeout_secs: nasaq_mudaqqiq::command::DEFAULT_TIMEOUT_SECS,
+        }
+    }
+}
+
+/// The settings of the project at `root`.
+pub fn load(root: &Path) -> Settings {
+    let mut s = Settings::default();
+    let table: toml::Table = std::fs::read_to_string(root.join(".nasaq").join("project.toml"))
+        .ok()
+        .and_then(|t| toml::from_str(&t).ok())
+        .unwrap_or_default();
+    let int = |sec: &str, key: &str| table.get(sec).and_then(|t| t.get(key)).and_then(|v| v.as_integer());
+    if let Some(v) = int("run", "max_attempts") {
+        s.max_attempts = v.clamp(1, 10) as u32;
+    }
+    s.max_turns = int("run", "max_turns").map(|v| v.clamp(1, 500) as u32);
+    if let Some(v) = int("run", "brick_minutes") {
+        s.brick_minutes = v.clamp(1, 24 * 60) as u32;
+    }
+    if let Some(v) = int("run", "context_chars") {
+        s.context_chars = v.clamp(10_000, 2_000_000) as usize;
+    }
+    if let Some(v) = int("verify", "timeout_secs") {
+        s.timeout_secs = v.clamp(5, 7200) as u64;
+    }
+    match table.get("verify").and_then(|t| t.get("checks")).and_then(|v| v.as_array()) {
+        Some(list) => s.checks = list.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
+        None => s.checks = discovered_checks(root),
+    }
+    s
+}
+
+/// The test commands adoption discovered (`.nasaq/adopt/discovery.yaml`).
+fn discovered_checks(root: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(root.join(".nasaq").join("adopt").join("discovery.yaml")) else {
+        return Vec::new();
+    };
+    let v: serde_yaml::Value = serde_yaml::from_str(&text).unwrap_or_default();
+    v.get("test_commands")
+        .and_then(|t| t.as_sequence())
+        .map(|s| s.iter().filter_map(|c| c.get("command").and_then(|c| c.as_str()).map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+/// A brick's limits per attempt: turns from its estimate with a margin, the per-brick cost cap
+/// (else three times its estimate, else $2), minutes from the settings.
+pub fn limits(brick: &Node, estimate_usd: Option<f64>, per_brick_cap: Option<f64>, s: &Settings) -> Limits {
+    let turns = s.max_turns.unwrap_or_else(|| {
+        let est = brick.estimate.as_ref().map(|e| e.ai_turns).unwrap_or(20);
+        ((est as f64 * 1.5).ceil() as u32 + 5).clamp(10, 150)
+    });
+    let cost_usd = per_brick_cap.or(estimate_usd.map(|e| (e * 3.0).max(0.25))).unwrap_or(2.0);
+    Limits { turns, cost_usd, minutes: s.brick_minutes }
+}
+
+/// The permission mode for an autonomy level (mimar.md §4): 2 asks, 3 and 4 run in `auto`; below
+/// 2 an agent doesn't build (`None`). Never `bypass`.
+pub fn mode(autonomy: u8) -> Option<Mode> {
+    match autonomy {
+        0 | 1 => None,
+        2 => Some(Mode::Ask),
+        _ => Some(Mode::Auto),
+    }
+}
+
+/// A brick's B-gates: its `human_gate`, raised to its risk's minimum. `approve_after` (M10) is
+/// opened as `review` for now.
+pub fn gates(brick: &Node) -> Vec<Gate> {
+    let mut out: Vec<Gate> = Vec::new();
+    let mut add = |kind: GateKind, source: GateSource, reason: Option<String>| {
+        if !out.iter().any(|g| g.gate == kind) {
+            out.push(Gate { gate: kind, status: GateStatus::Pending, source, reason, decisions: Vec::new() });
+        }
+    };
+    if let Some(g) = &brick.human_gate {
+        if g.has(PlanGate::ApproveBefore) {
+            add(GateKind::ApproveBefore, GateSource::Plan, None);
+        }
+        if g.has(PlanGate::Review) {
+            add(GateKind::Review, GateSource::Plan, None);
+        }
+        if g.has(PlanGate::ApproveAfter) {
+            add(
+                GateKind::Review,
+                GateSource::Plan,
+                Some("approve_after comes with delivery (M10); reviewed before merge for now".into()),
+            );
+        }
+    }
+    match brick.risk {
+        Some(Risk::Medium) => add(GateKind::Review, GateSource::Risk, Some("medium risk: a person reviews it".into())),
+        Some(Risk::High) => {
+            add(GateKind::ApproveBefore, GateSource::Risk, Some("high risk: a person approves the start".into()));
+            add(GateKind::Review, GateSource::Risk, Some("high risk: a person reviews it".into()));
+        }
+        Some(Risk::Critical) => {
+            add(GateKind::ApproveBefore, GateSource::Risk, Some("critical risk: a person approves the start".into()));
+            add(GateKind::Review, GateSource::Risk, Some("critical risk: a person reviews it before merge".into()));
+        }
+        _ => {}
+    }
+    out.sort_by_key(|g| g.gate == GateKind::Review);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nasaq_mimar::{Estimate, Gates, NodeType};
+
+    fn brick(risk: Risk, gate: Vec<PlanGate>) -> Node {
+        let mut b = Node::new("1.1.1.1", NodeType::Brick, "B");
+        b.risk = Some(risk);
+        b.human_gate = Some(Gates(gate));
+        b.estimate =
+            Some(Estimate { ai_turns: 10, review_min: 5, human_hours: 0.0, confidence: nasaq_mimar::Confidence::High });
+        b
+    }
+
+    #[test]
+    fn gates_are_never_below_the_risks_minimum() {
+        assert!(gates(&brick(Risk::Low, vec![PlanGate::None])).is_empty());
+        let g = gates(&brick(Risk::Low, vec![PlanGate::Review]));
+        assert_eq!((g.len(), g[0].source), (1, GateSource::Plan));
+        let g = gates(&brick(Risk::Medium, vec![PlanGate::None]));
+        assert_eq!((g[0].gate, g[0].source), (GateKind::Review, GateSource::Risk));
+        let g: Vec<_> = gates(&brick(Risk::High, vec![PlanGate::None])).iter().map(|g| g.gate).collect();
+        assert_eq!(g, [GateKind::ApproveBefore, GateKind::Review]);
+    }
+
+    #[test]
+    fn limits_and_modes() {
+        let b = brick(Risk::Low, vec![]);
+        let l = limits(&b, Some(0.1), None, &Settings::default());
+        assert_eq!((l.turns, l.minutes), (20, 30));
+        assert!((l.cost_usd - 0.3).abs() < 1e-9);
+        assert_eq!(limits(&b, None, Some(3.0), &Settings::default()).cost_usd, 3.0);
+        assert_eq!(mode(1), None);
+        assert_eq!(mode(2), Some(Mode::Ask));
+        assert_eq!(mode(4), Some(Mode::Auto));
+    }
+
+    #[test]
+    fn project_settings_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".nasaq")).unwrap();
+        std::fs::write(
+            dir.path().join(".nasaq/project.toml"),
+            "[run]\nmax_attempts = 2\nbrick_minutes = 5\n[verify]\nchecks = [\"cargo test\"]\ntimeout_secs = 60\n",
+        )
+        .unwrap();
+        let s = load(dir.path());
+        assert_eq!((s.max_attempts, s.brick_minutes, s.timeout_secs), (2, 5, 60));
+        assert_eq!(s.checks, ["cargo test"]);
+    }
+}

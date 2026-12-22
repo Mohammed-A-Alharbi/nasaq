@@ -6,6 +6,7 @@ mod capabilities;
 mod chat;
 mod config;
 mod daemon;
+mod exec;
 mod existing;
 mod files_api;
 mod hiraf;
@@ -248,6 +249,16 @@ enum Command {
     /// The project's history: plan revisions, gate decisions, assignments, environment plans and
     /// flows with their causes; what it looked like at a moment; compare revisions; filter facets.
     History(existing::cli::HistoryArgs),
+    /// Build one brick with Al-Banna in its own Git worktree, verify it with Al-Mudaqqiq (checks
+    /// in a clean checkout, a review on another model) and merge it into the run branch once its
+    /// gates pass; `status`, `list` and `stop` for runs.
+    Run(exec::cli::RunArgs),
+    /// A brick in its run: show it, retry a blocked one, or skip it.
+    #[command(subcommand)]
+    Brick(exec::cli::BrickCmd),
+    /// The bricks waiting for you; a brick's evidence; approve it (merged into the run branch) or
+    /// send it back with a note.
+    Review(exec::cli::ReviewArgs),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -691,6 +702,9 @@ async fn run() -> Result<()> {
         }
         Some(Command::Adopt(args)) => Box::pin(existing::cli::adopt_cmd(&http, args)).await,
         Some(Command::History(args)) => existing::cli::history_cmd(args),
+        Some(Command::Run(args)) => Box::pin(exec::cli::run_cmd(&http, args)).await,
+        Some(Command::Brick(cmd)) => Box::pin(exec::cli::brick_cmd(&http, cmd)).await,
+        Some(Command::Review(args)) => Box::pin(exec::cli::review_cmd(&http, args)).await,
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
         Some(Command::Setup { json, lang }) => {

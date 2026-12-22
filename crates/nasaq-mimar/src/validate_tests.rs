@@ -272,6 +272,31 @@ fn e09_frozen_bricks_stay_as_they_were() {
 }
 
 #[test]
+fn e11_checks_that_cannot_fail() {
+    for bad in
+        ["cargo test; echo $?", "npm test || true", "pytest ; exit 0", "cargo test;echo done", "go test ./... || :"]
+    {
+        let mut p = good();
+        p.find_mut("1.1.1.1").unwrap().acceptance[0].check = Some(bad.into());
+        let r = run(&p);
+        assert_eq!(r.rule("E11").len(), 1, "{bad}: {r:?}");
+    }
+    for fine in [
+        "cargo test",
+        "cargo test && cargo clippy",
+        "review: the hunk stays inside mod tests",
+        "Review: docs read well",
+        "test -f a || test -f b",
+    ] {
+        let mut p = good();
+        p.find_mut("1.1.1.1").unwrap().acceptance[0].check = Some(fine.into());
+        assert!(run(&p).rule("E11").is_empty(), "{fine}");
+    }
+    assert_eq!(review_check("review: looks right"), Some("looks right"));
+    assert_eq!(review_check("cargo test"), None);
+}
+
+#[test]
 fn e10_delta_rules_reasons_no_revival_and_follows_only_frozen_bricks() {
     let before = good();
     let check = |after: &Plan| validate(after, Check { previous: Some(&before), ..Default::default() });

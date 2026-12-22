@@ -254,6 +254,8 @@ pub(crate) fn open_with(
         max_turns: opts.max_turns,
         system,
         tools_enabled: !opts.no_tools,
+        finish_tool: None,
+        limits: Default::default(),
     };
     let transcript = Transcript::new(&root, &prov.name, &cfg.model);
     let session_model = cfg.model.clone();
@@ -424,6 +426,8 @@ impl AgentIo for CliIo {
                     StopReason::RepeatedFailure => {
                         eprintln!("{}", paint(p().warning, "(stopped: the same failing action repeated)"))
                     }
+                    // A chat sets no finish tool, cost cap or deadline.
+                    StopReason::Handover | StopReason::CostCap | StopReason::TimeLimit => {}
                 }
             }
             AgentEvent::Usage { .. } => {}

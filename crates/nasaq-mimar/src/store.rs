@@ -272,17 +272,24 @@ impl PlanStore {
         self.revision_numbers()?.into_iter().map(|r| self.revision(r)).collect()
     }
 
-    /// The live plan, if any.
+    /// The live plan, if any, with the bricks' execution statuses on top (`crate::exec`).
     pub fn live(&self) -> Result<Option<Plan>, MimarError> {
-        self.read(&self.live_path())
+        self.with_exec(self.read(&self.live_path())?)
     }
 
-    /// The newest revision, draft or not.
+    /// The newest revision, draft or not, with the bricks' execution statuses on top.
     pub fn latest(&self) -> Result<Option<Plan>, MimarError> {
-        match self.revision_numbers()?.last() {
-            Some(r) => self.revision(*r).map(Some),
-            None => Ok(None),
-        }
+        let plan = match self.revision_numbers()?.last() {
+            Some(r) => Some(self.revision(*r)?),
+            None => None,
+        };
+        self.with_exec(plan)
+    }
+
+    fn with_exec(&self, plan: Option<Plan>) -> Result<Option<Plan>, MimarError> {
+        let Some(mut plan) = plan else { return Ok(None) };
+        crate::exec::overlay(&mut plan, &crate::exec::load(&self.root)?);
+        Ok(Some(plan))
     }
 
     /// Validates `plan` against the history (the revisions that were valid; a draft never went

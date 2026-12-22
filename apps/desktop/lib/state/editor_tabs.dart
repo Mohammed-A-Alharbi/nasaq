@@ -12,6 +12,9 @@ enum WorkspaceView {
   plan,
   assign,
   env,
+
+  /// Building one brick at a time (M8): the run, the review queue, the brick's checks and evidence.
+  run,
   roles,
   activity,
   skills,

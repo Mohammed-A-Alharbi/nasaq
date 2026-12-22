@@ -1,6 +1,28 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-22
+    title: "M8: Al-Banna builds one brick in its worktree, Al-Mudaqqiq verifies it on a different model, with the desktop Run view"
+    branch: feat/m8-execution
+    areas: [L4, L7, L8, desktop, docs]
+    summary: >-
+      New crates nasaq-banna and nasaq-mudaqqiq (L7, ADR 0024) and the build stage. A run opens
+      nasaq/run-NNNN at your HEAD; each brick builds on nasaq/run-NNNN-<brick> in a worktree in
+      NASAQ's data folder, from a context pack built by code, on its assigned model with its autonomy
+      as the permission mode, inside its touch set (the file tools refuse other writes; checkpoints
+      commit only touch-set paths), within turn, cost and time limits, and hands over with a checked
+      report and a self-check. Verification runs every acceptance and project check in a clean
+      checkout, the touch-set, forbidden-path, secret and false-fix checks, then a review by the
+      mudaqqiq role on a different model, enforced in code; with one model the review gate opens for a
+      person. Evidence in .nasaq/evidence/<brick>/, runs in .nasaq/runs/, statuses laid over the plan.
+      B-gates review and approve_before, only by people; approving merges into the run branch
+      without touching yours. nasaq run / brick / review and the engine protocol's Execution section
+      (written first for the desktop). Real run: a code brick on claude-haiku-5-5 reviewed by
+      claude-sonnet-5-5, merged, $0.016 with planning. Desktop: a Run view (dry-run preview, live build
+      steps, limits used, checks, the verdict with builder and reviewer models, the raised-gate note),
+      the B-gate decision card and review queue, the evidence view and a run card on the Board, in
+      English and Arabic; all 200 messages of the e2e run parse in the desktop. Validator rule E11 rejects acceptance checks
+      that can't fail; `review: …` checks go to the reviewer (A26).
+  - date: 2026-12-22
     title: "Owner decisions before M8: A20-A24 resolved"
     branch: chore/owner-decisions
     areas: [docs, status]

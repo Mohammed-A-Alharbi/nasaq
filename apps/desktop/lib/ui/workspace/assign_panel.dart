@@ -26,6 +26,7 @@ class AssignSidePanel extends StatefulWidget {
     required this.code,
     required this.onSelect,
     this.onOpenInPlan,
+    this.onOpenRun,
     this.readOnly = false,
     this.onMarkDiff,
   });
@@ -36,6 +37,9 @@ class AssignSidePanel extends StatefulWidget {
 
   /// Opens the plan brick in the Plan view.
   final ValueChanged<String>? onOpenInPlan;
+
+  /// Opens the Run view at the brick.
+  final ValueChanged<String>? onOpenRun;
 
   /// An older revision: nothing can be changed.
   final bool readOnly;
@@ -114,15 +118,25 @@ class _AssignSidePanelState extends State<AssignSidePanel> {
           const SizedBox(height: NasaqSpace.s2),
           if (title.isNotEmpty)
             Text(title, textDirection: directionOf(title, Directionality.of(context)), style: context.text.titleMedium),
-          if (widget.onOpenInPlan != null && node != null)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                key: const ValueKey('open-in-plan'),
-                onPressed: () => widget.onOpenInPlan!(code),
-                icon: NasaqIcon('branch', size: 14, color: t.text),
-                label: Text(s.openInPlan),
-              ),
+          if ((widget.onOpenInPlan != null || widget.onOpenRun != null) && node != null)
+            Wrap(
+              spacing: NasaqSpace.s2,
+              children: [
+                if (widget.onOpenInPlan != null)
+                  TextButton.icon(
+                    key: const ValueKey('open-in-plan'),
+                    onPressed: () => widget.onOpenInPlan!(code),
+                    icon: NasaqIcon('branch', size: 14, color: t.text),
+                    label: Text(s.openInPlan),
+                  ),
+                if (widget.onOpenRun != null && !widget.readOnly && !node.superseded)
+                  TextButton.icon(
+                    key: const ValueKey('open-in-run'),
+                    onPressed: () => widget.onOpenRun!(code),
+                    icon: NasaqIcon('play', size: 14, color: t.text),
+                    label: Text(node.status == 'ready' || node.status == 'rework' ? s.buildThisBrick : s.openInRun),
+                  ),
+              ],
             ),
           if (frozen) ...[const SizedBox(height: NasaqSpace.s2), InlineNote(s.assignFrozen, danger: false)],
           if (stale) ...[

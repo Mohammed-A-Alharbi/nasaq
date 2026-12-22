@@ -386,6 +386,7 @@ as a draft and never becomes the live plan. Rule IDs are stable so tools and the
 | `E08` | Every Pillar except Asas links an Outcome, and every Outcome is linked |
 | `E09` | Frozen Bricks (dispatched or later) are unchanged by the patch |
 | `E10` | Delta rules: a node newly `superseded` has a reason (its children inherit it); a superseded node never comes back; `follows` names a Brick that was frozen in the previous revision |
+| `E11` | Every acceptance check can fail: a command that ends by discarding its exit status (`; echo $?`, `\|\| true`) is an error; `review: …` checks go to the reviewer and are not run |
 
 **Warnings**
 

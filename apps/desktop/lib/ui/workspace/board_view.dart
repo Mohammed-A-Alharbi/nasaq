@@ -7,6 +7,7 @@ import '../../brand/nasaq_theme.dart';
 import '../../engine/protocol.dart';
 import '../../state/assign_model.dart' show assignStageId;
 import '../../state/env_model.dart' show envStageId;
+import '../../state/execution_model.dart' show buildStageId;
 import '../../state/intake_model.dart';
 import '../../state/plan_model.dart' show planStageId;
 import '../../state/workspace_session.dart';
@@ -19,6 +20,7 @@ import 'board_intake.dart';
 import 'capabilities_view.dart' show TagChip;
 import 'plan_widgets.dart';
 import 'project_status.dart';
+import 'run_widgets.dart' show RunStatusChip, money;
 import 'inspector.dart';
 
 /// The size of a stage node on the board, in canvas units.
@@ -59,6 +61,7 @@ class BoardView extends StatefulWidget {
     this.onOpenPlan,
     this.onOpenAssign,
     this.onOpenEnv,
+    this.onOpenRun,
     this.onAdopt,
   });
   final WorkspaceSession session;
@@ -80,6 +83,9 @@ class BoardView extends StatefulWidget {
 
   /// Opens the Environment view (the init stage's environment node and G3).
   final VoidCallback? onOpenEnv;
+
+  /// Opens the Run view, at a brick when given.
+  final void Function([String? brick])? onOpenRun;
 
   @override
   State<BoardView> createState() => _BoardViewState();
@@ -199,7 +205,14 @@ class _BoardViewState extends State<BoardView> {
     final envRect = envAt < 0 || session.env.plan == null
         ? null
         : _placed(envSummaryKey, _planHome(rects[envAt], [...nodeRects, ?planRect, ?assignRect])) & envSummarySize;
-    final allRects = [...rects, ...nodeRects, ?planRect, ?assignRect, ?envRect];
+    // The run sits under the build stage, or under the init stage when the engine lists none.
+    final buildAt = stages == null ? -1 : stages.indexWhere((st) => st.id == buildStageId);
+    final runAnchor = buildAt >= 0 ? buildAt : envAt;
+    final runRect = runAnchor < 0 || session.execution.run == null
+        ? null
+        : _placed(runSummaryKey, _planHome(rects[runAnchor], [...nodeRects, ?planRect, ?assignRect, ?envRect])) &
+              runSummarySize;
+    final allRects = [...rects, ...nodeRects, ?planRect, ?assignRect, ?envRect, ?runRect];
     return Padding(
       padding: const EdgeInsets.all(NasaqSpace.s6),
       child: Column(
@@ -282,7 +295,7 @@ class _BoardViewState extends State<BoardView> {
                   ? Center(
                       child: Text(s.noStages, style: context.text.bodyMedium?.copyWith(color: t.textMuted)),
                     )
-                  : _canvas(context, stages, rects, nodes, nodeRects, planRect, assignRect, envRect),
+                  : _canvas(context, stages, rects, nodes, nodeRects, planRect, assignRect, envRect, runRect),
             ),
           ),
         ],
@@ -299,10 +312,12 @@ class _BoardViewState extends State<BoardView> {
     Rect? planRect,
     Rect? assignRect,
     Rect? envRect,
+    Rect? runRect,
   ) {
     final s = context.s;
     final t = context.tokens;
-    final all = [...rects, ...nodeRects, ?planRect, ?assignRect, ?envRect];
+    final all = [...rects, ...nodeRects, ?planRect, ?assignRect, ?envRect, ?runRect];
+    final buildAt = stages.indexWhere((st) => st.id == buildStageId);
     final planAt = stages.indexWhere((st) => st.id == planStageId);
     final assignAt = stages.indexWhere((st) => st.id == assignStageId);
     final envAt = stages.indexWhere((st) => st.id == envStageId);
@@ -322,6 +337,7 @@ class _BoardViewState extends State<BoardView> {
       if (planRect != null && planAt >= 0) (planRect.topCenter, rects[planAt].bottomCenter),
       if (assignRect != null && assignAt >= 0) (assignRect.topCenter, rects[assignAt].bottomCenter),
       if (envRect != null && envAt >= 0) (envRect.topCenter, rects[envAt].bottomCenter),
+      if (runRect != null && buildAt >= 0) (runRect.topCenter, rects[buildAt].bottomCenter),
     ];
     // Gate G1 sits on the edge out of the plan stage, with its status.
     final g1 = session.plan.gate;
@@ -399,6 +415,8 @@ class _BoardViewState extends State<BoardView> {
                           ),
                         if (envRect != null)
                           Positioned(left: envRect.left, top: envRect.top, child: _envNode(envRect.topLeft)),
+                        if (runRect != null)
+                          Positioned(left: runRect.left, top: runRect.top, child: _runNode(runRect.topLeft)),
                         if (g3At != null)
                           Positioned(
                             left: g3At.dx - 80,
@@ -467,6 +485,7 @@ class _BoardViewState extends State<BoardView> {
                     if (planRect != null) false,
                     if (assignRect != null) false,
                     if (envRect != null) false,
+                    if (runRect != null) false,
                   ],
                   viewSize: _viewSize,
                   onJump: _centreOn,
@@ -627,6 +646,31 @@ class _BoardViewState extends State<BoardView> {
           ready: env.ready,
           stopped: env.stoppedAt?.id,
         ),
+      ),
+    );
+  }
+
+  /// The run's node under the build stage: a click opens the Run view at the brick that waits
+  /// for you (or the run's first brick), dragging moves it.
+  Widget _runNode(Offset at) {
+    final run = session.execution.run!;
+    final waiting = run.bricks.where((b) => b.awaitingGate != null).firstOrNull ?? run.bricks.firstOrNull;
+    return GestureDetector(
+      key: const ValueKey('node-$runSummaryKey'),
+      onTap: () => widget.onOpenRun?.call(waiting?.brick),
+      onPanStart: (_) => setState(() {
+        _dragId = runSummaryKey;
+        _dragPos = at;
+      }),
+      onPanUpdate: (d) => setState(() {
+        final p = _dragPos + d.delta;
+        _dragPos = Offset(math.max(0, p.dx), math.max(0, p.dy));
+      }),
+      onPanEnd: (_) => _endDrag(),
+      onPanCancel: _endDrag,
+      child: MouseRegion(
+        cursor: _dragId == runSummaryKey ? SystemMouseCursors.grabbing : SystemMouseCursors.click,
+        child: RunSummaryNode(run: run, onOpenBrick: (b) => widget.onOpenRun?.call(b)),
       ),
     );
   }
@@ -1392,6 +1436,111 @@ class EnvSummaryNode extends StatelessWidget {
                     TagChip(s.readyLabel, key: const ValueKey('env-summary-ready'), bg: t.successSoft, fg: t.success),
                 ],
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The layout key of the run's node on the board, and its size.
+const runSummaryKey = 'run:summary';
+const runSummarySize = Size(260, 128);
+
+/// The newest run on the board, under the build stage: its id and status, its cost, and each
+/// brick as a card with its state and the gate waiting for you; a brick opens the Run view.
+class RunSummaryNode extends StatelessWidget {
+  const RunSummaryNode({super.key, required this.run, this.onOpenBrick});
+  final ExecutionRun run;
+  final ValueChanged<String>? onOpenBrick;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final appDir = s.isArabic ? TextDirection.rtl : TextDirection.ltr;
+    final waiting = run.status == 'waiting';
+    final done = run.status == 'done';
+    return Semantics(
+      button: true,
+      label: s.runView,
+      child: Container(
+        width: runSummarySize.width,
+        height: runSummarySize.height,
+        padding: const EdgeInsets.all(NasaqSpace.s3),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(NasaqRadius.md),
+          border: Border.all(
+            color: done ? t.success : (waiting ? t.warning : t.borderStrong),
+            width: done || waiting ? 2 : 1,
+          ),
+        ),
+        child: Directionality(
+          textDirection: appDir,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  NasaqIcon('play', size: 14, color: t.textMuted),
+                  const SizedBox(width: NasaqSpace.s2),
+                  Flexible(child: MonoText(run.id, size: 12, weight: FontWeight.w500, maxLines: 1)),
+                  const SizedBox(width: NasaqSpace.s2),
+                  Flexible(child: RunStatusChip(run.status)),
+                  const Spacer(),
+                  Text(
+                    money(context, run.costUsd ?? 0),
+                    maxLines: 1,
+                    style: context.text.labelSmall?.copyWith(color: t.textMuted),
+                  ),
+                ],
+              ),
+              const SizedBox(height: NasaqSpace.s2),
+              for (final b in run.bricks.take(2))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: InkWell(
+                    key: ValueKey('run-card-${b.brick}'),
+                    onTap: onOpenBrick == null ? null : () => onOpenBrick!(b.brick),
+                    borderRadius: BorderRadius.circular(NasaqRadius.xs),
+                    child: Row(
+                      children: [
+                        MonoText(b.brick, size: 11, weight: FontWeight.w500, maxLines: 1),
+                        const SizedBox(width: NasaqSpace.s1),
+                        if (b.awaitingGate case final g?)
+                          Flexible(
+                            child: Container(
+                              key: ValueKey('run-card-gate-${b.brick}'),
+                              padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: t.warningSoft,
+                                borderRadius: BorderRadius.circular(NasaqRadius.pill),
+                              ),
+                              child: Text(
+                                '${s.humanGate(g.gate)} · ${s.brickGateStatus(g.status)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.text.labelSmall?.copyWith(color: t.warning),
+                              ),
+                            ),
+                          )
+                        else
+                          Flexible(
+                            child: Text(
+                              '${s.nodeStatus(b.state)} · ${s.brickAttemptOf(b.attempt, b.maxAttempts)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.text.labelSmall?.copyWith(color: t.textSubtle),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              MonoText(run.branch, size: 10, color: t.textSubtle, maxLines: 1),
             ],
           ),
         ),

@@ -151,7 +151,7 @@ impl Default for Pipeline {
 }
 
 impl Pipeline {
-    /// The planned stages (istilam, plan, assign, init; not built yet) and the dummy test stage. The
+    /// The planned stages (istilam, plan, assign, init, build; not built yet) and the dummy test stage. The
     /// application swaps in the stages it builds with [`Pipeline::replace`].
     pub fn builtin() -> Self {
         let planned = [
@@ -182,6 +182,13 @@ impl Pipeline {
                 &["mimar-plus", "project-settings"][..],
                 &["env", "readiness-report"][..],
                 Some(("G3", "Approve the environment plan")),
+            ),
+            (
+                "build",
+                "Build · Al-Banna",
+                &["mimar-plus", "env", "readiness-report"][..],
+                &["code", "evidence"][..],
+                Some(("B", "Review the brick")),
             ),
         ];
         let mut stages: Vec<Arc<dyn Stage>> = planned
@@ -314,10 +321,10 @@ mod tests {
     fn lists_the_planned_stages_in_order_then_the_test_stage() {
         let stages = Pipeline::builtin().list();
         let ids: Vec<_> = stages.iter().map(|s| s.id.as_str()).collect();
-        assert_eq!(ids, ["istilam", "plan", "assign", "init", "dummy"]);
-        assert!(stages[..4].iter().all(|s| !s.available));
+        assert_eq!(ids, ["istilam", "plan", "assign", "init", "build", "dummy"]);
+        assert!(stages[..5].iter().all(|s| !s.available));
         assert_eq!(stages[1].gate.as_ref().unwrap().id, "G1");
-        assert!(stages[4].available);
+        assert!(stages[5].available);
     }
 
     #[tokio::test]
@@ -410,7 +417,7 @@ mod tests {
     async fn a_built_stage_replaces_the_planned_one_and_records_its_own_events() {
         let p = Pipeline::builtin().replace(Arc::new(Built));
         let ids: Vec<_> = p.list().into_iter().map(|s| s.id).collect();
-        assert_eq!(ids, ["istilam", "plan", "assign", "init", "dummy"], "same place");
+        assert_eq!(ids, ["istilam", "plan", "assign", "init", "build", "dummy"], "same place");
         assert!(p.runnable("istilam").is_ok());
         let project = tempfile::tempdir().unwrap();
         let (_d, log) = log();

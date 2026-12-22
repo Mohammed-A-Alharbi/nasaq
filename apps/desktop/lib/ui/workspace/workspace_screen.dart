@@ -40,6 +40,7 @@ import 'plan_view.dart';
 import 'request_detail.dart';
 import 'requests_view.dart';
 import 'roles_view.dart';
+import 'run_view.dart';
 import 'rules_view.dart';
 import 'settings_view.dart';
 import 'skills_view.dart';
@@ -63,6 +64,7 @@ ViewLabel viewLabel(BuildContext context, WorkspaceView v) {
     WorkspaceView.plan => ('branch', s.plan),
     WorkspaceView.assign => ('agent', s.assignment),
     WorkspaceView.env => ('terminal', s.environment),
+    WorkspaceView.run => ('play', s.runView),
     WorkspaceView.roles => ('users', s.roles),
     WorkspaceView.activity => ('runs', s.activity),
     WorkspaceView.skills => ('sparkle', s.skills),
@@ -90,7 +92,7 @@ String absolutePath(String root, String rel) {
 }
 
 /// Where an alert's action goes.
-enum _AlertTarget { chat, board, request, plan, assign, env }
+enum _AlertTarget { chat, board, request, plan, assign, env, run }
 
 /// One open project: starts `nasaq serve --stdio -C <folder>` and owns its session. Laid out like
 /// an editor: the sidebar (views and the project's files) at the start, tabs of files and views
@@ -241,6 +243,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     switch (v) {
       case WorkspaceView.board:
         session.refreshStages();
+        // The newest run and its bricks (canvas C8, first form).
+        session.execution.load();
         session.loadLayout();
         // Request and source nodes (canvas C2), kept live from intake events.
         session.intake.refreshTasks();
@@ -289,6 +293,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.refreshConnections();
         session.loadLayout();
         session.watchEvents(who: 'env');
+      case WorkspaceView.run:
+        session.execution.load();
+        session.plan.load();
+        session.assign.load();
+        session.watchEvents(who: 'run');
       case WorkspaceView.roles:
         session.refreshRoles();
         session.loadReachableModels();
@@ -320,6 +329,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       if (to.view == WorkspaceView.plan && _alertTarget == _AlertTarget.plan) _closeAlertToast();
       if (to.view == WorkspaceView.assign && _alertTarget == _AlertTarget.assign) _closeAlertToast();
       if (to.view == WorkspaceView.env && _alertTarget == _AlertTarget.env) _closeAlertToast();
+      if (to.view == WorkspaceView.run && _alertTarget == _AlertTarget.run) _closeAlertToast();
       // Live events keep coming while the Activity tab is open, so it isn't asked again.
       if (to.view != WorkspaceView.activity || !session.eventsLive) _load(to.view);
     }
@@ -347,6 +357,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         session.unwatchEvents(who: 'env');
       case WorkspaceView.adopt:
         session.unwatchEvents(who: 'adopt');
+      case WorkspaceView.run:
+        session.unwatchEvents(who: 'run');
       default:
     }
   }
@@ -406,8 +418,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       PlanGateAlert(:final gate) => (_AlertTarget.plan, s.alertPlanGate(gate.request, gate.rev), true, t.warning),
       AssignGateAlert(:final gate) => (_AlertTarget.assign, s.alertAssignGate(gate.request, gate.rev), true, t.warning),
       EnvGateAlert(:final gate) => (_AlertTarget.env, s.alertEnvGate(gate.request, gate.plan), true, t.warning),
+      BrickGateAlert(:final brick, :final gate) => (
+        _AlertTarget.run,
+        s.alertBrickGate(brick, gate.gate),
+        true,
+        t.warning,
+      ),
     };
     final gate = a is GateAlert ? a.gate : null;
+    final brick = a is BrickGateAlert ? a.brick : null;
     final active = tabs.active;
     final showing = switch (target) {
       _AlertTarget.chat => _chatShown && panel == SidePanel.chat,
@@ -416,6 +435,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       _AlertTarget.plan => tabs.activeView == WorkspaceView.plan,
       _AlertTarget.assign => tabs.activeView == WorkspaceView.assign,
       _AlertTarget.env => tabs.activeView == WorkspaceView.env,
+      _AlertTarget.run => tabs.activeView == WorkspaceView.run && session.execution.selected == brick,
     };
     if (showing || session.needsOnboarding) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -445,6 +465,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.plan => s.reviewPlan,
             _AlertTarget.assign => s.reviewAssignment,
             _AlertTarget.env => s.reviewEnvironment,
+            _AlertTarget.run => s.reviewBrick,
           },
           onPressed: () => switch (target) {
             _AlertTarget.board => tabs.openView(WorkspaceView.board),
@@ -453,6 +474,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.plan => _openPlan(),
             _AlertTarget.assign => _openAssign(),
             _AlertTarget.env => _openEnv(),
+            _AlertTarget.run => _openRun(brick),
           },
         ),
       ),
@@ -502,6 +524,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _openEnv() {
     tabs.openView(WorkspaceView.env);
     if (_alertTarget == _AlertTarget.env) _closeAlertToast();
+  }
+
+  /// Opens the Run view, at brick [brick] when given.
+  void _openRun([String? brick]) {
+    if (brick != null) session.execution.select(brick);
+    tabs.openView(WorkspaceView.run);
+    if (_alertTarget == _AlertTarget.run) _closeAlertToast();
   }
 
   /// Opens the request a G0 gate belongs to, at its source (the request list when the gate names none).
@@ -632,6 +661,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       onOpenPlan: _openPlan,
       onOpenAssign: _openAssign,
       onOpenEnv: _openEnv,
+      onOpenRun: _openRun,
       onAdopt: () => tabs.openView(WorkspaceView.adopt),
     ),
     WorkspaceView.adopt => AdoptView(
@@ -651,14 +681,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       session: session,
       onOpenRequest: (id) => tabs.openRequest(id),
       onOpenAssign: _openAssign,
+      onOpenRun: _openRun,
     ),
     WorkspaceView.assign => AssignView(
       session: session,
       onOpenPlan: _openPlanAt,
       onOpenView: tabs.openView,
       onOpenEnv: _openEnv,
+      onOpenRun: _openRun,
     ),
     WorkspaceView.env => EnvView(session: session, onOpenView: tabs.openView, onOpenAssign: _openAssign),
+    WorkspaceView.run => RunView(session: session, onOpenPlan: _openPlanAt),
     WorkspaceView.roles => RolesView(session: session),
     WorkspaceView.activity => ActivityView(session: session),
     WorkspaceView.skills => SkillsView(session: session),

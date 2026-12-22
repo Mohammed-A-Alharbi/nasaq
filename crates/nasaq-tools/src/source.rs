@@ -92,7 +92,7 @@ impl Tool for Read {
             };
             let pages = args.get("pages").and_then(Value::as_str);
             let max = args.get("max_chars").and_then(Value::as_u64).map(|m| m as usize).unwrap_or(DEFAULT_MAX);
-            let store = Store::new(ctx.root());
+            let store = Store::new(ctx.sources_root());
             let rec = match store.source(&id) {
                 Ok(r) => r,
                 Err(e) => return ToolOutput::err(format!("{e}. Sources:\n{}", sources_list(&store))),
@@ -147,7 +147,7 @@ impl Tool for Search {
             };
             let id = args.get("id").and_then(Value::as_str);
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, 50) as usize;
-            let store = Store::new(ctx.root());
+            let store = Store::new(ctx.sources_root());
             let hits = match store.search(&query, id, limit) {
                 Ok(h) => h,
                 Err(e) => return ToolOutput::err(format!("{e}. Sources:\n{}", sources_list(&store))),

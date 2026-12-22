@@ -6,6 +6,7 @@
 pub mod capability;
 mod fs;
 mod image;
+pub mod scope;
 mod search;
 mod shell;
 mod skill;
@@ -22,6 +23,7 @@ use nasaq_domain::{Capability, Subject, ToolSpec, Value};
 use serde::{Deserialize, Serialize};
 
 pub use capability::{Broker, CapabilityTool, McpReply, MethodResult, ModelCall, ModelReply, run_one};
+pub use scope::{PROTECTED, TouchSet, protected};
 pub use shell::shell_name;
 pub use skill::skills_prompt;
 pub use todo::{Todo, TodoStatus, render as render_todos};
@@ -59,6 +61,11 @@ pub struct ToolContext {
     pub(crate) broker: Option<std::sync::Arc<dyn Broker>>,
     /// Runtime and package checks, once per session.
     pub(crate) facts: capability::FactCache,
+    /// A brick's touch set: the file tools write only inside it, and never [`PROTECTED`] paths.
+    write_scope: Option<TouchSet>,
+    /// The project whose sources `source_read` and `source_search` read, when the workspace is a
+    /// worktree of it (sources stay in the project's `.nasaq/local/`).
+    sources_root: Option<PathBuf>,
 }
 
 impl ToolContext {
@@ -71,7 +78,47 @@ impl ToolContext {
             guard_note_shown: AtomicBool::new(false),
             broker: None,
             facts: capability::FactCache::default(),
+            write_scope: None,
+            sources_root: None,
         })
+    }
+
+    /// Limit the file tools' writes to `touches` (a brick's touch set) and keep them off
+    /// [`PROTECTED`] paths, whatever the permission mode.
+    pub fn with_write_scope(mut self, touches: TouchSet) -> Self {
+        self.write_scope = Some(touches);
+        self
+    }
+
+    /// Read sources from the project at `root` instead of the workspace.
+    pub fn with_sources_root(mut self, root: &Path) -> Self {
+        self.sources_root = Some(root.to_path_buf());
+        self
+    }
+
+    /// The folder whose `.nasaq/` holds the sources.
+    pub fn sources_root(&self) -> &Path {
+        self.sources_root.as_deref().unwrap_or(&self.root)
+    }
+
+    /// Whether the file tools may write `path` (resolved inside the workspace): `Err` says why
+    /// not. Without a write scope everything in the workspace may be written.
+    pub fn check_write(&self, path: &Path) -> Result<(), String> {
+        let Some(scope) = &self.write_scope else { return Ok(()) };
+        let rel = self.display(path);
+        if protected(&rel) {
+            return Err(format!(
+                "Refused: `{rel}` is NASAQ's or Git's own record; a builder never writes it. Don't retry."
+            ));
+        }
+        if !scope.matches(&rel) {
+            return Err(format!(
+                "Refused: `{rel}` is outside the brick's touch set ({}). Only those paths may change; \
+                 if the brick truly needs this file, say so in your report instead of writing it.",
+                scope.patterns().join(", ")
+            ));
+        }
+        Ok(())
     }
 
     /// Give capability tools the application's connections, models and settings.
@@ -231,6 +278,11 @@ impl ToolRegistry {
             reg.tools.insert(t.spec().name, Box::new(t));
         }
         reg
+    }
+
+    /// Adds `tool`, replacing a tool of the same name.
+    pub fn insert(&mut self, tool: Box<dyn Tool>) {
+        self.tools.insert(tool.spec().name, tool);
     }
 
     pub fn get(&self, name: &str) -> Option<&dyn Tool> {

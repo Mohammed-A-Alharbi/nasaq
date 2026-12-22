@@ -1,0 +1,162 @@
+//! Verification of an attempt through Al-Mudaqqiq (execution.md §3.3): the diff checks and every
+//! acceptance and project check in a clean, detached checkout of the brick's head (removed
+//! afterwards), then, when layer 1 passed, the review on a different model.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Instant;
+
+use nasaq_mimar::Node;
+use nasaq_mudaqqiq::{
+    CheckResult, CompletionReport, Diff, Layer1, Review, ReviewerChoice, checks, command, diff, layer1, review,
+};
+use serde_json::json;
+
+use crate::builder::run_checks;
+use crate::git::Git;
+use crate::settings::Settings;
+use crate::{ExecError, ExecHost};
+
+/// What verification found.
+#[derive(Debug, Clone)]
+pub struct Verification {
+    pub checks: Vec<CheckResult>,
+    pub layer1: Layer1,
+    pub review: Review,
+    pub patch: String,
+    pub diff: Diff,
+    pub verify_secs: u64,
+    pub review_secs: u64,
+    pub review_tokens: (u64, u64),
+    /// The review couldn't run (the model failed): why.
+    pub review_error: Option<String>,
+    /// Who reviewed: the model that answered, checked again against the builder's.
+    pub reviewer: ReviewerChoice,
+}
+
+impl Verification {
+    /// Layer 1 and the review passed.
+    pub fn passed(&self) -> bool {
+        self.layer1 == Layer1::Passed && self.review.passed()
+    }
+}
+
+/// The project checks and the acceptance checks layer 1 runs for `brick`.
+pub fn specs(brick: &Node, settings: &Settings) -> Vec<command::CheckSpec> {
+    let acc = command::acceptance(brick);
+    let mut all = acc.clone();
+    all.extend(command::project(&settings.checks, &acc));
+    all
+}
+
+/// What verification needs.
+pub struct VerifyInput<'a> {
+    pub host: Arc<dyn ExecHost>,
+    pub root: &'a Path,
+    pub checkout: &'a Path,
+    pub run: &'a str,
+    pub brick: &'a Node,
+    pub attempt: u32,
+    pub base: &'a str,
+    pub head: &'a str,
+    pub report: Option<&'a CompletionReport>,
+    pub settings: &'a Settings,
+    pub reviewer: &'a ReviewerChoice,
+    /// The builder's `provider:model`.
+    pub builder: &'a str,
+}
+
+/// Verifies the attempt from `base` to `head`.
+pub async fn verify(v: VerifyInput<'_>) -> Result<Verification, ExecError> {
+    let started = Instant::now();
+    let git = Git::new(v.root);
+    let patch = git.diff(v.base, v.head).await?;
+    let parsed = diff::parse(&patch);
+    let emit = |c: &CheckResult| {
+        v.host.emit(json!({ "type": "check_result", "run": v.run, "brick": v.brick.id, "attempt": v.attempt, "layer": "1", "check": c }));
+    };
+    let mut results = checks::diff_checks(&parsed, v.brick);
+    for r in &results {
+        emit(r);
+    }
+    let specs = specs(v.brick, v.settings);
+    if v.settings.checks.is_empty() {
+        let r = CheckResult {
+            id: "project:0".into(),
+            kind: nasaq_mudaqqiq::CheckKind::Project,
+            text: "No project checks are configured ([verify] checks in .nasaq/project.toml)".into(),
+            command: None,
+            ok: false,
+            severity: nasaq_mudaqqiq::Severity::Warning,
+            exit_code: None,
+            timed_out: false,
+            ms: 0,
+            output_tail: String::new(),
+            findings: Vec::new(),
+        };
+        emit(&r);
+        results.push(r);
+    }
+    // Commands run only when the diff checks don't block: a brick that wrote outside its touch set
+    // or added a secret isn't run.
+    if layer1(&results) != Layer1::Blocked && !specs.is_empty() {
+        git.worktree_detached(v.checkout, v.head).await?;
+        let ran = run_checks(
+            v.host.as_ref(),
+            &specs,
+            v.checkout,
+            v.settings.timeout_secs,
+            (v.run, &v.brick.id, v.attempt, json!("1")),
+        )
+        .await;
+        git.worktree_remove(v.checkout).await;
+        results.extend(ran);
+    }
+    let l1 = layer1(&results);
+    let verify_secs = started.elapsed().as_secs();
+    let review_started = Instant::now();
+    let mut review_error = None;
+    let mut tokens = (0, 0);
+    let mut reviewer = v.reviewer.clone();
+    let review = if l1 != Layer1::Passed {
+        Review::skipped("layer 1 failed")
+    } else {
+        let prompt = review::prompt(v.brick, &results, v.report, &patch);
+        match v.host.review(v.root, &v.reviewer.model, prompt).await {
+            Ok(a) => {
+                tokens = (a.input_tokens, a.output_tokens);
+                // The model that answered decides, whatever was asked for.
+                if !review::same_model(&a.model, &reviewer.model) || review::same_model(&a.model, v.builder) {
+                    let same = review::same_model(&a.model, v.builder);
+                    reviewer = ReviewerChoice {
+                        model: a.model.clone(),
+                        same_model: same,
+                        reason: same
+                            .then(|| {
+                                "The review ran on the builder's own model, so a person reviews the brick".to_string()
+                            })
+                            .or(reviewer.reason.clone()),
+                    };
+                }
+                Review::from_output(&a.output, &reviewer.model, reviewer.same_model, a.cost_usd)
+            }
+            Err(e) => {
+                let e = nasaq_mudaqqiq::secrets::redact(&e);
+                review_error = Some(e.clone());
+                Review::skipped(format!("the review couldn't run: {e}"))
+            }
+        }
+    };
+    Ok(Verification {
+        checks: results,
+        layer1: l1,
+        review,
+        patch,
+        diff: parsed,
+        verify_secs,
+        review_secs: review_started.elapsed().as_secs(),
+        review_tokens: tokens,
+        review_error,
+        reviewer,
+    })
+}

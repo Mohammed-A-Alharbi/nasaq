@@ -21,7 +21,7 @@ pub enum Severity {
 /// One broken rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
-    /// `E01`…`E10`, `W01`…`W09`.
+    /// `E01`…`E11`, `W01`…`W09`.
     pub rule: String,
     pub severity: Severity,
     /// A node code, `project`, a cycle id, or `None` for the whole plan.
@@ -148,6 +148,7 @@ pub fn validate(plan: &Plan, check: Check<'_>) -> Report {
         e09_frozen(plan, prev, &mut out);
         e10_delta(plan, prev, &mut out);
     }
+    e11_checks(&walked, &mut out);
     w01_w02_w03_w05(&walked, &graph, &mut out);
     w04_w06_cycles(plan, &graph, &mut out);
     w07_sources(plan, &walked, &mut out);
@@ -659,6 +660,68 @@ fn e10_delta(plan: &Plan, prev: &Plan, out: &mut Out) {
                     ),
                 ),
                 _ => out.err("E10", id, format!("follows {f}, which wasn't a brick in the previous revision")),
+            }
+        }
+    }
+}
+
+/// The text of a check written for the reviewer (`review: …`), which verification doesn't run.
+pub fn review_check(check: &str) -> Option<&str> {
+    let c = check.trim();
+    let head = c.get(..7)?;
+    head.eq_ignore_ascii_case("review:").then(|| c[7..].trim())
+}
+
+/// Why a check command can never fail, if it can't: it ends by discarding the exit status.
+pub fn masked_check(check: &str) -> Option<&'static str> {
+    let c = check.trim().trim_end_matches(';').trim_end();
+    if review_check(c).is_some() {
+        return None;
+    }
+    let squash = c.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (sep, why) in
+        [(";", "it runs another command after the check"), ("||", "a failure falls through to another command")]
+    {
+        if let Some(i) = squash.rfind(sep) {
+            let tail = squash[i + sep.len()..].trim();
+            let masks = [
+                "true",
+                ":",
+                "exit 0",
+                "exit",
+                "echo $?",
+                "echo $LASTEXITCODE",
+                "$LASTEXITCODE",
+                "echo done",
+                "echo ok",
+            ]
+            .iter()
+            .any(|t| tail.eq_ignore_ascii_case(t))
+                || (tail.starts_with("echo ") && sep == ";");
+            if masks {
+                return Some(why);
+            }
+        }
+    }
+    None
+}
+
+/// E11: every acceptance check can fail. A command that ends by discarding its exit status
+/// (`cargo test; echo $?`, `npm test || true`) always passes, so verification could never trust it.
+fn e11_checks(walked: &[Walked<'_>], out: &mut Out) {
+    for b in active_bricks(walked) {
+        for (i, a) in b.acceptance.iter().enumerate() {
+            let Some(c) = a.check.as_deref() else { continue };
+            if let Some(why) = masked_check(c) {
+                out.err(
+                    "E11",
+                    Some(b.id.as_str()),
+                    format!(
+                        "acceptance {} check `{}` can't fail ({why}): write a command that exits non-zero when the item isn't met, or `review: …` for the reviewer",
+                        i + 1,
+                        c.trim()
+                    ),
+                );
             }
         }
     }

@@ -139,7 +139,8 @@ void main() {
 
   group('files explorer', () {
     testWidgets('folders open on demand; ignored entries are dimmed and secrets locked', (tester) async {
-      final (_, link) = await pumpWorkspace(tester);
+      // Tall enough that every file of the project fits under the views.
+      final (_, link) = await pumpWorkspace(tester, size: const Size(1400, 1000));
       await tester.pump();
       expect(row('src/main.rs'), findsNothing);
       final before = link.sent.where((c) => c.cmd == 'list_dir').length;

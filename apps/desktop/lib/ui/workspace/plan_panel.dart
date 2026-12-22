@@ -40,6 +40,7 @@ class PlanSidePanel extends StatefulWidget {
     required this.onSelect,
     required this.onAsk,
     this.readOnly = false,
+    this.onOpenRun,
   });
   final WorkspaceSession session;
   final MimarPlan plan;
@@ -54,6 +55,9 @@ class PlanSidePanel extends StatefulWidget {
 
   /// An older revision: nothing can be changed.
   final bool readOnly;
+
+  /// Opens the Run view at a brick.
+  final ValueChanged<String>? onOpenRun;
 
   @override
   State<PlanSidePanel> createState() => _PlanSidePanelState();
@@ -200,6 +204,13 @@ class _PlanSidePanelState extends State<PlanSidePanel> {
           icon: NasaqIcon('sparkle', size: 14, color: widget.readOnly ? t.textSubtle : t.text),
           label: Text(s.askPlanner),
         ),
+        if (widget.onOpenRun != null && !widget.readOnly && (node?.isBrick ?? false) && !node!.superseded)
+          OutlinedButton.icon(
+            key: const ValueKey('open-in-run'),
+            onPressed: () => widget.onOpenRun!(code),
+            icon: NasaqIcon('play', size: 14, color: t.text),
+            label: Text(node.status == 'ready' || node.status == 'rework' ? s.buildThisBrick : s.openInRun),
+          ),
         PopupMenuButton<String>(
           key: const ValueKey('node-menu'),
           enabled: !widget.readOnly && !(node?.superseded ?? false),

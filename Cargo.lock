@@ -1656,6 +1656,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "nasaq-banna"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "jsonschema",
+ "nasaq-agent-runtime",
+ "nasaq-assign",
+ "nasaq-domain",
+ "nasaq-intake",
+ "nasaq-mimar",
+ "nasaq-muassis",
+ "nasaq-mudaqqiq",
+ "nasaq-pipeline",
+ "nasaq-platform",
+ "nasaq-policy",
+ "nasaq-projects",
+ "nasaq-providers",
+ "nasaq-roles",
+ "nasaq-storage",
+ "nasaq-tools",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "nasaq-cli"
 version = "0.1.0"
 dependencies = [
@@ -1670,6 +1701,7 @@ dependencies = [
  "ignore",
  "nasaq-agent-runtime",
  "nasaq-assign",
+ "nasaq-banna",
  "nasaq-domain",
  "nasaq-events",
  "nasaq-existing",
@@ -1678,6 +1710,7 @@ dependencies = [
  "nasaq-mimar",
  "nasaq-model-gateway",
  "nasaq-muassis",
+ "nasaq-mudaqqiq",
  "nasaq-pipeline",
  "nasaq-planner",
  "nasaq-platform",
@@ -1835,6 +1868,23 @@ dependencies = [
  "tokio",
  "toml",
  "toml_edit",
+]
+
+[[package]]
+name = "nasaq-mudaqqiq"
+version = "0.1.0"
+dependencies = [
+ "nasaq-mimar",
+ "nasaq-platform",
+ "nasaq-storage",
+ "nasaq-tools",
+ "regex",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

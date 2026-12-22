@@ -6,6 +6,7 @@ import 'package:nasaq_desktop/engine/protocol.dart';
 
 import 'fake_assign.dart';
 import 'fake_env.dart';
+import 'fake_execution.dart';
 import 'fake_existing.dart';
 import 'fake_intake.dart';
 import 'fake_plan.dart';
@@ -446,6 +447,9 @@ class FakeLink implements EngineLink {
   /// Reconcile, the fast lane, impact, flows, adoption and history over all of that (M7); answered
   /// once seeded.
   late final existing = FakeExistingLink(this);
+
+  /// One brick at a time, built and verified (M8); answered once [FakeExecutionLink.enabled].
+  late final execution = FakeExecutionLink(this);
 
   /// Why preparing a Hirfa's packages fails, by id.
   final prepareFailures = <String, String>{};
@@ -1258,7 +1262,8 @@ class FakeLink implements EngineLink {
         roleRunning = true;
         return OkMessage(req);
       default:
-        return existing.reply(c, req) ??
+        return execution.reply(c, req) ??
+            existing.reply(c, req) ??
             intake.reply(c, req) ??
             env.reply(c, req) ??
             assign.reply(c, req) ??

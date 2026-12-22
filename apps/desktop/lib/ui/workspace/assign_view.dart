@@ -29,7 +29,14 @@ const _sideBySide = 900.0;
 /// brick's side panel (pin, unpin, re-assign). Everything is the engine's: this view sends commands
 /// and draws replies.
 class AssignView extends StatefulWidget {
-  const AssignView({super.key, required this.session, this.onOpenPlan, this.onOpenView, this.onOpenEnv});
+  const AssignView({
+    super.key,
+    required this.session,
+    this.onOpenPlan,
+    this.onOpenView,
+    this.onOpenEnv,
+    this.onOpenRun,
+  });
   final WorkspaceSession session;
 
   /// Opens the Plan view, at a brick when given.
@@ -40,6 +47,9 @@ class AssignView extends StatefulWidget {
 
   /// Opens the Environment view (after G2 is approved).
   final VoidCallback? onOpenEnv;
+
+  /// Opens the Run view at a brick.
+  final ValueChanged<String>? onOpenRun;
 
   @override
   State<AssignView> createState() => _AssignViewState();
@@ -468,6 +478,7 @@ class _AssignViewState extends State<AssignView> {
               readOnly: readOnly,
               onSelect: _select,
               onOpenInPlan: widget.onOpenPlan,
+              onOpenRun: widget.onOpenRun,
               onMarkDiff: (d) => setState(() => _compare = d),
             ),
     );

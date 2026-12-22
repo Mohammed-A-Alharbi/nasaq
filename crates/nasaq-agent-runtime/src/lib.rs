@@ -5,14 +5,15 @@
 mod prompt;
 
 use std::collections::HashSet;
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use nasaq_domain::{Capability, ChatRequest, Message, Part, Role, StreamEvent, Subject, Usage, Value};
 use nasaq_model_gateway::{EventStream, GatewayError, stream_chat};
 use nasaq_policy::{Decision, Mode, Policy};
-use nasaq_providers::Connection;
-use nasaq_tools::{Todo, ToolContext, ToolOutput, ToolRegistry};
+use nasaq_providers::{Connection, Price};
+use nasaq_tools::{Todo, Tool, ToolContext, ToolOutput, ToolRegistry};
 use serde::Serialize;
 
 pub use prompt::{MAX_PROJECT_CHARS, PROJECT_FILES, system_prompt};
@@ -23,6 +24,13 @@ pub trait Model: Send + Sync {
     fn stream<'a>(&'a self, req: &'a ChatRequest) -> BoxFuture<'a, Result<EventStream, GatewayError>>;
 }
 
+impl<T: Model + ?Sized> Model for Arc<T> {
+    fn stream<'a>(&'a self, req: &'a ChatRequest) -> BoxFuture<'a, Result<EventStream, GatewayError>> {
+        (**self).stream(req)
+    }
+}
+
+/// A model reached through the provider gateway.
 pub struct GatewayModel {
     pub http: reqwest::Client,
     pub conn: Connection<'static>,
@@ -42,6 +50,26 @@ pub enum StopReason {
     MaxTurns,
     /// The same failing call was repeated; stopped to avoid a loop.
     RepeatedFailure,
+    /// The model called the finish tool ([`AgentConfig::finish_tool`]) and it accepted the call.
+    Handover,
+    /// The spend reached [`Limits::max_cost_usd`].
+    CostCap,
+    /// The wall clock passed [`Limits::deadline`].
+    TimeLimit,
+}
+
+impl StopReason {
+    /// The reason's name, as sent and stored.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::MaxTurns => "max_turns",
+            Self::RepeatedFailure => "repeated_failure",
+            Self::Handover => "handover",
+            Self::CostCap => "cost_cap",
+            Self::TimeLimit => "time_limit",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,6 +108,22 @@ pub trait AgentIo: Send {
     /// The conversation after each finished step (a model reply and its tool results), so it can
     /// be saved while a request is still running and resumed if the process is stopped.
     fn checkpoint(&mut self, _messages: &[Message], _usage: Usage) {}
+    /// After each step that ran tools, once its results are in the conversation: the builder
+    /// commits a checkpoint here. The loop waits for it.
+    fn after_step<'a>(&'a mut self, _messages: &'a [Message]) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// Limits beyond the turn count, checked before every model call.
+#[derive(Debug, Clone, Default)]
+pub struct Limits {
+    /// Stop once the spend reaches this many USD (needs [`Limits::price`]).
+    pub max_cost_usd: Option<f64>,
+    /// The model's price, to meter the spend of each call.
+    pub price: Option<Price>,
+    /// Stop once this moment has passed.
+    pub deadline: Option<Instant>,
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +134,9 @@ pub struct AgentConfig {
     pub system: String,
     /// Offer tools to the model at all.
     pub tools_enabled: bool,
+    /// A tool that ends the run when it accepts a call (`brick_report` for the builder).
+    pub finish_tool: Option<String>,
+    pub limits: Limits,
 }
 
 const MAX_RETRIES: u32 = 3;
@@ -103,6 +150,10 @@ pub struct Agent<M: Model> {
     ctx: ToolContext,
     pub messages: Vec<Message>,
     pub usage: Usage,
+    /// USD spent, metered per call when [`Limits::price`] is known.
+    pub cost_usd: f64,
+    /// Model calls made.
+    pub turns: u32,
     always: HashSet<String>,
 }
 
@@ -116,8 +167,20 @@ impl<M: Model> Agent<M> {
             ctx,
             messages: Vec::new(),
             usage: Usage::default(),
+            cost_usd: 0.0,
+            turns: 0,
             always: HashSet::new(),
         }
+    }
+
+    /// Adds `tool` to the tools offered (a stage's own tool, such as the builder's report).
+    pub fn add_tool(&mut self, tool: Box<dyn Tool>) {
+        self.tools.insert(tool);
+    }
+
+    /// The tool context the tools run in.
+    pub fn context(&self) -> &ToolContext {
+        &self.ctx
     }
 
     pub fn mode(&self) -> Mode {
@@ -191,6 +254,13 @@ impl<M: Model> Agent<M> {
     async fn run_loop(&mut self, io: &mut dyn AgentIo) -> Result<StopReason, GatewayError> {
         let mut last_failure: Option<(String, u32)> = None;
         for _ in 0..self.cfg.max_turns {
+            if self.cfg.limits.deadline.is_some_and(|d| Instant::now() >= d) {
+                return Ok(StopReason::TimeLimit);
+            }
+            if self.cfg.limits.max_cost_usd.is_some_and(|cap| self.cost_usd >= cap) {
+                return Ok(StopReason::CostCap);
+            }
+            self.turns += 1;
             let mut messages = Vec::with_capacity(self.messages.len() + 1);
             messages.push(Message::system(self.cfg.system.clone()));
             messages.extend(self.messages.iter().cloned());
@@ -215,6 +285,9 @@ impl<M: Model> Agent<M> {
                     StreamEvent::ToolCall { id, name, arguments } => calls.push((id, name, arguments)),
                     StreamEvent::Usage { usage } => {
                         self.usage.add(usage);
+                        if let Some(price) = &self.cfg.limits.price {
+                            self.cost_usd += nasaq_providers::cost_usd(&usage, price);
+                        }
                         io.event(&AgentEvent::Usage { usage });
                     }
                     StreamEvent::Done { .. } => break,
@@ -239,9 +312,13 @@ impl<M: Model> Agent<M> {
             let mut results = Vec::with_capacity(calls.len());
             let mut images = Vec::new();
             let mut repeated = false;
+            let mut handed_over = false;
             for (id, name, args) in calls {
                 let signature = format!("{name}:{args}");
                 let out = self.run_tool(&id, &name, args, io).await;
+                if !out.is_error && self.cfg.finish_tool.as_deref() == Some(name.as_str()) {
+                    handed_over = true;
+                }
                 if out.is_error {
                     let count = match &last_failure {
                         Some((s, n)) if *s == signature => n + 1,
@@ -259,6 +336,10 @@ impl<M: Model> Agent<M> {
             results.append(&mut images);
             self.messages.push(Message { role: Role::User, parts: results });
             io.checkpoint(&self.messages, self.usage);
+            io.after_step(&self.messages).await;
+            if handed_over {
+                return Ok(StopReason::Handover);
+            }
             if repeated {
                 return Ok(StopReason::RepeatedFailure);
             }

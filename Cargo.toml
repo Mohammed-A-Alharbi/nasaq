@@ -22,6 +22,8 @@ members = [
     "crates/nasaq-existing",
     "crates/nasaq-tools",
     "crates/nasaq-agent-runtime",
+    "crates/nasaq-mudaqqiq",
+    "crates/nasaq-banna",
     "apps/cli",
     "xtask",
 ]
@@ -54,6 +56,8 @@ nasaq-muassis = { path = "crates/nasaq-muassis" }
 nasaq-existing = { path = "crates/nasaq-existing" }
 nasaq-tools = { path = "crates/nasaq-tools" }
 nasaq-agent-runtime = { path = "crates/nasaq-agent-runtime" }
+nasaq-mudaqqiq = { path = "crates/nasaq-mudaqqiq" }
+nasaq-banna = { path = "crates/nasaq-banna" }
 
 anyhow = "1"
 thiserror = "2"
