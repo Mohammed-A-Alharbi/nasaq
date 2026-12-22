@@ -134,6 +134,28 @@ fn git_bash() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// The folders a project's virtual environment puts its programs in, under `dir` (`.venv/bin`,
+/// or `.venv/Scripts` on Windows; also `venv` and `env`), the ones that exist.
+pub fn venv_bins(dir: &Path) -> Vec<PathBuf> {
+    let bin = if cfg!(windows) { "Scripts" } else { "bin" };
+    [".venv", "venv", "env"]
+        .iter()
+        .map(|v| dir.join(v).join(bin))
+        .filter(|p| p.join(if cfg!(windows) { "python.exe" } else { "python" }).is_file())
+        .collect()
+}
+
+/// Writes an executable POSIX shell script at `path` (LF line ends; mode 755 on Unix).
+pub fn write_script(path: &Path, text: &str) -> std::io::Result<()> {
+    std::fs::write(path, text.replace("\r\n", "\n"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

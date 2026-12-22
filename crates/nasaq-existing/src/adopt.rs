@@ -270,6 +270,7 @@ pub fn first_plan(d: &Discovery, request: &str) -> Plan {
         });
         let mut p = Node::new(&(i + 1).to_string(), NodeType::Pillar, &a.title);
         p.rolling_wave = true;
+        p.deferred = "Code that exists already: its bricks come with the first request that changes it".into();
         p.outcomes = vec![id];
         p.description = format!(
             "The code under `{}` ({}). Planned in detail when a request needs it.",

@@ -297,8 +297,29 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// Environment every `nasaq` process the harness starts gets: no OS notifications (the harness
+/// answers the engine's asks itself, and nothing should pop up on the desktop during a run).
+pub const NASAQ_ENV: [(&str, &str); 1] = [("NASAQ_NOTIFY", "off")];
+
+/// A `nasaq` command with [`NASAQ_ENV`] set.
+pub fn nasaq_std(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut c = Command::new(program);
+    c.envs(NASAQ_ENV);
+    c
+}
+
+/// An async `nasaq` command with [`NASAQ_ENV`] set.
+pub fn nasaq_tokio(program: impl AsRef<std::ffi::OsStr>) -> tokio::process::Command {
+    let mut c = tokio::process::Command::new(program);
+    c.envs(NASAQ_ENV);
+    c
+}
+
 fn agent_command(o: &RunOpts, suite: &Suite, prompt: &str, resume: bool, work: &Path) -> tokio::process::Command {
-    let mut c = tokio::process::Command::new(&o.program);
+    let mut c = match o.agent {
+        Agent::Claude => tokio::process::Command::new(&o.program),
+        Agent::Nasaq | Agent::Pipeline => nasaq_tokio(&o.program),
+    };
     let turns = suite.max_turns.to_string();
     match o.agent {
         // The pipeline is driven over the engine protocol instead (bench_pipeline.rs).
@@ -462,7 +483,7 @@ pub(crate) fn stamp() -> String {
 }
 
 fn agent_version(o: &RunOpts) -> String {
-    Command::new(&o.program)
+    nasaq_std(&o.program)
         .arg("--version")
         .output()
         .ok()
@@ -1101,6 +1122,24 @@ mod tests {
         assert_eq!(web[at + 1], "Bash,WebFetch,WebSearch");
         let nasaq = args(&agent_command(&opts(Agent::Nasaq), &net, "task", false, &dir));
         assert!(!nasaq.iter().any(|a| a.contains("WebFetch")));
+    }
+
+    #[test]
+    fn nasaq_processes_never_show_os_notifications() {
+        let dir = std::env::temp_dir();
+        let notify = |c: &tokio::process::Command| {
+            c.as_std()
+                .get_envs()
+                .find(|(k, _)| *k == "NASAQ_NOTIFY")
+                .and_then(|(_, v)| v.map(|v| v.to_string_lossy().to_string()))
+        };
+        for agent in [Agent::Nasaq, Agent::Pipeline] {
+            let c = agent_command(&opts(agent), &suite(), "task", false, &dir);
+            assert_eq!(notify(&c).as_deref(), Some("off"), "{}", agent.name());
+        }
+        assert_eq!(notify(&nasaq_tokio("nasaq")).as_deref(), Some("off"), "the pipeline's engine");
+        let std = nasaq_std("nasaq");
+        assert!(std.get_envs().any(|(k, v)| k == "NASAQ_NOTIFY" && v.is_some_and(|v| v == "off")));
     }
 
     #[test]

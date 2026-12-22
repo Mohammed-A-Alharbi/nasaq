@@ -415,7 +415,7 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
             return result;
         }
     };
-    if let Some(b) = input.host.broker() {
+    if let Some(b) = input.host.broker(input.root) {
         ctx = ctx.with_broker(b);
     }
     if let Some(sb) = &input.sandbox {
@@ -542,7 +542,7 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
             io.step(json!({ "kind": "report", "report": r }));
         }
         result.report = report;
-        let checks = run_checks(
+        let mut checks = run_checks(
             input.host.as_ref(),
             &specs,
             input.worktree,
@@ -551,6 +551,8 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
             input.sandbox.as_ref(),
         )
         .await;
+        // A check the builder contests goes to the reviewer and a person, not round again.
+        nasaq_mudaqqiq::contested(&mut checks, result.report.as_ref());
         let failed = checks.iter().any(CheckResult::fails);
         result.self_checks = checks.clone();
         if !failed {

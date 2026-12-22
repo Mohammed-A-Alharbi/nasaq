@@ -66,6 +66,19 @@ pub fn has_foundation(root: &Path, live: Option<&Plan>) -> bool {
     in_plan || ["NASAQ.md", "AGENTS.md", "CLAUDE.md"].iter().any(|f| root.join(f).is_file())
 }
 
+/// Whether the plan must, may or mustn't have an Asas pillar: required only for a new project
+/// without a foundation; allowed when the request changes the foundation; otherwise forbidden.
+pub(crate) fn asas_rule(foundation: bool, foundation_change: bool, new_project: bool, small_or_delta: bool) -> Asas {
+    match (foundation, foundation_change) {
+        (true, true) => Asas::Allowed,
+        (false, true) if new_project => Asas::Required,
+        (false, true) => Asas::Allowed,
+        (true, false) => Asas::Forbidden,
+        (false, false) if small_or_delta || !new_project => Asas::Forbidden,
+        (false, false) => Asas::Required,
+    }
+}
+
 /// Up to `limit` project files (relative, `/`), skipping build output and hidden folders.
 fn project_files(root: &Path, limit: usize) -> Vec<String> {
     const SKIP: [&str; 8] = ["target", "node_modules", "dist", "build", "out", "vendor", "__pycache__", "venv"];
@@ -187,13 +200,12 @@ impl Mukhattit {
         let live = store.live().map_err(|e| e.to_string())?;
         let foundation = has_foundation(&cx.root, live.as_ref());
         let foundation_change = class.as_ref().is_some_and(|c| c.kind == ChangeType::FoundationChange);
-        let asas = match (foundation, foundation_change) {
-            (true, true) => Asas::Allowed,
-            (false, true) => Asas::Required,
-            (true, false) => Asas::Forbidden,
-            (false, false) if mode.id == "lamha" || live.is_some() => Asas::Forbidden,
-            (false, false) => Asas::Required,
-        };
+        // Asas is a new project's foundation (pipeline.md §6.5, A51): a repository that already
+        // has code isn't given NASAQ.md, conventions and contracts it didn't ask for; its own
+        // files are its foundation. Only a request that changes the foundation adds Asas work.
+        let files = project_files(&cx.root, 200);
+        let new_project = class.as_ref().map_or(files.is_empty(), |c| c.kind == ChangeType::NewProject);
+        let asas = asas_rule(foundation, foundation_change, new_project, mode.id == "lamha" || live.is_some());
         let total = 3 + u32::from(mode.questions > 0) + u32::from(mode.critic);
         let mut step = 1;
 
@@ -227,7 +239,7 @@ impl Mukhattit {
             assumptions: Vec::new(),
             feedback: input.feedback.clone(),
             asas,
-            files: project_files(&cx.root, 200),
+            files,
         };
         let mut job = Job {
             cx,
@@ -427,26 +439,37 @@ impl Mukhattit {
         mut output: Value,
     ) -> Result<Checked, String> {
         let mut round = 0;
+        // The draft with the fewest problems so far: a fix that makes things worse (b08: one error
+        // became five) doesn't replace it.
+        let mut best: Option<Checked> = None;
         loop {
             let built = draft::build(&output, ctx);
             let report = store.check(&built.plan, None, Some(&job.mode)).map_err(|e| e.to_string())?;
             let mut problems = built.problems.clone();
             problems.extend(report.error_lines());
-            if problems.is_empty() || round >= job.mode.fix_rounds {
-                return Ok(Checked { output, built, problems });
+            let done = problems.is_empty();
+            best = Some(better(best, Checked { output: output.clone(), built, problems }));
+            if done || round >= job.mode.fix_rounds {
+                return Ok(best.expect("set just above"));
             }
             round += 1;
             job.cx.progress(
                 job.step.0,
                 job.step.1,
-                format!("Fixing {} validator errors (round {round})", problems.len()),
+                format!(
+                    "Fixing {} validator errors (round {round})",
+                    best.as_ref().map(|b| b.problems.len()).unwrap_or(0)
+                ),
             );
             // A failed fix call leaves the draft as it was: saved as a draft with its problems.
-            match job.call("plan", "fix", prompt::fix(brief, &output, &built.plan, &problems)).await {
+            // The next fix starts from the best draft.
+            let b = best.as_ref().expect("set just above");
+            match job.call("plan", "fix", prompt::fix(brief, &b.output, &b.built.plan, &b.problems)).await {
                 Ok(fixed) => output = fixed.output,
                 Err(e) => {
-                    problems.push(e);
-                    return Ok(Checked { output, built, problems });
+                    let mut b = best.expect("set just above");
+                    b.problems.push(e);
+                    return Ok(b);
                 }
             }
         }
@@ -473,6 +496,14 @@ impl Mukhattit {
             artifacts.push(ArtifactRef { kind: "mimar-md".into(), path: store.relative(&store.markdown_path()) });
         }
         Ok(StageOutcome::Done { artifacts })
+    }
+}
+
+/// Of the draft kept so far and the latest, the one with fewer problems (the latest on a tie).
+fn better(kept: Option<Checked>, latest: Checked) -> Checked {
+    match kept {
+        Some(k) if k.problems.len() < latest.problems.len() => k,
+        _ => latest,
     }
 }
 

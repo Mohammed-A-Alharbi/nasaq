@@ -190,7 +190,12 @@ pub async fn classify_value(root: &Path, http: &reqwest::Client, text: &str) -> 
     let (mut c, _) = nasaq_intake::classify::classify_rules(
         text,
         mode,
-        nasaq_intake::classify::Context { sources: &[], empty_project: empty, outline: &outline },
+        nasaq_intake::classify::Context {
+            sources: &[],
+            empty_project: empty,
+            outline: &outline,
+            files: Some(nasaq_intake::classify::project_files(root, 10_000)),
+        },
     );
     let (lane, why) = nasaq_intake::lane::decide(
         &c,

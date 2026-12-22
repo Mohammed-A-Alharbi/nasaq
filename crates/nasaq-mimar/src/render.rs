@@ -316,7 +316,7 @@ mod tests {
             "- Redis is available",
             "### 0 Asas · Asas, Wave 0",
             "- **1.1.1.1 Rate-limit middleware** · code · risk medium · gate review · 20 turns · 15 min review",
-            "  - [ ] It works — `cargo test`",
+            "  - [ ] It works — `cargo test b1_1_1_1`",
             "~~Rate-limit tests~~ (superseded)",
             "## Cycles",
             "## Validator",

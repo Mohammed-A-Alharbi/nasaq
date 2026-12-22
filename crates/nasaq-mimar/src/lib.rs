@@ -4,6 +4,7 @@
 //! and the planning modes as data ([`modes`]). No model calls here: Al-Mukhattit lives in
 //! `nasaq-planner`.
 
+pub mod checks;
 pub mod diff;
 pub mod exec;
 pub mod model;
@@ -20,7 +21,7 @@ pub use model::*;
 pub use modes::Mode;
 pub use patch::{Op, Patch, PatchError};
 pub use store::{Decision, GateEntry, GateStatus, PlanStore, Proposal, ProposalStatus, Saved};
-pub use validate::{Check, Finding, Report, Severity, masked_check, review_check, validate};
+pub use validate::{Check, Finding, Report, Severity, masked_check, review_check, suite_waits, validate};
 
 /// Why a plan operation failed.
 #[derive(Debug, thiserror::Error)]

@@ -8,8 +8,9 @@ fn brick(id: &str, title: &str) -> Node {
     let mut b = Node::new(id, NodeType::Brick, title);
     b.kind = Some(BrickKind::Code);
     b.deliverable = format!("{title}, merged with tests");
-    b.acceptance = vec![Acceptance { text: "It works".into(), check: Some("cargo test".into()) }];
-    b.touches = vec![format!("src/{}.rs", id.replace('.', "_"))];
+    let own = id.replace('.', "_");
+    b.acceptance = vec![Acceptance { text: "It works".into(), check: Some(format!("cargo test b{own}")) }];
+    b.touches = vec![format!("src/{own}.rs")];
     b.risk = Some(Risk::Medium);
     b.human_gate = Some(Gates(vec![Gate::Review]));
     b.estimate = Some(Estimate { ai_turns: 20, review_min: 15, human_hours: 0.0, confidence: Confidence::High });
@@ -165,11 +166,15 @@ fn e03_stories_need_bricks_unless_rolling_wave() {
     p.find_mut("1.1").unwrap().children.push(s);
     only(&run(&p), "E03");
     p.find_mut("1.1.2").unwrap().rolling_wave = true;
+    // E12: a rolling-wave branch without bricks says why it waits.
+    only(&run(&p), "E12");
+    p.find_mut("1.1.2").unwrap().deferred = "Needs the mail provider chosen in cycle 1".into();
     assert!(run(&p).ok());
     // A feature can carry the flag for its whole branch.
     let mut p = good();
     let mut f = feature("1.2", vec![story("1.2.1", Vec::new())]);
     f.rolling_wave = true;
+    f.deferred = "Cycle 3".into();
     p.find_mut("1").unwrap().children.push(f);
     assert!(run(&p).rule("E03").is_empty());
     // Work on a story is an error.
@@ -294,6 +299,31 @@ fn e11_checks_that_cannot_fail() {
     }
     assert_eq!(review_check("review: looks right"), Some("looks right"));
     assert_eq!(review_check("cargo test"), None);
+}
+
+#[test]
+fn w10_whole_suite_checks_wait_for_the_bricks_still_to_come() {
+    // 1.1.1.2 depends on 1.1.1.1: the whole suite on 1.1.1.1 can fail on 1.1.1.2's part.
+    let mut p = good();
+    p.find_mut("1.1.1.1").unwrap().acceptance[0].check = Some("python -m unittest discover -s tests -t .".into());
+    only(&run(&p), "W10");
+    assert!(suite_waits(&p, "1.1.1.1", &["1.1.1.1".into(), "1.1.1.2".into()]));
+    // On the brick every other one comes before, it holds.
+    let mut p = good();
+    p.find_mut("1.1.1.2").unwrap().acceptance[0].check = Some("cargo test".into());
+    assert!(run(&p).findings.is_empty(), "{:?}", run(&p).findings);
+    assert!(!suite_waits(&p, "1.1.1.2", &["0.1.1.1".into(), "1.1.1.1".into(), "1.1.1.2".into()]));
+    // A done brick has nothing left to build; a brick outside the run doesn't count.
+    assert!(!suite_waits(&p, "1.1.1.1", &["1.1.1.1".into()]));
+    p.find_mut("1.1.1.2").unwrap().status = Status::Done;
+    assert!(!suite_waits(&p, "1.1.1.1", &["1.1.1.1".into(), "1.1.1.2".into()]));
+}
+
+#[test]
+fn w11_checks_judged_by_filtering_output() {
+    let mut p = good();
+    p.find_mut("1.1.1.2").unwrap().acceptance[0].check = Some("cargo test 2>&1 | grep -q 'ok$'".into());
+    only(&run(&p), "W11");
 }
 
 #[test]

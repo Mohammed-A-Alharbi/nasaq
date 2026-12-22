@@ -109,7 +109,8 @@ impl Brief<'_> {
             let _ = writeln!(
                 s,
                 "Rolling wave: plan bricks only for the first {n} cycles. Later features or stories stay without \
-                 bricks and get `rolling_wave: true`."
+                 bricks and get `rolling_wave: true` and `deferred`: why that part of the request waits (the \
+                 validator refuses a deferred branch without a reason). Never defer what the request asks to have now."
             );
         }
         s.push_str(match self.asas {
@@ -118,7 +119,10 @@ impl Brief<'_> {
                  the project rules (NASAQ.md), conventions, layout and the contracts the other bricks rely on, each \
                  with at least a review gate.\n"
             }
-            Asas::Forbidden => "Asas: the project already has its foundation. Don't add an Asas pillar.\n",
+            Asas::Forbidden => {
+                "Asas: Don't add an Asas pillar: the project already has its foundation (its own code, rules and \
+                 conventions). Plan only the request's own work.\n"
+            }
             Asas::Allowed => {
                 "Asas: the request changes the foundation; put that work in the Asas pillar (`asas: true`).\n"
             }

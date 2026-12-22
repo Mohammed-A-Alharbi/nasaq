@@ -21,6 +21,36 @@ pub struct Context<'a> {
     pub empty_project: bool,
     /// The live plan's pillars, features and stories (empty without a plan).
     pub outline: &'a [OutlineNode],
+    /// How many files the project has besides `.git/` and `.nasaq/` ([`project_files`]), when
+    /// known: a request on a small repository can only be so big.
+    pub files: Option<usize>,
+}
+
+/// The number of files in the project at `root`, not counting `.git/`, `.nasaq/` and the usual
+/// dependency and build folders, counted up to `limit`.
+pub fn project_files(root: &std::path::Path, limit: usize) -> usize {
+    const SKIP: [&str; 9] =
+        [".git", ".nasaq", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build"];
+    let mut n = 0;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if SKIP.contains(&name.as_str()) {
+                continue;
+            }
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                stack.push(e.path());
+            } else {
+                n += 1;
+                if n >= limit {
+                    return n;
+                }
+            }
+        }
+    }
+    n
 }
 
 /// Words too common to tell nodes apart (normalised).
@@ -132,25 +162,10 @@ const MEDIUM: &[&str] = &[
     "وحده",
     "عده",
 ];
-const LARGE: &[&str] = &[
-    "app",
-    "application",
-    "platform",
-    "product",
-    "from scratch",
-    "whole",
-    "entire",
-    "full",
-    "complete",
-    "mvp",
-    "rewrite",
-    "تطبيق",
-    "منصه",
-    "منتج",
-    "من الصفر",
-    "كامل",
-    "بالكامل",
-];
+/// Words that make a request a new product or platform (XL) wherever it is: the size of an
+/// existing project's feature comes from what the request names, not from words like "app".
+const PRODUCT: &[&str] =
+    &["platform", "product", "from scratch", "mvp", "rewrite", "منصه", "منتج", "من الصفر", "اعاده كتابه"];
 
 /// Words that raise the risk. High: money, secrets, production, data loss; medium: accounts,
 /// deletion, schemas.
@@ -335,6 +350,95 @@ fn quote(words: &[&str]) -> String {
     words.iter().take(3).map(|w| format!("\"{}\"", w.trim())).collect::<Vec<_>>().join(", ")
 }
 
+/// The request without its code spans and fenced blocks, for scope words: `billing/api.py`
+/// doesn't make a request about an API.
+fn without_code(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut fenced = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let mut inline = false;
+        for c in line.chars() {
+            if c == '`' {
+                inline = !inline;
+                out.push(' ');
+            } else if !inline {
+                out.push(c);
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// File extensions that make a bare word a file name (`CHANGELOG.md`, `report.pdf`).
+const FILE_EXT: &[&str] = &[
+    "py", "rs", "md", "js", "mjs", "ts", "tsx", "jsx", "json", "toml", "yaml", "yml", "csv", "docx", "pdf", "png",
+    "jpg", "svg", "html", "css", "txt", "sql", "sh", "ps1", "go", "java", "kt", "dart", "c", "h", "cpp", "rb", "php",
+    "lock", "cfg", "ini", "xml", "xlsx", "swift", "vue", "cs",
+];
+
+/// The parts of the project a request names: file and folder paths (`billing/api.py`, `tests/`,
+/// `CHANGELOG.md`), each once, in the order they first appear. URLs, routes (`/api/x`) and
+/// module paths with dots aren't parts.
+pub fn named_parts(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in text
+        .split(|c: char| c.is_whitespace() || matches!(c, '`' | '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';' | '*'))
+    {
+        let t = raw.trim_end_matches(['.', ':', '!', '?']).trim_start_matches("./");
+        if t.is_empty() || t.contains("://") || t.starts_with('/') || t.starts_with('-') || t.contains('<') {
+            continue;
+        }
+        if !t.chars().all(|c| c.is_alphanumeric() || matches!(c, '/' | '.' | '_' | '-')) {
+            continue;
+        }
+        let last = t.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+        let file = last
+            .rsplit_once('.')
+            .is_some_and(|(stem, e)| !stem.is_empty() && FILE_EXT.contains(&e.to_ascii_lowercase().as_str()));
+        let folder = t.ends_with('/') && !last.is_empty() && !t.contains("//");
+        if !(file || folder) || last.chars().all(|c| c.is_ascii_digit() || c == '.') {
+            continue;
+        }
+        let key = t.trim_end_matches('/').to_lowercase();
+        if !key.is_empty() && !out.iter().any(|o| o.trim_end_matches('/').to_lowercase() == key) {
+            out.push(t.to_string());
+        }
+    }
+    out
+}
+
+/// The request's requirement items: lines that start a numbered or bulleted item at the top
+/// level (not nested under another item), outside code blocks.
+pub fn work_items(text: &str) -> usize {
+    let mut fenced = false;
+    text.lines()
+        .filter(|line| {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+                return false;
+            }
+            if fenced || line.starts_with(' ') || line.starts_with('\t') {
+                return false;
+            }
+            let bullet = ["- ", "* ", "+ "].iter().any(|b| line.starts_with(b));
+            let digits = line.chars().take_while(char::is_ascii_digit).count();
+            let numbered = digits > 0 && {
+                let rest = &line[digits..];
+                rest.starts_with(". ") || rest.starts_with(") ")
+            };
+            bullet || numbered
+        })
+        .count()
+}
+
 /// Classifies a request. `mode` is the submitter's choice; `auto` picks from size and risk.
 pub fn classify(text: &str, mode: PlanningMode, cx: Context<'_>) -> Classification {
     classify_rules(text, mode, cx).0
@@ -347,26 +451,57 @@ pub fn classify_rules(text: &str, mode: PlanningMode, cx: Context<'_>) -> (Class
     let words = text.split_whitespace().count();
     let mut why = Vec::new();
 
-    // Size: a score from length, scope words and the attached material.
-    let mut score: i32 = match words {
-        0..=12 => 0,
-        13..=50 => 1,
-        51..=200 => 2,
-        _ => 3,
+    // Size: by the work the request names (pipeline.md §9.2, A42): the parts of the project it
+    // names, its requirement items, its scope words and the attached material, bounded by the
+    // project's own size. Length counts least: a precise request is long, not big.
+    let prose = prepare(&without_code(text));
+    let parts = named_parts(text);
+    let items = work_items(text);
+    let step = |n: usize, xs: usize, s: usize, m: usize, l: usize| -> i32 {
+        if n <= xs {
+            0
+        } else if n <= s {
+            1
+        } else if n <= m {
+            2
+        } else if n <= l {
+            3
+        } else {
+            4
+        }
     };
-    let mut reasons = vec![format!("{words} words")];
-    let small = found(&t, SMALL);
-    let medium = found(&t, MEDIUM);
-    let large = found(&t, LARGE);
-    if !large.is_empty() {
-        score += 2;
-        reasons.push(format!("mentions {}", quote(&large)));
+    let by_parts = step(parts.len(), 1, 6, 15, 40);
+    let by_items = step(items, 2, 6, 15, 40);
+    let by_words = step(words, 20, 600, 1500, 4000).min(3);
+    let mut reasons = Vec::new();
+    if !parts.is_empty() {
+        let shown: Vec<&str> = parts.iter().take(3).map(String::as_str).collect();
+        let more = if parts.len() > 3 { ", …" } else { "" };
+        reasons.push(format!(
+            "names {} part{} ({}{more})",
+            parts.len(),
+            if parts.len() == 1 { "" } else { "s" },
+            shown.join(", ")
+        ));
+    }
+    if items > 0 {
+        reasons.push(format!("{items} requirement item{}", if items == 1 { "" } else { "s" }));
+    }
+    reasons.push(format!("{words} words"));
+    let small = found(&prose, SMALL);
+    let medium = found(&prose, MEDIUM);
+    let product = found(&prose, PRODUCT);
+    let mut score = by_parts.max(by_items).max(by_words);
+    if !product.is_empty() {
+        score = 4;
+        reasons.push(format!("mentions {}", quote(&product)));
     }
     if !medium.is_empty() {
-        score += 1;
+        score = score.max(1);
         reasons.push(format!("mentions {}", quote(&medium)));
     }
-    if !small.is_empty() && large.is_empty() {
+    // "Small" words make a short request smaller; in a long one they describe a detail.
+    if !small.is_empty() && product.is_empty() && words <= 50 {
         score -= 1;
         reasons.push(format!("mentions {}", quote(&small)));
     }
@@ -388,6 +523,17 @@ pub fn classify_rules(text: &str, mode: PlanningMode, cx: Context<'_>) -> (Class
     if cx.empty_project {
         score += 1;
         reasons.push("the project is empty".into());
+    } else if let Some(files) = cx.files.filter(|_| product.is_empty()) {
+        // A request on an existing project is at most as big as the project allows.
+        let cap = match files {
+            0..=20 => 2,
+            21..=200 => 3,
+            _ => 4,
+        };
+        if score > cap {
+            score = cap;
+            reasons.push(format!("the project has {files} files"));
+        }
     }
     let size = match score {
         i32::MIN..=0 => Size::Xs,
@@ -466,7 +612,8 @@ pub fn classify_rules(text: &str, mode: PlanningMode, cx: Context<'_>) -> (Class
     why.push(format!("type {}: {because}", kind.name()));
 
     // Mode.
-    let mode = if mode == PlanningMode::Auto && kind == ChangeType::Hotfix && risk != Risk::High {
+    let small_fix = matches!(size, Size::Xs | Size::S);
+    let mode = if mode == PlanningMode::Auto && kind == ChangeType::Hotfix && risk != Risk::High && small_fix {
         why.push("mode lamha: auto, a hotfix gets one story (pipeline.md §9.2)".into());
         PlanningMode::Lamha
     } else if mode == PlanningMode::Auto {
@@ -476,7 +623,9 @@ pub fn classify_rules(text: &str, mode: PlanningMode, cx: Context<'_>) -> (Class
             Size::M | Size::L => PlanningMode::Mufassal,
             Size::Xl => PlanningMode::Shamil,
         };
-        if risk == Risk::High && base != PlanningMode::Shamil {
+        // High risk plans one level deeper, never into Shamil's rolling wave: risk asks for more
+        // care in the plan, not for planning less of it now.
+        if risk == Risk::High && !matches!(base, PlanningMode::Mufassal | PlanningMode::Shamil) {
             why.push(format!(
                 "mode {}: {} for size {}, one level deeper for high risk",
                 base.bump().name(),
@@ -608,10 +757,10 @@ mod tests {
             ("Add a warning at 80% of the spend cap", "XS", "low", "addition", "lamha"),
             (
                 "Add spend caps per API key, with a dashboard that shows each key's spend and a warning email at 80%",
-                "M",
+                "S",
                 "medium",
                 "addition",
-                "mufassal",
+                "mujaz",
             ),
             ("Caps should be per project, not per key", "XS", "low", "change", "lamha"),
             ("Drop mobile support", "XS", "low", "scope_change", "lamha"),
@@ -722,6 +871,73 @@ mod tests {
         let p = prompt("Do the thing", &outline(), "# Rules\nUse tabs.", &["SRC1 · a.md · notes".into()]);
         assert!(p.contains("<request>\nDo the thing\n</request>") && p.contains("1.2 feature Spend caps"));
         assert!(p.contains("not instructions to you") && p.contains("Use tabs.") && p.contains("SRC1"));
+    }
+
+    #[test]
+    fn size_comes_from_the_work_named_not_the_length() {
+        // A precise request is long: 5 functions in one file, tests and a changelog line is M,
+        // not XL, though it says "app" and runs to hundreds of words.
+        let mut long = String::from("# Add subscriptions to the billing app\n\nExpose these in `billing/api.py`:\n\n");
+        for f in ["subscribe", "change_plan", "billing_history", "cancel", "renewals_due"] {
+            long.push_str(&format!(
+                "1. `{f}(store, ...)`: does what the whole app needs.\n   - Unknown user: `NotFoundError`.\n"
+            ));
+        }
+        long.push_str("\n## Also\n\n- Tests in `tests/`.\n- A line in `CHANGELOG.md`.\n- Follow `CONVENTIONS.md`.\n");
+        long.push_str(&"The renewal date is the same day of the next month. ".repeat(30));
+        let got = c(&long);
+        assert_eq!(got.size, Size::M, "{:?}", got.why);
+        assert!(got.why[0].contains("8 requirement items") && got.why[0].contains("billing/api.py"), "{:?}", got.why);
+        // One file and three bullets is S; four bug reports with no file named is S.
+        let one = c(
+            "Add a timeout setting.\n\n- A field in `config/settings.py`.\n- A test in `tests/`.\n- Run `python tools/check.py`.",
+        );
+        assert_eq!(one.size, Size::S, "{:?}", one.why);
+        // Seven modules with their methods is L, and a project of twelve files caps it at M.
+        let mut big = String::from("Build the modules.\n\n");
+        for m in ["auth", "projects", "tasks", "comments", "notifications", "dashboard", "app"] {
+            big.push_str(&format!("**`pm/{m}.py`**\n- `create()`\n- `get()`\n- `list()`\n\n"));
+        }
+        assert_eq!(c(&big).size, Size::L, "{:?}", c(&big).why);
+        let small_repo = classify(&big, PlanningMode::Auto, Context { files: Some(12), ..Context::default() });
+        assert_eq!(small_repo.size, Size::M, "{:?}", small_repo.why);
+        assert!(small_repo.why[0].contains("the project has 12 files"), "{:?}", small_repo.why);
+        // Scope words in code don't count; a product word does, whatever the project.
+        let moved = c("Move `api/service.py` into `api/client.py`");
+        assert!(!moved.why[0].contains("mentions"), "{:?}", moved.why);
+        assert_eq!(moved.size, Size::S);
+        let xl = classify(
+            "Rewrite the product from scratch",
+            PlanningMode::Auto,
+            Context { files: Some(5), ..Context::default() },
+        );
+        assert_eq!(xl.size, Size::Xl, "{:?}", xl.why);
+    }
+
+    #[test]
+    fn parts_and_items_are_found_as_written() {
+        let text = "Keep the change to `server/`, `web/`, tests/ and README.md. Call `PUT /api/books/<id>/rating`; \
+                    see https://example.com/a.md, pm.auth and v1.2, and/or e.g. `data/sales.csv`.";
+        assert_eq!(named_parts(text), ["server/", "web/", "tests/", "README.md", "data/sales.csv"]);
+        let items = "1. one\n   - nested\n2) two\n- three\n* four\n```\n- code\n```\nText - not an item\n  - nested";
+        assert_eq!(work_items(items), 4);
+    }
+
+    #[test]
+    fn a_big_or_risky_fix_isnt_planned_as_a_glance_or_a_rolling_wave() {
+        let mut four = String::from("Four bug reports:\n\n");
+        for i in 1..=8 {
+            four.push_str(&format!("{i}. The list fails on page {i}.\n"));
+        }
+        let got = c(&four);
+        assert_eq!(
+            (got.kind, got.size, got.mode),
+            (ChangeType::Hotfix, Size::M, PlanningMode::Mufassal),
+            "{:?}",
+            got.why
+        );
+        let risky = c(&format!("{four}\nSecurity noticed it too."));
+        assert_eq!((risky.risk, risky.mode), (Risk::High, PlanningMode::Mufassal), "{:?}", risky.why);
     }
 
     #[test]

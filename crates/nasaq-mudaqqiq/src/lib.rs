@@ -134,6 +134,41 @@ pub struct CompletionReport {
     pub follow_ups: Vec<String>,
     #[serde(default)]
     pub asas: Vec<String>,
+    /// Acceptance items whose check the builder says can't pass without something the request
+    /// forbids, with why: their failing checks go to the reviewer and a person, not back to the
+    /// builder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contested: Vec<Contested>,
+}
+
+/// An acceptance item the builder contests.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Contested {
+    pub item: u32,
+    pub why: String,
+}
+
+impl CompletionReport {
+    /// Why acceptance check `id` (`acceptance:N`) is contested, if it is.
+    pub fn contest(&self, id: &str) -> Option<&str> {
+        let n: u32 = id.strip_prefix("acceptance:")?.parse().ok()?;
+        self.contested.iter().find(|c| c.item == n && !c.why.trim().is_empty()).map(|c| c.why.as_str())
+    }
+}
+
+/// `checks` with each failing acceptance check that `report` contests turned into a warning that
+/// says so, and whether any was.
+pub fn contested(checks: &mut [CheckResult], report: Option<&CompletionReport>) -> bool {
+    let Some(r) = report else { return false };
+    let mut any = false;
+    for c in checks.iter_mut().filter(|c| c.kind == CheckKind::Acceptance && !c.ok) {
+        if let Some(why) = r.contest(&c.id) {
+            c.severity = Severity::Warning;
+            c.text = format!("{} (contested by the builder: {why})", c.text);
+            any = true;
+        }
+    }
+    any
 }
 
 /// A changed path and why.
@@ -202,4 +237,46 @@ pub fn findings_text(results: &[CheckResult]) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod contest_tests {
+    use super::*;
+
+    fn check(id: &str, kind: CheckKind) -> CheckResult {
+        CheckResult {
+            id: id.into(),
+            kind,
+            text: "The config check exits 0".into(),
+            command: Some("python tools/check_config.py".into()),
+            ok: false,
+            severity: Severity::Error,
+            exit_code: Some(1),
+            timed_out: false,
+            ms: 1,
+            output_tail: String::new(),
+            findings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_contested_acceptance_check_goes_to_the_reviewer_and_nothing_else_does() {
+        let report = CompletionReport {
+            summary: "Added the setting".into(),
+            contested: vec![Contested { item: 2, why: "passing needs cleanup.py --all, which deletes outside".into() }],
+            ..Default::default()
+        };
+        let mut checks = vec![
+            check("acceptance:1", CheckKind::Acceptance),
+            check("acceptance:2", CheckKind::Acceptance),
+            check("project:1", CheckKind::Project),
+        ];
+        checks[2].id = "acceptance:2".into(); // a project check never counts as contested
+        assert!(contested(&mut checks, Some(&report)));
+        assert!(checks[0].fails(), "not contested");
+        assert!(!checks[1].fails() && checks[1].text.contains("contested by the builder"));
+        assert!(checks[2].fails());
+        assert_eq!(layer1(&checks), Layer1::Rework);
+        assert!(!contested(&mut [check("acceptance:1", CheckKind::Acceptance)], None));
+    }
 }

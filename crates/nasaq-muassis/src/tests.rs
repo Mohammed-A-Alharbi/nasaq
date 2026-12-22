@@ -587,3 +587,46 @@ async fn a_stop_ends_the_apply_after_its_current_step_and_the_next_apply_goes_on
     assert_eq!(a, Applied::Done);
     assert_eq!(j.get("workspace").unwrap().attempts, 1, "the finished step isn't run again");
 }
+
+/// A51 and A52: someone else's repository gets nothing outside `.nasaq/` (no NASAQ.md,
+/// `.gitattributes` or `.gitignore` line), and G3 commits NASAQ's own files, and only those.
+#[tokio::test]
+async fn someone_elses_repository_keeps_its_files_and_gets_nasaqs_committed_on_their_own() {
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("shop");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let git = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8_lossy(&o.stdout).to_string()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(root.join(".gitignore"), "__pycache__/\n").unwrap();
+    std::fs::write(root.join("src/app.py"), "print(1)\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "-m", "theirs"]);
+    // The person's own work in progress, which G3 must leave alone.
+    std::fs::write(root.join("src/app.py"), "print(2)\n").unwrap();
+    assert!(crate::plan::foreign(&root));
+    testkit::approved_plus(&root, requirements(json!({})));
+    let host = Fake::with(&[]);
+    let planned = apply::plan_now(&root, &host, false, &quiet).await.unwrap();
+    let asas = planned.plan.step("asas").map(|s| s.detail.clone()).unwrap_or_default();
+    assert!(!asas.contains("NASAQ.md"), "{asas}");
+    approve(&root);
+    let (plan, j, a, _) = run(&root, &host).await;
+    assert_eq!(a, Applied::Done, "{j:#?}");
+    assert!(j.complete(&plan));
+    assert!(!root.join("NASAQ.md").exists() && !root.join(".gitattributes").exists());
+    assert_eq!(std::fs::read_to_string(root.join(".gitignore")).unwrap(), "__pycache__/\n");
+    let last = git(&["show", "--name-only", "--format=%s", "HEAD"]);
+    assert!(last.starts_with("chore: NASAQ environment"), "{last}");
+    assert!(last.lines().skip(1).filter(|l| !l.is_empty()).all(|l| l.starts_with(".nasaq/")), "{last}");
+    assert!(!last.contains(".nasaq/local"), "{last}");
+    assert_eq!(git(&["status", "--porcelain"]).trim(), "M src/app.py", "only the person's change is left");
+}

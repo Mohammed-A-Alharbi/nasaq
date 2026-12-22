@@ -447,7 +447,7 @@ fn a_plan_runs_in_waves_with_parallel_builders_conflicts_fallback_budget_and_rec
     ready_project(
         &mut e,
         root,
-        "\n[run]\nmax_attempts = 2\n\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n",
+        "\n[run]\nmax_attempts = 2\nsingle_agent = \"off\"\n\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n",
     );
 
     // Dry run: a waves run in two waves or more, two builders; nothing is written.
@@ -739,7 +739,11 @@ fn eighteen_bricks_run_faster_in_parallel() {
         let root = project.path();
         assign_toml(root, None, parallel);
         let mut e = Engine::start(root, home.path(), &socket);
-        ready_project(&mut e, root, "\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n");
+        ready_project(
+            &mut e,
+            root,
+            "\n[run]\nsingle_agent = \"off\"\n\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n",
+        );
         let t = Instant::now();
         let ok = e.ask("go", json!({ "cmd": "run_start", "plan": true, "max_parallel": parallel }));
         assert_eq!(ok["type"], "ok", "{ok:#}");
@@ -758,6 +762,74 @@ fn eighteen_bricks_run_faster_in_parallel() {
     );
     assert!(seq / par > 1.5, "parallel builders are faster: {seq:.1} s against {par:.1} s");
     assert!((seq_cost - par_cost).abs() < 1e-6, "the same work costs the same");
+}
+
+/// Single-agent mode (execution.md §8): a small request's bricks are built by one builder in one
+/// attempt against their merged contract and verified once, with no coordinator and one lane;
+/// every brick it covers is done.
+#[test]
+fn a_small_request_runs_as_one_builder() {
+    let _one = one_at_a_time();
+    let unit = Some("1.1.1.1".to_string());
+    let answers: Vec<Answer> = vec![
+        (
+            None,
+            "mimar_plan",
+            plan(vec![
+                brick("b1", "The limiter", "src/a.rs", "fn limit", "none", &[]),
+                brick("b2", "The counter", "src/b.rs", "fn count", "none", &["b1"]),
+            ]),
+        ),
+        (None, "difficulty_review", json!({ "reviews": [] })),
+        (unit.clone(), "fs_read", json!({ "path": "src/a.rs" })),
+        (unit.clone(), "fs_write", json!({ "path": "src/a.rs", "content": "// shared\npub fn limit() {}\n" })),
+        (unit.clone(), "fs_write", json!({ "path": "src/b.rs", "content": "pub fn count() {}\n" })),
+        (
+            unit.clone(),
+            "brick_report",
+            json!({ "summary": "Changed src/a.rs and src/b.rs",
+                    "changes": [{ "path": "src/a.rs", "why": "1.1.1.1" }, { "path": "src/b.rs", "why": "1.1.1.2" }],
+                    "acceptance": [{ "item": 1, "how": "the check finds it" }, { "item": 2, "how": "the check finds it" }],
+                    "checks_run": ["git grep"] }),
+        ),
+        (
+            unit.clone(),
+            "brick_review",
+            json!({ "verdict": "pass", "acceptance": [{ "item": 1, "verdict": "met", "evidence": "the diff adds it" },
+                        { "item": 2, "verdict": "met", "evidence": "the diff adds it" }],
+                    "risks": [], "missing_tests": [], "false_fix": { "suspected": false, "why": "" },
+                    "reasons": ["Both items are met"] }),
+        ),
+    ];
+    let (url, script) = fake(answers, vec![], &[], 0);
+    let home = home(&url);
+    let socket = socket_name();
+    let project = new_project();
+    let root = project.path();
+    assign_toml(root, None, 2);
+    let mut e = Engine::start(root, home.path(), &socket);
+    ready_project(&mut e, root, "\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n");
+    let pre = e.ask("pf", json!({ "cmd": "run_start", "plan": true, "dry_run": true }));
+    assert_eq!(pre["single_agent"]["covers"], json!(["1.1.1.1", "1.1.1.2"]), "{pre:#}");
+    assert_eq!((pre["max_parallel"].as_u64(), pre["waves"].as_array().map(Vec::len)), (Some(1), Some(1)), "{pre:#}");
+    let ok = e.ask("go", json!({ "cmd": "run_start", "plan": true }));
+    assert_eq!(ok["type"], "ok", "{ok:#}");
+    let mut seen = Vec::new();
+    let fin = e.wait(&mut seen, |m| m["type"] == "run" && m["change"] == "finished");
+    assert_eq!(fin["run"]["status"], "done", "{fin:#}");
+    let bricks = fin["run"]["bricks"].as_array().unwrap();
+    assert_eq!(bricks.len(), 1, "{fin:#}");
+    assert_eq!(bricks[0]["covers"], json!(["1.1.1.1", "1.1.1.2"]));
+    let calls = script.calls.lock().unwrap();
+    assert!(!calls.iter().any(|(_, t, _)| t == "unexpected"), "{calls:?}");
+    assert_eq!(calls.iter().filter(|(_, t, _)| t == "brick_report").count(), 1, "one attempt: {calls:?}");
+    let states = std::fs::read_to_string(root.join(".nasaq/runs/bricks.yaml"))
+        .or_else(|_| std::fs::read_to_string(root.join(".nasaq/local/bricks.yaml")))
+        .unwrap_or_default();
+    assert!(states.contains("1.1.1.2") && !states.contains("building"), "both bricks are done: {states}");
+    let run_branch = fin["run"]["snapshot"]["branch"].as_str().unwrap().to_string();
+    let files = git(root, &["ls-tree", "-r", "--name-only", &run_branch]);
+    assert!(files.contains("src/a.rs") && files.contains("src/b.rs"), "{files}");
 }
 
 /// Runs across days (ADR 0028): today's review minutes are used, so a run whose bricks wait for a
@@ -791,7 +863,7 @@ fn a_run_waits_for_the_next_day_and_the_service_resumes_it() {
     ready_project(
         &mut e,
         root,
-        "\n[review]\nminutes_per_day = 10\n\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n",
+        "\n[review]\nminutes_per_day = 10\n\n[run]\nsingle_agent = \"off\"\n\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n",
     );
     // Another run's reviews used today's ten minutes.
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();

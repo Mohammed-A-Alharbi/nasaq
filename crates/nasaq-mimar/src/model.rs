@@ -471,6 +471,10 @@ pub struct Node {
     /// Far-term work that may stop above bricks for now.
     #[serde(default, skip_serializing_if = "is_false")]
     pub rolling_wave: bool,
+    /// Why a rolling-wave branch has no bricks yet, so the person knows what the plan leaves for
+    /// later (E12).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub deferred: String,
 
     // Pillar
     /// Pillar 0, the foundation.
@@ -533,6 +537,7 @@ impl Node {
             superseded_reason: None,
             moved_from: None,
             rolling_wave: false,
+            deferred: String::new(),
             asas: false,
             outcomes: Vec::new(),
             priority: None,

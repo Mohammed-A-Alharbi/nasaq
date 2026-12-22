@@ -223,8 +223,11 @@ impl ExecHost for AppExec {
         })
     }
 
-    fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
-        None
+    /// The same broker the plain agent has: the project's connections, models and cloud policy,
+    /// so a brick that needs web search or fetch can use them (b06: every fetch was refused as
+    /// `cloud: never` because builders had no broker).
+    fn broker(&self, root: &Path) -> Option<Arc<dyn nasaq_tools::Broker>> {
+        Some(crate::capabilities::AppBroker::new(root, &self.http, None))
     }
 
     fn connection(&self, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
@@ -302,5 +305,21 @@ impl nasaq_munassiq::CoordHost for AppExec {
 
     fn answer(&self, run: &str, brick: &str, id: &str, approval: Approval) -> bool {
         self.slot.answer(run, brick, id, approval)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nasaq_banna::ExecHost;
+
+    #[test]
+    fn a_builder_gets_the_projects_capability_broker() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".nasaq")).unwrap();
+        std::fs::write(dir.path().join(".nasaq/project.toml"), "[capabilities]\ncloud = \"allow\"\n").unwrap();
+        let host = AppExec::terminal(&reqwest::Client::new(), Arc::new(|_| {}));
+        let broker = host.broker(dir.path()).expect("builders get a broker, as the plain agent does");
+        assert_eq!(broker.cloud(), nasaq_warsha::CloudPolicy::Allow);
     }
 }

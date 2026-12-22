@@ -746,9 +746,21 @@ impl Exec {
         let plan = nasaq_mimar::PlanStore::new(&self.root).live()?;
         // An integration brick carries its own contract; a plan brick's comes from the plan.
         let node = r.bricks[i].contract.clone().or_else(|| plan.as_ref().and_then(|p| p.find(&code)).cloned());
-        let Some(node) = node else {
+        let Some(mut node) = node else {
             return self.transition(r, i, BrickState::Blocked, Some("the brick is no longer in the live plan".into()));
         };
+        // A50: a whole-suite check can't hold a brick while bricks of the run it doesn't depend
+        // on are still to come; it is left to the reviewer here and runs where the suite is whole.
+        if let Some(pl) = plan.as_ref() {
+            let others: Vec<String> = r
+                .bricks
+                .iter()
+                .enumerate()
+                .filter(|(j, b)| *j != i && b.kind == run::BrickKindRun::Plan && b.state != BrickState::Done)
+                .flat_map(|(_, b)| std::iter::once(b.brick.clone()).chain(b.covers.iter().cloned()))
+                .collect();
+            defer_suite_checks(&mut node, pl, &others);
+        }
         r.bricks[i].attempt += 1;
         r.bricks[i].outcome = None;
         r.bricks[i].verified = false;
@@ -777,10 +789,28 @@ impl Exec {
         // A later attempt goes on from the brick branch (its last checkpoint), which starts where
         // the brick branched off; the run branch may have moved on since (other bricks merged,
         // a waves run), so the brick's own changes are measured from the common ancestor.
+        // A worktree left by a crash (A55): its work in the touch set is a checkpoint, and its
+        // outputs are kept, before the worktree is made again.
+        let found = salvage(&wt, &node).await;
         let mut base =
             if git.branch_exists(&branch).await { git.merge_base(&branch, &tip).await? } else { tip.clone() };
         if let Err(e) = git.worktree_add(&wt, &branch, &r.snapshot.branch).await {
             return self.transition(r, i, BrickState::Blocked, Some(format!("the worktree couldn't be made: {e}")));
+        }
+        let restored = crate::outputs::restore(&wt);
+        if found || !restored.is_empty() {
+            let mut note = String::from("You are continuing earlier work on this brick:");
+            if found {
+                note.push_str(" what an interrupted attempt had written is committed on your branch;");
+            }
+            if !restored.is_empty() {
+                let list: Vec<&str> = restored.iter().take(8).map(String::as_str).collect();
+                note.push_str(&format!(" files your commands made earlier are in place ({});", list.join(", ")));
+            }
+            note.push_str(" check what is done, don't redo finished steps, and finish the rest.");
+            let b = &mut r.bricks[i];
+            b.rework_input =
+                Some(format!("{}\n\n{note}", b.rework_input.clone().unwrap_or_default()).trim().to_string());
         }
         // Rebase and resolve (a merge conflict, ADR 0025): the brick's own changes, applied
         // three-way on the run branch's head; the builder resolves what is left marked.
@@ -833,6 +863,7 @@ impl Exec {
                     .await
             }
         };
+        crate::outputs::stash(&wt).await;
         git.worktree_remove(&wt).await;
         git.worktree_remove(&checkout).await;
         let state = r.brick(&code).map(|b| b.state.name()).unwrap_or("");
@@ -911,6 +942,11 @@ impl Exec {
         };
         self.transition(r, i, BrickState::Building, None)?;
         r.total_cost();
+        // An attempt that ran out of turns gets twice as many the next time (the plan's estimate
+        // was low), up to the settings' ceiling; the cost and time caps still hold.
+        if r.bricks[i].outcome.as_deref() == Some("max_turns") {
+            r.bricks[i].limits.turns = settings::more_turns(r.bricks[i].limits.turns);
+        }
         let limits = r.bricks[i].limits.clone();
         let res = builder::attempt(builder::AttemptInput {
             host: self.host.clone(),
@@ -1017,7 +1053,12 @@ impl Exec {
             let to = if blocked { BrickState::Blocked } else { BrickState::Rework };
             return self.transition(r, i, to, Some(why));
         }
-        let Some(head) = head.filter(|h| h != base) else {
+        // Outputs alone (a step run, an environment installed) are a change too, and a spike,
+        // research or review brick's result is its report: none of them needs a commit.
+        let unchanged = head.as_deref() == Some(base);
+        let report_only = res.report.is_some() && no_commit_needed(node);
+        let outputs_only = unchanged && !report_only && !crate::outputs::list(wt).await.is_empty();
+        let Some(head) = head.filter(|h| h != base || outputs_only || report_only) else {
             r.bricks[i].outcome = Some("no_changes".into());
             r.bricks[i].quality_failed();
             let why = "the builder handed over without changing anything".to_string();
@@ -1049,9 +1090,13 @@ impl Exec {
             reviewer: &choice,
             builder: &binding,
             sandbox,
+            worktree: Some(wt),
         })
         .await?;
         let choice = v.reviewer.clone();
+        if v.checks.iter().any(|c| !c.ok && c.text.contains("(contested by the builder:")) {
+            raise_for_contest(&mut r.bricks[i].gates);
+        }
         r.bricks[i].verifier = verifier_of(&choice);
         raise_for_same_model(&mut r.bricks[i].gates, &choice);
         {
@@ -1788,6 +1833,22 @@ fn raise_for_same_model(gates: &mut Vec<Gate>, c: &ReviewerChoice) {
     });
 }
 
+/// A contested check: a person reviews the brick, whatever its plan gates (policy outside the
+/// model: the builder can't excuse its own check).
+fn raise_for_contest(gates: &mut Vec<Gate>) {
+    if gates.iter().any(|g| g.gate == GateKind::Review) {
+        return;
+    }
+    gates.push(Gate {
+        gate: GateKind::Review,
+        status: GateStatus::Pending,
+        source: GateSource::Contested,
+        reason: Some("the builder contested an acceptance check; judge whether the contest holds".into()),
+        opened_unix: None,
+        decisions: Vec::new(),
+    });
+}
+
 fn review_reasons(r: &nasaq_mudaqqiq::Review) -> String {
     let mut s = format!("the review ({}) asked for rework:\n", r.model.as_deref().unwrap_or("?"));
     for x in &r.reasons {
@@ -1805,9 +1866,135 @@ fn review_reasons(r: &nasaq_mudaqqiq::Review) -> String {
     s
 }
 
+/// What a crash left in the worktree `wt` of brick `node`: its uncommitted changes inside the
+/// touch set are committed on the brick branch as a checkpoint, and its outputs are stashed.
+/// Whether there was work to commit.
+pub async fn salvage(wt: &Path, node: &Node) -> bool {
+    if !wt.join(".git").exists() {
+        return false;
+    }
+    let Ok(scope) = nasaq_tools::TouchSet::new(&node.touches) else { return false };
+    let keep = move |p: &str| !nasaq_tools::protected(p) && scope.matches(p);
+    let msg = format!("nasaq({}): work found in the worktree after a restart", node.id);
+    let committed = matches!(Git::new(wt).commit_scoped(&msg, &keep).await, Ok((Some(_), _)));
+    crate::outputs::stash(wt).await;
+    committed
+}
+
+/// Whether brick `node`'s result can be its report alone, with no commit: a spike, research or
+/// review brick answers a question rather than changing files.
+pub fn no_commit_needed(node: &Node) -> bool {
+    matches!(
+        node.kind,
+        Some(nasaq_mimar::BrickKind::Spike | nasaq_mimar::BrickKind::Research | nasaq_mimar::BrickKind::Review)
+    )
+}
+
+/// Turns `node`'s whole-suite acceptance checks into items for the reviewer when `others` (bricks
+/// of the run still to build) holds one the brick doesn't come after: the suite can still fail on
+/// their part, which this brick can't fix (A50, mimar.md W10).
+pub fn defer_suite_checks(node: &mut Node, plan: &nasaq_mimar::Plan, others: &[String]) {
+    let mut run = vec![node.id.clone()];
+    run.extend(others.iter().cloned());
+    if !nasaq_mimar::suite_waits(plan, &node.id, &run) {
+        return;
+    }
+    for a in &mut node.acceptance {
+        if let Some(c) = a.check.clone().filter(|c| nasaq_mimar::review_check(c).is_none())
+            && nasaq_mimar::checks::whole_suite(&c)
+        {
+            a.check = Some(format!(
+                "review: `{}` runs the whole suite, which bricks still to come can break; judge this brick's own part \
+                 of it: {}",
+                c.trim(),
+                a.text
+            ));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn work_a_crash_left_in_the_worktree_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (repo, wt) = (dir.path().join("repo"), dir.path().join("RUN-0001-1.1.1.1"));
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |d: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@localhost"])
+                .args(args)
+                .current_dir(d)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        git(&repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join(".gitignore"), "state/\n").unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "base"]);
+        Git::new(&repo).worktree_add(&wt, "nasaq/run-0001-1.1.1.1", "main").await.unwrap();
+        // The interrupted attempt wrote its file and ran a step, then the engine died.
+        std::fs::create_dir_all(wt.join("src")).unwrap();
+        std::fs::write(wt.join("src/report.py"), "def f(): pass\n").unwrap();
+        std::fs::write(wt.join("outside.txt"), "not the brick's").unwrap();
+        std::fs::create_dir_all(wt.join("state")).unwrap();
+        std::fs::write(wt.join("state/step1.done"), "1").unwrap();
+        let mut node = Node::new("1.1.1.1", NodeType::Brick, "Report");
+        node.touches = vec!["src/**".into()];
+        assert!(salvage(&wt, &node).await, "the work is committed");
+        let files = git(&repo, &["show", "--name-only", "--format=", "nasaq/run-0001-1.1.1.1"]);
+        assert_eq!(files, "src/report.py", "only the touch set");
+        assert!(crate::outputs::stash_of(&wt).join("state/step1.done").is_file(), "the step's output is kept");
+        // Nothing new: nothing to commit.
+        assert!(!salvage(&wt, &node).await);
+    }
+
+    #[test]
+    fn a_spike_is_done_by_its_report() {
+        let mut n = Node::new("1.1.1.1", NodeType::Brick, "Read the store");
+        n.kind = Some(nasaq_mimar::BrickKind::Spike);
+        assert!(no_commit_needed(&n));
+        n.kind = Some(nasaq_mimar::BrickKind::Code);
+        assert!(!no_commit_needed(&n));
+    }
+
+    #[test]
+    fn whole_suite_checks_wait_for_the_bricks_still_to_come() {
+        use nasaq_mimar::{Acceptance, Plan};
+        let brick = |id: &str, deps: &[&str]| {
+            let mut b = Node::new(id, NodeType::Brick, id);
+            b.acceptance = vec![
+                Acceptance { text: "Its tests pass".into(), check: Some("python -m unittest tests.test_a".into()) },
+                Acceptance {
+                    text: "The suite passes".into(),
+                    check: Some("python -m unittest discover -s tests".into()),
+                },
+            ];
+            b.depends_on = deps.iter().map(|d| d.to_string()).collect();
+            b
+        };
+        let mut story = Node::new("1.1.1", NodeType::Story, "S");
+        story.children = vec![brick("1.1.1.1", &[]), brick("1.1.1.2", &[]), brick("1.1.1.3", &["1.1.1.1", "1.1.1.2"])];
+        let mut f = Node::new("1.1", NodeType::Feature, "F");
+        f.children = vec![story];
+        let mut p = Node::new("1", NodeType::Pillar, "P");
+        p.children = vec![f];
+        let mut plan = Plan::empty(1, "REQ-0001", "mujaz");
+        plan.tree = vec![p];
+        // 1.1.1.2 is still to come: 1.1.1.1's suite check goes to the reviewer, its own test stays.
+        let mut first = plan.find("1.1.1.1").unwrap().clone();
+        defer_suite_checks(&mut first, &plan, &["1.1.1.2".into(), "1.1.1.3".into()]);
+        assert_eq!(first.acceptance[0].check.as_deref(), Some("python -m unittest tests.test_a"));
+        assert!(first.acceptance[1].check.as_deref().unwrap().starts_with("review: "), "{:?}", first.acceptance);
+        // The last brick comes after every other: its suite check runs.
+        let mut last = plan.find("1.1.1.3").unwrap().clone();
+        defer_suite_checks(&mut last, &plan, &["1.1.1.1".into(), "1.1.1.2".into()]);
+        assert_eq!(last.acceptance[1].check.as_deref(), Some("python -m unittest discover -s tests"));
+    }
 
     #[test]
     fn same_model_raises_review() {

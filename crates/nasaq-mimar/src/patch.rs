@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::model::*;
 
@@ -152,8 +152,123 @@ fn tidy_gates(obj: &mut Map<String, Value>, code: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Text, from a model that wrote a list or a number for it.
+fn as_text(v: &Value) -> Option<String> {
+    match v {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(a) => Some(a.iter().filter_map(as_text).collect::<Vec<_>>().join("; ")),
+        Value::Number(n) => Some(n.to_string()),
+        Value::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
+/// A list of strings, from a model that wrote one string (`"a, b"`) for it.
+fn as_list(v: &Value) -> Option<Value> {
+    match v {
+        Value::Array(a) => Some(Value::Array(a.iter().filter_map(as_text).map(Value::String).collect())),
+        Value::String(s) => Some(Value::Array(
+            s.split(',').map(str::trim).filter(|x| !x.is_empty()).map(|x| Value::String(x.into())).collect(),
+        )),
+        _ => None,
+    }
+}
+
+/// An added node's fields in the forms `Node` reads, the way the first draft's lenient reader takes
+/// them (A56): text written as a list, a list written as one string, acceptance items written as
+/// plain text, empty values, and fields no node has (dropped, so one stray key doesn't lose the
+/// whole patch).
+fn tidy_fields(obj: &mut Map<String, Value>) {
+    const TEXT: [&str; 9] = [
+        "title",
+        "description",
+        "deliverable",
+        "value",
+        "statement",
+        "deferred",
+        "superseded_reason",
+        "moved_from",
+        "follows",
+    ];
+    const LISTS: [&str; 3] = ["touches", "depends_on", "outcomes"];
+    const KNOWN: [&str; 25] = [
+        "id",
+        "type",
+        "title",
+        "status",
+        "description",
+        "superseded_reason",
+        "moved_from",
+        "rolling_wave",
+        "deferred",
+        "asas",
+        "outcomes",
+        "priority",
+        "value",
+        "statement",
+        "acceptance",
+        "kind",
+        "deliverable",
+        "context",
+        "touches",
+        "depends_on",
+        "follows",
+        "hints",
+        "risk",
+        "human_gate",
+        "estimate",
+    ];
+    obj.retain(|k, v| (KNOWN.contains(&k.as_str()) || k == "children") && !v.is_null());
+    for k in TEXT {
+        if let Some(v) = obj.get(k).filter(|v| !v.is_string()).and_then(as_text) {
+            obj.insert(k.into(), Value::String(v));
+        }
+    }
+    for k in LISTS {
+        if let Some(v) = obj.get(k).filter(|v| !v.is_array()).and_then(as_list) {
+            obj.insert(k.into(), v);
+        }
+    }
+    for k in ["type", "kind", "risk", "priority", "status"] {
+        if let Some(Value::String(s)) = obj.get(k) {
+            let tidy = s.trim().to_lowercase();
+            obj.insert(k.into(), Value::String(tidy));
+        }
+    }
+    let item = |v: &Value| match v {
+        Value::Object(o) => {
+            let mut o = o.clone();
+            o.retain(|k, v| matches!(k.as_str(), "text" | "check") && !v.is_null());
+            if let Some(t) = o.get("text").filter(|t| !t.is_string()).and_then(as_text) {
+                o.insert("text".into(), Value::String(t));
+            }
+            Value::Object(o)
+        }
+        other => json!({ "text": as_text(other).unwrap_or_default() }),
+    };
+    if let Some(a) = obj.get("acceptance") {
+        let items: Vec<Value> = match a {
+            Value::Array(xs) => xs.iter().map(item).collect(),
+            other => vec![item(other)],
+        };
+        obj.insert("acceptance".into(), Value::Array(items));
+    }
+    if let Some(Value::Object(c)) = obj.get_mut("context") {
+        c.retain(|k, v| matches!(k.as_str(), "files" | "sources" | "contracts" | "notes") && !v.is_null());
+        for k in ["files", "sources", "contracts"] {
+            if let Some(v) = c.get(k).filter(|v| !v.is_array()).and_then(as_list) {
+                c.insert(k.into(), v);
+            }
+        }
+        if let Some(n) = c.get("notes").filter(|v| !v.is_string()).and_then(as_text) {
+            c.insert("notes".into(), Value::String(n));
+        }
+    }
+}
+
 fn assign(node: &mut Value, code: &str, used: &mut BTreeSet<String>) -> Result<(), String> {
     let obj = node.as_object_mut().ok_or("`node` must be an object")?;
+    tidy_fields(obj);
     tidy_gates(obj, code)?;
     obj.insert("id".into(), Value::String(code.to_string()));
     used.insert(code.to_string());
@@ -382,6 +497,33 @@ mod tests {
             &BTreeSet::new(),
         );
         assert!(err.unwrap_err().to_string().contains("exists already"));
+    }
+
+    #[test]
+    fn added_nodes_are_read_as_leniently_as_a_first_draft() {
+        // A56, from the b02 re-plan: "invalid type: sequence, expected a string" lost the patch.
+        let mut b = brick_json("Lockout notice");
+        b["deliverable"] = json!(["The notice", "its test"]);
+        b["touches"] = json!("src/a.rs, src/b.rs");
+        b["acceptance"] = json!(["It shows", { "text": "It logs", "check": "cargo test notice", "why": "x" }]);
+        b["context"] = json!({ "files": "src/a.rs", "notes": ["one", "two"] });
+        b["key"] = json!("stray");
+        b["risk"] = json!("Low");
+        b["follows"] = Value::Null;
+        let (out, refs) = apply(
+            &plan(),
+            &patch(json!([{ "op": "add", "parent": "1.1.1", "ref": "a", "node": b }])),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        let n = out.find(&refs["a"]).unwrap();
+        assert_eq!(n.deliverable, "The notice; its test");
+        assert_eq!(n.touches, ["src/a.rs", "src/b.rs"]);
+        assert_eq!(n.acceptance[0].text, "It shows");
+        assert_eq!(n.acceptance[1].check.as_deref(), Some("cargo test notice"));
+        let c = n.context.as_ref().unwrap();
+        assert_eq!((c.files.clone(), c.notes.as_str()), (vec!["src/a.rs".to_string()], "one; two"));
+        assert_eq!(n.risk, Some(Risk::Low));
     }
 
     #[test]

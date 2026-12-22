@@ -21,7 +21,7 @@ pub enum Severity {
 /// One broken rule.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
-    /// `E01`…`E11`, `W01`…`W09`.
+    /// `E01`…`E12`, `W01`…`W11`.
     pub rule: String,
     pub severity: Severity,
     /// A node code, `project`, a cycle id, or `None` for the whole plan.
@@ -149,6 +149,7 @@ pub fn validate(plan: &Plan, check: Check<'_>) -> Report {
         e10_delta(plan, prev, &mut out);
     }
     e11_checks(&walked, &mut out);
+    e12_deferred(&walked, &mut out);
     w01_w02_w03_w05(&walked, &graph, &mut out);
     w04_w06_cycles(plan, &graph, &mut out);
     w07_sources(plan, &walked, &mut out);
@@ -156,6 +157,7 @@ pub fn validate(plan: &Plan, check: Check<'_>) -> Report {
     if let Some(mode) = check.mode {
         w09_size(plan, mode, &mut out);
     }
+    w10_w11_scoped_checks(&walked, &graph, &mut out);
     finish(out)
 }
 
@@ -718,6 +720,81 @@ fn e11_checks(walked: &[Walked<'_>], out: &mut Out) {
                     Some(b.id.as_str()),
                     format!(
                         "acceptance {} check `{}` can't fail ({why}): write a command that exits non-zero when the item isn't met, or `review: …` for the reviewer",
+                        i + 1,
+                        c.trim()
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// E12: a rolling-wave branch with no bricks says why it waits (`deferred`), so the plan covers
+/// the whole request now or says what it leaves for later and why (A42).
+fn e12_deferred(walked: &[Walked<'_>], out: &mut Out) {
+    fn has_brick(n: &Node) -> bool {
+        n.children.iter().any(|c| c.status != Status::Superseded && (c.node_type == NodeType::Brick || has_brick(c)))
+    }
+    for w in walked {
+        let n = w.node;
+        if w.superseded || !n.rolling_wave || n.node_type == NodeType::Brick || has_brick(n) {
+            continue;
+        }
+        if n.deferred.trim().is_empty() {
+            out.err(
+                "E12",
+                Some(n.id.as_str()),
+                format!(
+                    "this rolling-wave {} has no bricks and doesn't say why: plan its bricks now, or give `deferred`, \
+                     why the request's part it holds waits for a later cycle",
+                    n.node_type.name()
+                ),
+            );
+        }
+    }
+}
+
+/// Whether brick `code`'s whole-suite checks have to wait for other bricks: some brick of `run`
+/// (other than `code`, not done) isn't one it depends on, directly or not, so the suite can
+/// still fail on work that brick hasn't built yet (A50).
+pub fn suite_waits(plan: &Plan, code: &str, run: &[String]) -> bool {
+    let g = Graph::new(plan);
+    let before = g.ancestors(code);
+    run.iter().any(|b| {
+        b != code && !before.contains(b.as_str()) && g.bricks.get(b.as_str()).is_some_and(|n| n.status != Status::Done)
+    })
+}
+
+/// W10: a whole-suite check on a brick that other bricks don't come before can't pass until
+/// they are built; it doesn't hold the brick, and only blocks on a brick every other one comes
+/// before. W11: a check judged by filtering the command's output, not by its exit status.
+fn w10_w11_scoped_checks(walked: &[Walked<'_>], g: &Graph<'_>, out: &mut Out) {
+    let active: Vec<&Node> = active_bricks(walked).filter(|b| b.status != Status::Done).collect();
+    for b in &active {
+        let before = g.ancestors(&b.id);
+        let waits = active.iter().any(|o| o.id != b.id && !before.contains(o.id.as_str()));
+        for (i, a) in b.acceptance.iter().enumerate() {
+            let Some(c) = a.check.as_deref().filter(|c| review_check(c).is_none()) else { continue };
+            if waits && crate::checks::whole_suite(c) {
+                out.warn(
+                    "W10",
+                    Some(b.id.as_str()),
+                    format!(
+                        "acceptance {} check `{}` runs the whole test suite, which other bricks of the plan can still \
+                         break: it won't hold this brick. Check this brick's own tests, and put the whole suite on \
+                         the brick that depends on all the others",
+                        i + 1,
+                        c.trim()
+                    ),
+                );
+            }
+            if let Some(f) = crate::checks::output_filter(c) {
+                out.warn(
+                    "W11",
+                    Some(b.id.as_str()),
+                    format!(
+                        "acceptance {} check `{}` judges the output with `{f}`: use the command's own exit status \
+                         (output lines end in \\r\\n on Windows)",
                         i + 1,
                         c.trim()
                     ),

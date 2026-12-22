@@ -85,8 +85,8 @@ impl ExecHost for LiveHost {
     ) -> BoxFuture<'a, Approval> {
         self.inner.approve(run, brick, id, req)
     }
-    fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
-        self.inner.broker()
+    fn broker(&self, root: &Path) -> Option<Arc<dyn nasaq_tools::Broker>> {
+        self.inner.broker(root)
     }
     fn container_runtime<'a>(&'a self) -> BoxFuture<'a, Option<(String, Arc<dyn nasaq_tools::sandbox::Runtime>)>> {
         self.inner.container_runtime()

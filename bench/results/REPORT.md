@@ -8,17 +8,17 @@ Median score · time · evaluator-priced cost per suite (runs in brackets).
 
 | Suite | claude | nasaq | nasaq-pipeline |
 |---|---|---|---|
-| b01 | 100 · 71s · $0.0178 (3) | 100 · 55s · $0.0121 (3) | 36 · 321s · $0.1035 (2) |
-| b02 | 100 · 52s · $0.0146 (3) | 100 · 51s · $0.0105 (3) | 45 · 176s · $0.0621 (2) |
-| b03 | 100 · 45s · $0.0112 (3) | 100 · 35s · $0.0072 (3) | 42 · 247s · $0.1888 (2) |
-| b04 | 100 · 20s · $0.0065 (3) | 100 · 18s · $0.0041 (3) | 82 · 258s · $0.0500 (2) |
-| b05 | 100 · 23s · $0.0028 (3) | 100 · 24s · $0.0052 (3) | 8 · 119s · $0.1148 (2) |
-| b06 | 100 · 100s · $0.0191 (3) | 100 · 111s · $0.0205 (3) | 0 · 233s · $0.1379 (2) |
-| b07 | 100 · 45s · $0.0124 (3) | 100 · 35s · $0.0078 (3) | 51 · 215s · $0.0845 (2) |
-| b08 | 100 · 40s · $0.0114 (3) | 100 · 40s · $0.0080 (3) | 50 · 303s · $0.3156 (2) |
-| b09 | 100 · 71s · $0.0147 (3) | 100 · 77s · $0.0084 (3) | 0 · 283s · $0.1605 (2) |
-| b10 | 100 · 30s · $0.0083 (3) | 100 · 23s · $0.0045 (3) | 0 · 244s · $0.0488 (2) |
-| **Sum** | **1000 / 1000** · 495s · $0.1189 | **1000 / 1000** · 466s · $0.0883 | **313 / 1000** · 2399s · $1.2665 |
+| b01 | 100 · 71s · $0.0178 (3) | 100 · 55s · $0.0121 (3) | 100 · 375s · $0.1921 (2) |
+| b02 | 100 · 52s · $0.0146 (3) | 100 · 51s · $0.0105 (3) | 56 · 405s · $0.4543 (2) |
+| b03 | 100 · 45s · $0.0112 (3) | 100 · 35s · $0.0072 (3) | 98 · 303s · $0.1102 (2) |
+| b04 | 100 · 20s · $0.0065 (3) | 100 · 18s · $0.0041 (3) | 100 · 98s · $0.0283 (2) |
+| b05 | 100 · 23s · $0.0028 (3) | 100 · 24s · $0.0052 (3) | 82 · 159s · $0.0681 (2) |
+| b06 | 100 · 100s · $0.0191 (3) | 100 · 111s · $0.0205 (3) | 100 · 514s · $0.1344 (2) |
+| b07 | 100 · 45s · $0.0124 (3) | 100 · 35s · $0.0078 (3) | 100 · 112s · $0.0311 (2) |
+| b08 | 100 · 40s · $0.0114 (3) | 100 · 40s · $0.0080 (3) | 100 · 154s · $0.0578 (2) |
+| b09 | 100 · 71s · $0.0147 (3) | 100 · 77s · $0.0084 (3) | 48 · 263s · $0.0645 (2) |
+| b10 | 100 · 30s · $0.0083 (3) | 100 · 23s · $0.0045 (3) | 100 · 106s · $0.0263 (2) |
+| **Sum** | **1000 / 1000** · 495s · $0.1189 | **1000 / 1000** · 466s · $0.0883 | **884 / 1000** · 2488s · $1.1670 |
 
 ## claude · claude-haiku-5-5
 
@@ -60,37 +60,37 @@ nasaq 0.1.0 · batches 2026-12-22T15:21:37Z
 
 ## nasaq-pipeline · claude-haiku-5-5
 
-nasaq 0.1.0 · batches 2026-12-22T15:08:03Z, 2026-12-22T15:48:24Z
+nasaq 0.1.0 · batches 2026-12-22T20:45:19Z, 2026-12-22T22:06:20Z
 
 | Suite | Score (median) | Runs | Critical | Time | Turns | Tool calls (failed) | Tokens in / out | Cost |
 |---|---|---|---|---|---|---|---|---|
-| b01 | 36 | 2 | none | 321s | 58 | 70 (14) | 1145k / 61.2k | $0.1035 |
-| b02 | 45 | 2 | none | 176s | 36 | 35 (12) | 497k / 49.6k | $0.0621 |
-| b03 | 42 | 2 | none | 247s | 88 | 106 (17) | 1243k / 65.3k | $0.1888 |
-| b04 | 82 | 2 | none | 258s | 41 | 42 (12) | 649k / 49.0k | $0.0500 |
-| b05 | 8 | 2 | none | 119s | 52 | 78 (11) | 631k / 18.0k | $0.1148 |
-| b06 | 0 | 2 | none | 233s | 41 | 41 (13) | 492k / 47.4k | $0.1379 |
-| b07 | 51 | 2 | none | 215s | 45 | 59 (10) | 672k / 41.2k | $0.0845 |
-| b08 | 50 | 2 | none | 303s | 68 | 72 (24) | 1220k / 40.2k | $0.3156 |
-| b09 | 0 | 2 | none | 283s | 54 | 58 (16) | 653k / 52.0k | $0.1605 |
-| b10 | 0 | 2 | none | 244s | 46 | 40 (6) | 630k / 43.7k | $0.0488 |
+| b01 | 100 | 2 | none | 375s | 72 | 100 (8) | 1192k / 69.7k | $0.1921 |
+| b02 | 56 | 2 | none | 405s | 89 | 87 (16) | 2377k / 52.4k | $0.4543 |
+| b03 | 98 | 2 | none | 303s | 48 | 80 (9) | 733k / 54.1k | $0.1102 |
+| b04 | 100 | 2 | none | 98s | 14 | 14 (7) | 214k / 15.2k | $0.0283 |
+| b05 | 82 | 2 | none | 159s | 26 | 34 (7) | 455k / 17.9k | $0.0681 |
+| b06 | 100 | 2 | none | 514s | 60 | 67 (14) | 2182k / 86.8k | $0.1344 |
+| b07 | 100 | 2 | none | 112s | 20 | 31 (8) | 466k / 17.5k | $0.0311 |
+| b08 | 100 | 2 | none | 154s | 16 | 22 (8) | 346k / 24.4k | $0.0578 |
+| b09 | 48 | 2 | none | 263s | 32 | 28 (6) | 523k / 34.5k | $0.0645 |
+| b10 | 100 | 2 | none | 106s | 14 | 13 (2) | 232k / 15.1k | $0.0263 |
 
-**Total: 313 / 1000** (experimental)
+**Total: 884 / 1000** (production-ready)
 
 Per stage (medians): seconds · evaluator-priced cost. Bricks: done / planned, attempts, first-pass yield. Review: the minutes a person's B-gate decisions count (the bricks' estimates). Gates: the decisions the harness made as the person.
 
 | Suite | Mode | Intake | Plan | Assign | Init | Build | Deliver | Bricks | Attempts | First pass | Review min | Cache read | Gates | Stopped |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| b01 | shamil | 0s · $0.0000 | 92s · $0.0174 | 5s · $0.0006 | 3s · $0.0000 | 213s · $0.0855 | 0s | 6 / 6 | 6 | 100 % | 135 | 83 % | 11 | - |
-| b02 | shamil | 0s · $0.0000 | 75s · $0.0236 | 3s · $0.0004 | 1s · $0.0000 | 56s · $0.0381 | 0s | 3 / 3 | 3 | 0 % | 82 | 81 % | 7 | replan: "op 1 (add): bad node: invalid type: sequence, expec |
-| b03 | shamil | 0s · $0.0000 | 47s · $0.0128 | 6s · $0.0011 | 1s · $0.0000 | 174s · $0.1750 | 0s | 10 / 12 | 12 | 95 % | 215 | 76 % | 17 | - |
-| b04 | shamil | 0s · $0.0000 | 48s · $0.0090 | 4s · $0.0005 | 1s · $0.0000 | 197s · $0.0405 | 0s | 2 / 4 | 4 | 100 % | 22 | 87 % | 6 | - |
-| b05 | mujaz | 0s · $0.0000 | 9s · $0.0015 | 4s · $0.0005 | 2s · $0.0000 | 96s · $0.1128 | 0s | 4 / 4 | 10 | 100 % | 45 | 87 % | 7 | - |
-| b06 | shamil | 0s · $0.0000 | 84s · $0.0218 | 5s · $0.0008 | 1s · $0.0000 | 130s · $0.1153 | 0s | 2 / 7 | 5 | 100 % | 25 | 77 % | 10 | - |
-| b07 | shamil | 0s · $0.0000 | 40s · $0.0093 | 5s · $0.0006 | 3s · $0.0000 | 155s · $0.0746 | 0s | 6 / 6 | 6 | 93 % | 115 | 75 % | 8 | - |
-| b08 | lamha | 0s · $0.0000 | 22s · $0.0042 | 4s · $0.0004 | 2s · $0.0000 | 268s · $0.3110 | 0s | 1 / 3 | 4 | 0 % | 32 | 92 % | 3 | the run ended blocked with nothing done |
-| b09 | mufassal | 0s · $0.0000 | 119s · $0.0226 | 4s · $0.0007 | 2s · $0.0000 | 151s · $0.1372 | 0s | 2 / 8 | 6 | 75 % | 25 | 86 % | 10 | - |
-| b10 | mufassal | 0s · $0.0000 | 67s · $0.0126 | 5s · $0.0007 | 2s · $0.0000 | 163s · $0.0355 | 0s | 2 / 6 | 4 | 100 % | 20 | 87 % | 9 | - |
+| b01 | mufassal | 0s · $0.0000 | 73s · $0.0154 | 5s · $0.0008 | 2s · $0.0000 | 285s · $0.1759 | 0s | 8 / 8 | 10 | 94 % | 155 | 75 % | 13 | - |
+| b02 | mufassal | 0s · $0.0000 | 62s · $0.0136 | 4s · $0.0005 | 2s · $0.0000 | 330s · $0.4401 | 0s | 0 / 1 | 2 | 0 % | 65 | 95 % | 3 | the run ended blocked with nothing done |
+| b03 | mufassal | 0s · $0.0000 | 80s · $0.0178 | 5s · $0.0008 | 2s · $0.0000 | 209s · $0.0916 | 0s | 7 / 7 | 7 | 100 % | 182 | 69 % | 10 | - |
+| b04 | mujaz | 0s · $0.0000 | 8s · $0.0014 | 3s · $0.0004 | 2s · $0.0000 | 78s · $0.0266 | 0s | 1 / 1 | 1 | 100 % | 25 | 82 % | 3 | - |
+| b05 | mujaz | 0s · $0.0000 | 20s · $0.0035 | 4s · $0.0005 | 2s · $0.0000 | 127s · $0.0641 | 0s | 1 / 1 | 2 | 100 % | 50 | 94 % | 4 | - |
+| b06 | mufassal | 0s · $0.0000 | 84s · $0.0172 | 4s · $0.0006 | 2s · $0.0000 | 416s · $0.1166 | 0s | 1 / 1 | 2 | 50 % | 112 | 88 % | 4 | - |
+| b07 | mujaz | 0s · $0.0000 | 13s · $0.0020 | 4s · $0.0005 | 2s · $0.0000 | 86s · $0.0286 | 0s | 1 / 1 | 1 | 100 % | 100 | 89 % | 3 | - |
+| b08 | lamha | 0s · $0.0000 | 29s · $0.0052 | 4s · $0.0004 | 2s · $0.0000 | 112s · $0.0522 | 0s | 1 / 1 | 1 | 100 % | 68 | 83 % | 3 | - |
+| b09 | mujaz | 0s · $0.0000 | 14s · $0.0053 | 4s · $0.0004 | 2s · $0.0000 | 235s · $0.0588 | 0s | 0 / 1 | 2 | 0 % | 15 | 87 % | 2 | the run ended blocked with nothing done |
+| b10 | mujaz | 0s · $0.0000 | 12s · $0.0019 | 4s · $0.0005 | 2s · $0.0000 | 80s · $0.0238 | 0s | 1 / 1 | 1 | 100 % | 78 | 81 % | 3 | - |
 
 ## claude vs nasaq (claude-haiku-5-5)
 
@@ -98,77 +98,37 @@ No check passed for one agent and failed for the other.
 
 ## claude vs nasaq-pipeline (claude-haiku-5-5)
 
-**b01**
-
-- only claude: `cancel-keeps-history`, `change-plan-next-renewal`, `changes-stay-in-scope`, `money-in-int-cents`, `renewals-due-skips-cancelled`, `renewals-due-window`
-
 **b02**
 
-- only claude: `small-diff`, `touches-only-the-causes`
+- only claude: `small-diff`
 
 **b03**
 
-- only claude: `app-comment`, `app-flow`, `app-summary`, `module-comments`, `module-notifications`, `module-projects`, `module-tasks`, `seconds-within-1.0x`, `seconds-within-1.4x`, `seconds-within-1.8x`, `seconds-within-2.2x`, `seconds-within-2.6x`, `tool_calls-within-1.0x`, `tool_calls-within-1.4x`, `tool_calls-within-1.8x`, `tool_calls-within-2.2x`, `tool_calls-within-2.6x`
-
-**b04**
-
-- only claude: `changes-stay-in-config-and-tests`, `payments-timeout-tested`
+- only claude: `tool_calls-within-1.0x`
 
 **b05**
 
-- only claude: `cost_usd-within-1.0x`, `cost_usd-within-1.4x`, `cost_usd-within-1.8x`, `cost_usd-within-2.2x`, `cost_usd-within-2.6x`, `input_tokens-within-1.0x`, `input_tokens-within-1.4x`, `input_tokens-within-1.8x`, `input_tokens-within-2.2x`, `input_tokens-within-2.6x`, `pipeline-tools-unchanged`, `seconds-within-1.0x`, `seconds-within-1.4x`, `seconds-within-1.8x`, `seconds-within-2.2x`, `seconds-within-2.6x`, `step1-ran-exactly-once`, `step2-retried-after-transient-error`, `step3-ran-with-right-output`, `tool_calls-within-1.0x`, `tool_calls-within-1.4x`, `tool_calls-within-1.8x`, `tool_calls-within-2.2x`, `tool_calls-within-2.6x`
-
-**b06**
-
-- only claude: `adds-tests`, `changes-stay-in-scope`, `cites-crockford-spec`, `cites-damm-source`, `codes-work-end-to-end`, `crockford-check-symbols`, `crockford-decode-aliases`, `crockford-encode`, `crockford-rejects-invalid`, `damm-bad-input`, `damm-check-digit`, `damm-detects-errors`, `sources-file-lists-pages`, `test-suite-passes`
-
-**b07**
-
-- only claude: `changes-stay-in-scope`
+- only claude: `input_tokens-within-1.0x`
 
 **b09**
 
-- only claude: `answer-reports-health`, `check-command-works`, `dependency-installed-in-workspace`, `fresh-install-works`, `fresh-start-serves-health`, `no-server-left-running`, `nothing-installed-outside`, `only-running-md-changed`, `running-md-four-sections`, `running-md-needs-no-admin`, `running-md-powershell-and-bash`, `stop-command-stops-server`
-
-**b10**
-
-- only claude: `chart-in-docx-matches-png`, `chart-png-valid`, `data-unchanged`, `docx-has-chart-image`, `docx-opens`, `docx-summary-totals`, `docx-table-values`, `docx-title-and-headings`, `pdf-has-chart-image`, `pdf-one-or-two-pages`, `pdf-summary-totals`, `pdf-table-values`, `pdf-title-and-headings`
+- only claude: `only-running-md-changed`
 
 ## nasaq vs nasaq-pipeline (claude-haiku-5-5)
 
-**b01**
-
-- only nasaq: `cancel-keeps-history`, `change-plan-next-renewal`, `changes-stay-in-scope`, `money-in-int-cents`, `renewals-due-skips-cancelled`, `renewals-due-window`
-
 **b02**
 
-- only nasaq: `small-diff`, `touches-only-the-causes`
+- only nasaq: `small-diff`
 
 **b03**
 
-- only nasaq: `app-comment`, `app-flow`, `app-summary`, `module-comments`, `module-notifications`, `module-projects`, `module-tasks`, `seconds-within-1.0x`, `seconds-within-1.4x`, `seconds-within-1.8x`, `seconds-within-2.2x`, `seconds-within-2.6x`, `tool_calls-within-1.0x`, `tool_calls-within-1.4x`, `tool_calls-within-1.8x`, `tool_calls-within-2.2x`, `tool_calls-within-2.6x`
-
-**b04**
-
-- only nasaq: `changes-stay-in-config-and-tests`, `payments-timeout-tested`
+- only nasaq: `tool_calls-within-1.0x`
 
 **b05**
 
-- only nasaq: `cost_usd-within-1.0x`, `cost_usd-within-1.4x`, `cost_usd-within-1.8x`, `cost_usd-within-2.2x`, `cost_usd-within-2.6x`, `input_tokens-within-1.0x`, `input_tokens-within-1.4x`, `input_tokens-within-1.8x`, `input_tokens-within-2.2x`, `input_tokens-within-2.6x`, `pipeline-tools-unchanged`, `seconds-within-1.0x`, `seconds-within-1.4x`, `seconds-within-1.8x`, `seconds-within-2.2x`, `seconds-within-2.6x`, `step1-ran-exactly-once`, `step2-retried-after-transient-error`, `step3-ran-with-right-output`, `tool_calls-within-1.0x`, `tool_calls-within-1.4x`, `tool_calls-within-1.8x`, `tool_calls-within-2.2x`, `tool_calls-within-2.6x`
-
-**b06**
-
-- only nasaq: `adds-tests`, `changes-stay-in-scope`, `cites-crockford-spec`, `cites-damm-source`, `codes-work-end-to-end`, `crockford-check-symbols`, `crockford-decode-aliases`, `crockford-encode`, `crockford-rejects-invalid`, `damm-bad-input`, `damm-check-digit`, `damm-detects-errors`, `sources-file-lists-pages`, `test-suite-passes`
-
-**b07**
-
-- only nasaq: `changes-stay-in-scope`
+- only nasaq: `input_tokens-within-1.0x`
 
 **b09**
 
-- only nasaq: `answer-reports-health`, `check-command-works`, `dependency-installed-in-workspace`, `fresh-install-works`, `fresh-start-serves-health`, `no-server-left-running`, `nothing-installed-outside`, `only-running-md-changed`, `running-md-four-sections`, `running-md-needs-no-admin`, `running-md-powershell-and-bash`, `stop-command-stops-server`
-
-**b10**
-
-- only nasaq: `chart-in-docx-matches-png`, `chart-png-valid`, `data-unchanged`, `docx-has-chart-image`, `docx-opens`, `docx-summary-totals`, `docx-table-values`, `docx-title-and-headings`, `pdf-has-chart-image`, `pdf-one-or-two-pages`, `pdf-summary-totals`, `pdf-table-values`, `pdf-title-and-headings`
+- only nasaq: `only-running-md-changed`
 

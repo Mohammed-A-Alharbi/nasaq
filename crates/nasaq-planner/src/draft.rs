@@ -135,6 +135,7 @@ pub fn build(draft: &Value, cx: &Ctx<'_>) -> Built {
             f.priority = typed(&fv["priority"]);
             f.value = text(&fv["value"]);
             f.rolling_wave = fv["rolling_wave"].as_bool() == Some(true);
+            f.deferred = text(&fv["deferred"]);
             for (si, sv) in fv["stories"].as_array().into_iter().flatten().enumerate() {
                 let scode = format!("{fcode}.{}", si + 1);
                 let mut s = Node::new(&scode, NodeType::Story, &text(&sv["title"]));
@@ -142,6 +143,7 @@ pub fn build(draft: &Value, cx: &Ctx<'_>) -> Built {
                 s.acceptance =
                     strings(&sv["acceptance"]).into_iter().map(|t| Acceptance { text: t, check: None }).collect();
                 s.rolling_wave = sv["rolling_wave"].as_bool() == Some(true);
+                s.deferred = text(&sv["deferred"]);
                 for (bi, bv) in sv["bricks"].as_array().into_iter().flatten().enumerate() {
                     let bcode = format!("{scode}.{}", bi + 1);
                     let key = text(&bv["key"]);

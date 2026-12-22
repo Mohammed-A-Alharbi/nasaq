@@ -206,6 +206,8 @@ pub enum GateSource {
     Risk,
     /// The review ran on the builder's own model.
     SameModel,
+    /// The builder contested an acceptance check: a person judges the contest.
+    Contested,
 }
 
 /// A decision on a B-gate.
@@ -325,9 +327,14 @@ pub struct BrickRun {
     /// The next attempt rebases the brick onto the run branch and resolves.
     #[serde(default)]
     pub rebase: Option<Rebase>,
-    /// The contract of a brick that isn't in the plan (an integration brick).
+    /// The contract of a brick that isn't in the plan (an integration brick), or the merged
+    /// contract of a single-agent unit.
     #[serde(default)]
     pub contract: Option<nasaq_mimar::Node>,
+    /// The plan bricks a single-agent unit builds in one attempt (execution.md §8): its state is
+    /// theirs. Empty for a brick that is only itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub covers: Vec<String>,
     /// Every builder model used, in order.
     #[serde(default)]
     pub models_tried: Vec<String>,
@@ -868,14 +875,20 @@ impl RunStore {
         nasaq_storage::write_atomic(&self.path(&run.id), text.as_bytes())?;
         // Integration bricks aren't in the plan.
         let current = nasaq_mimar::exec::load(&self.root)?;
-        for b in run.bricks.iter().filter(|b| b.kind == BrickKindRun::Plan) {
+        let plan_bricks = run.bricks.iter().filter(|b| b.kind == BrickKindRun::Plan);
+        // A single-agent unit's state is each brick's it covers.
+        let codes = plan_bricks.flat_map(|b| {
+            let own = std::iter::once(b.brick.as_str());
+            own.chain(b.covers.iter().map(String::as_str).filter(move |c| *c != b.brick)).map(move |c| (c, b))
+        });
+        for (code, b) in codes {
             let state = b.state.plan_status().map(|status| nasaq_mimar::exec::BrickState {
                 status,
                 run: run.id.clone(),
                 attempt: b.attempt,
                 updated_unix: run.updated_unix,
             });
-            let old = current.bricks.get(&b.brick);
+            let old = current.bricks.get(code);
             // A brick another, newer run holds isn't changed by this one.
             if old.is_some_and(|o| o.run > run.id) {
                 continue;
@@ -887,7 +900,7 @@ impl RunStore {
                 _ => false,
             };
             if !same {
-                nasaq_mimar::exec::set(&self.root, &b.brick, state)?;
+                nasaq_mimar::exec::set(&self.root, code, state)?;
             }
         }
         Ok(())
@@ -1009,6 +1022,12 @@ mod tests {
         store.save(&mut run).unwrap();
         assert!(nasaq_mimar::exec::load(dir.path()).unwrap().bricks.is_empty(), "skipped shows the plan's own status");
         assert_eq!(store.with_brick("1.1.1.1").unwrap().id, a);
+        // A single-agent unit's state is every brick's it covers.
+        run.bricks[0].covers = vec!["1.1.1.1".into(), "1.1.1.2".into()];
+        run.bricks[0].state = BrickState::Done;
+        store.save(&mut run).unwrap();
+        let states = nasaq_mimar::exec::load(dir.path()).unwrap();
+        assert_eq!((states.bricks["1.1.1.1"].status, states.bricks["1.1.1.2"].status), (Status::Done, Status::Done));
     }
 
     #[test]

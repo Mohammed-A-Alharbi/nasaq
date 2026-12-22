@@ -17,7 +17,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 5/5 |
 | [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 10/10 |
 | [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 7/7 |
-| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 5/6 |
+| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 6/6 |
 | [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 4/5 |
 
 ## Needs the owner
@@ -26,14 +26,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A27** Try nasaq run on a project of yours (Action, Low priority)
 - **A45** Check one real toast and one container build on this machine (Action, Low priority)
 - **A46** Run the real-container tests on this machine once there is disk space (Action, Low priority)
-- **A42** Intake sizes a detailed request as XL, and its rolling-wave plan never builds the request (Risk, High priority)
-- **A50** Plans give bricks acceptance checks they can't pass on their own (Risk, High priority)
-- **A51** Asas bricks on a repository that isn't a NASAQ project (Risk, Medium priority)
-- **A52** G3 writes NASAQ.md, .gitattributes and .gitignore without committing them (Risk, Medium priority)
-- **A53** A reviewer answer that fails its schema costs the builder an attempt (Risk, Low priority)
-- **A54** Planned acceptance checks use bash pipes that fail on Windows (Risk, Medium priority)
-- **A55** After a crash, a brick whose work was already written hands over "without changing anything" (Risk, Medium priority)
-- **A56** A re-plan on Claude Haiku 5.5 can end with no plan to approve, and the flow doesn't say why (Risk, Medium priority)
+- **A57** The pipeline still loses whole runs to its reviewer, and costs about 10x the plain agent (Risk, Medium priority)
 
 ## F Foundations
 
@@ -251,7 +244,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | approve_after gates and the review queue with review-minute accounting |  |
 | ✅ done | Run report and metrics write-back; Al-Muwazzi routes by past results |  |
 | ✅ done | Meter the planner's send-back call against the run budget (A30) |  |
-| 🟡 in progress | Benchmarks b01-b10 through the whole pipeline | cargo xtask bench --agent nasaq-pipeline built and run on all ten suites against Claude Code and the plain agent (Claude Haiku 5.5): 313 / 1000 to 1000 / 1000 for both, no critical failures, about 5x the time and 11-14x the cost; partial: 2 runs per suite on the final build; the causes are A42-A49 |
+| ✅ done | Benchmarks b01-b10 through the whole pipeline | cargo xtask bench --agent nasaq-pipeline on all ten suites against Claude Code and the plain agent (Claude Haiku 5.5, reviewer Claude Haiku 4.5): 313 / 1000 before the fixes (A42, A50-A56, single-agent mode, outputs), 884 / 1000 after, 2 runs per suite, no critical failures; still about 5x the time and 10-13x the cost of the others (docs/plan/benchmarks.md section 6) |
 | ✅ done | Hub, landing page and docs: all six roles available | Hub Roles with gates and commands; the landing page player runs intake to G4 with a step per role and gate, each marked by its roadmap item; CLI README walkthrough from task to pull request |
 
 ## M11 Execution hardening

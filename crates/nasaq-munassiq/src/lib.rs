@@ -26,6 +26,7 @@ pub mod live;
 pub mod policy;
 pub mod queue;
 pub mod settings;
+pub mod single;
 pub mod start;
 
 use std::path::Path;

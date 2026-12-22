@@ -66,6 +66,9 @@ pub struct VerifyInput<'a> {
     pub builder: &'a str,
     /// The container tier: the checks run in a container with the clean checkout (ADR 0028).
     pub sandbox: Option<&'a nasaq_tools::sandbox::Sandbox>,
+    /// The builder's worktree: its outputs (ignored files its commands made, ADR 0029) are in
+    /// the checkout while the checks run.
+    pub worktree: Option<&'a Path>,
 }
 
 /// Verifies the attempt from `base` to `head`.
@@ -103,6 +106,9 @@ pub async fn verify(v: VerifyInput<'_>) -> Result<Verification, ExecError> {
     // or added a secret isn't run.
     if layer1(&results) != Layer1::Blocked && !specs.is_empty() {
         git.worktree_detached(v.checkout, v.head).await?;
+        if let Some(wt) = v.worktree {
+            crate::outputs::take(wt, v.checkout).await;
+        }
         let ran = run_checks(
             v.host.as_ref(),
             &specs,
@@ -112,9 +118,13 @@ pub async fn verify(v: VerifyInput<'_>) -> Result<Verification, ExecError> {
             v.sandbox,
         )
         .await;
+        if let Some(wt) = v.worktree {
+            crate::outputs::take(v.checkout, wt).await;
+        }
         git.worktree_remove(v.checkout).await;
         results.extend(ran);
     }
+    nasaq_mudaqqiq::contested(&mut results, v.report);
     let l1 = layer1(&results);
     let verify_secs = started.elapsed().as_secs();
     let review_started = Instant::now();
@@ -124,8 +134,25 @@ pub async fn verify(v: VerifyInput<'_>) -> Result<Verification, ExecError> {
     let review = if l1 != Layer1::Passed {
         Review::skipped("layer 1 failed")
     } else {
-        let prompt = review::prompt(v.brick, &results, v.report, &patch);
-        match v.host.review(v.root, &v.reviewer.model, prompt).await {
+        let mut prompt = review::prompt(v.brick, &results, v.report, &patch);
+        // The person's request, which the contract is a reading of: names, signatures and formats.
+        let plan = nasaq_mimar::PlanStore::new(v.root).live().ok().flatten();
+        if let Some(req) = plan.and_then(|p| crate::context::request_text(v.root, &p.meta.request)) {
+            let (req, _) =
+                crate::context::cut(&nasaq_mudaqqiq::secrets::redact(&req), crate::context::MAX_REQUEST_CHARS);
+            prompt = format!(
+                "<request note=\"the person's request; the brick builds its part of it, with the names and formats \
+                 it gives\">\n{}\n</request>\n\n{prompt}",
+                req.trim()
+            );
+        }
+        // A failed review call (the model's answer didn't fit the verdict's form, or the provider
+        // failed) is tried once more before it counts against the brick (A53).
+        let mut answer = v.host.review(v.root, &v.reviewer.model, prompt.clone()).await;
+        if answer.is_err() {
+            answer = v.host.review(v.root, &v.reviewer.model, prompt).await;
+        }
+        match answer {
             Ok(a) => {
                 tokens = (a.input_tokens, a.output_tokens);
                 // The model that answered decides, whatever was asked for.
@@ -141,7 +168,12 @@ pub async fn verify(v: VerifyInput<'_>) -> Result<Verification, ExecError> {
                             .or(reviewer.reason.clone()),
                     };
                 }
-                Review::from_output(&a.output, &reviewer.model, reviewer.same_model, a.cost_usd)
+                let mut r = Review::from_output(&a.output, &reviewer.model, reviewer.same_model, a.cost_usd);
+                // What the builder contested goes to a person (the review gate the engine raises).
+                let contested: Vec<u32> =
+                    v.report.map(|x| x.contested.iter().map(|c| c.item).collect()).unwrap_or_default();
+                r.defer_contested(&contested);
+                r
             }
             Err(e) => {
                 let e = nasaq_mudaqqiq::secrets::redact(&e);

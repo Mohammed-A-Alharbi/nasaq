@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -79,9 +79,24 @@ pub fn answer_approval(step: &Value, work: &Path) -> (&'static str, Option<Strin
             Some(why) => refuse(why),
             None => ("once", None),
         },
+        // The host tier without a write guard turns `auto` into `ask` for commands (ADR 0028):
+        // the person's question, answered as the plain agent's `auto` profile runs it, unless the
+        // guard would ask.
+        r if r.starts_with("this attempt runs on the host tier") && step["tool"] == "shell_run" => {
+            match nasaq_policy::guard::command_must_ask(subject, work, work) {
+                Some(why) => refuse(why),
+                None => ("once", None),
+            }
+        }
         // The guard or a policy ask rule: in `auto` with nobody to ask, refused.
         other => refuse(other.to_string()),
     }
+}
+
+/// Whether `dir` is a builder's live worktree (a `.git` file, not a brick's stash of outputs left
+/// by an earlier run that blocked) and has `file`.
+fn live_worktree_has(dir: &Path, file: &str) -> bool {
+    dir.join(".git").is_file() && dir.join(file).exists()
 }
 
 /// What one pipeline run gave the evaluator.
@@ -108,7 +123,7 @@ struct Engine {
 
 impl Engine {
     async fn start(program: &Path, work: &Path, log: &Path, err: &Path) -> Result<Engine, String> {
-        let mut cmd = tokio::process::Command::new(program);
+        let mut cmd = crate::bench::nasaq_tokio(program);
         cmd.args(["serve", "--stdio", "-C"]).arg(work).env("NO_COLOR", "1").current_dir(work);
         let errf = fs::OpenOptions::new().create(true).append(true).open(err).map_err(|e| e.to_string())?;
         cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(errf)).kill_on_drop(true);
@@ -369,7 +384,7 @@ impl Driver {
                 self.out.exit = status.code();
                 return Err(format!("the engine exited ({status})"));
             }
-            if !self.out.resumed && self.interrupt_due() {
+            if !self.out.resumed && self.run.is_some() && self.interrupt_due() {
                 self.interrupt().await?;
             }
         }
@@ -383,7 +398,7 @@ impl Driver {
         // The builders work in worktrees in NASAQ's data folder: <data>/worktrees/<project>/<run>-<brick>.
         let Ok(projects) = fs::read_dir(self.data.join("worktrees")) else { return false };
         projects.filter_map(Result::ok).any(|p| {
-            fs::read_dir(p.path()).into_iter().flatten().filter_map(Result::ok).any(|w| w.path().join(f).exists())
+            fs::read_dir(p.path()).into_iter().flatten().filter_map(Result::ok).any(|w| live_worktree_has(&w.path(), f))
         })
     }
 
@@ -671,11 +686,7 @@ pub async fn run(
     match flow {
         Ok(f) => {
             flow_v = f;
-            // The planned and set-up project is committed, as the walkthrough does before
-            // `nasaq run`: G3's steps write files outside `.nasaq` too (NASAQ.md, .gitattributes,
-            // .gitignore), and left uncommitted they make G4's merge fail on a brick that adds them.
-            let _ = crate::bench::git(work, &["add", "-A"]);
-            let _ = crate::bench::git(work, &["commit", "-q", "-m", "nasaq: the project, planned and set up"]);
+            // G3 commits NASAQ's own files itself (A52); the harness commits nothing.
             if let Err(e) = d.build_and_deliver().await {
                 error = Some(e);
             }
@@ -867,7 +878,8 @@ pub async fn run(
 
 /// The folder's events (`nasaq events --json`).
 fn events(program: &Path, work: &Path) -> Vec<Value> {
-    let Ok(out) = Command::new(program).args(["events", "-n", "5000", "--json"]).current_dir(work).output() else {
+    let Ok(out) = crate::bench::nasaq_std(program).args(["events", "-n", "5000", "--json"]).current_dir(work).output()
+    else {
         return Vec::new();
     };
     String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
@@ -936,6 +948,22 @@ mod tests {
     }
 
     #[test]
+    fn an_earlier_runs_stash_of_outputs_is_no_interruption() {
+        let d = std::env::temp_dir().join(format!("xtask-bench-stash-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let stash = d.join("RUN-0001-1.1.1.1.outputs");
+        fs::create_dir_all(stash.join("state")).unwrap();
+        fs::write(stash.join("state/step1.done"), "").unwrap();
+        assert!(!live_worktree_has(&stash, "state/step1.done"));
+        let wt = d.join("RUN-0001-1.1.1.1");
+        fs::create_dir_all(wt.join("state")).unwrap();
+        fs::write(wt.join(".git"), "gitdir: x").unwrap();
+        fs::write(wt.join("state/step1.done"), "").unwrap();
+        assert!(live_worktree_has(&wt, "state/step1.done"));
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn approvals_follow_the_auto_profile_with_nobody_to_ask() {
         let work = std::env::temp_dir().join("xtask-bench-pipeline-ws");
         assert_eq!(answer_approval(&step("runs a command", "python -m unittest"), &work).0, "once");
@@ -944,6 +972,11 @@ mod tests {
         // approval record, a policy ask rule.
         assert_eq!(answer_approval(&step("runs a command", "rm -rf ../shared"), &work).0, "deny");
         assert_eq!(answer_approval(&step("changes files", "approvals/G1.json"), &work).0, "deny");
+        // The host tier's ask for commands (no write guard on this OS) is the person's question.
+        let tier = "this attempt runs on the host tier, and this computer has no write guard to stop a script \
+                    that deletes outside the worktree: commands no allow rule covers ask, as in ask mode";
+        assert_eq!(answer_approval(&step(tier, "python tools/step.py 1"), &work).0, "once");
+        assert_eq!(answer_approval(&step(tier, "rm -rf ../shared"), &work).0, "deny");
         let (d, why) = answer_approval(&step("policy asks for approval: x", "cargo publish"), &work);
         assert_eq!(d, "deny");
         assert!(why.unwrap().contains("choose another way"));

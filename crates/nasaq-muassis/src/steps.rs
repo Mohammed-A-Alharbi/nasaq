@@ -183,13 +183,22 @@ async fn git_step(cx: &Ctx<'_>) -> Outcome {
         did.push("git init (main)".to_string());
     }
     let ignore = root.join(".gitignore");
+    let attrs = root.join(".gitattributes");
+    // Someone else's repository: nothing outside .nasaq/ (its local folder ignores itself).
+    if crate::plan::foreign(root) {
+        let head = run(host, Cmd::new("git", &["symbolic-ref", "--short", "HEAD"]).cwd(root)).await;
+        let branch = head.ok().filter(|o| o.ok()).map(|o| o.first_line()).unwrap_or_else(|| "main".into());
+        return done(format!(
+            "repository on branch {branch}; its own .gitignore and .gitattributes stay as they are (.nasaq/local/ \
+             ignores itself)"
+        ));
+    }
     if !crate::plan::ignores_local(&std::fs::read_to_string(&ignore).unwrap_or_default()) {
         if let Err(e) = append_line(&ignore, "# NASAQ: files local to this computer", ".nasaq/local/") {
             return failed(format!("{}: {e}", ignore.display()), "");
         }
         did.push(".gitignore".into());
     }
-    let attrs = root.join(".gitattributes");
     if !attrs.exists() {
         if let Err(e) = nasaq_storage::write_atomic(&attrs, GITATTRIBUTES.as_bytes()) {
             return failed(format!("{}: {e}", attrs.display()), "");
@@ -271,11 +280,12 @@ anything every later brick builds on. Placeholder written by Al-Muassis.\n";
 
 fn asas_step(root: &Path) -> Outcome {
     let mut made = Vec::new();
+    let missing = crate::plan::asas_missing(root);
     for (name, path, body) in [
         ("NASAQ.md", root.join("NASAQ.md"), NASAQ_MD),
         (".nasaq/asas/README.md", root.join(".nasaq").join("asas").join("README.md"), ASAS_README),
     ] {
-        if path.exists() {
+        if !missing.contains(&name) {
             continue;
         }
         if let Err(e) = nasaq_storage::write_atomic(&path, body.as_bytes()) {
@@ -699,11 +709,25 @@ async fn lock_step(cx: &Ctx<'_>, local: &mut EnvLocal) -> Outcome {
     if let Ok(o) = &head
         && o.ok()
     {
-        local.baseline = Some(o.first_line());
-        return done(format!(
-            "env.lock written; baseline is the current commit {}",
-            &o.first_line()[..o.first_line().len().min(12)]
-        ));
+        // A repository with history: NASAQ's own files are committed, and only those (A52), so a
+        // run's branch and its delivery start from them; the person's other changes stay as they are.
+        return match commit_own(cx).await {
+            Ok(Some(sha)) => {
+                local.baseline = Some(sha.clone());
+                done(format!(
+                    "env.lock written; NASAQ's files committed on its own, baseline {}",
+                    &sha[..sha.len().min(12)]
+                ))
+            }
+            Ok(None) => {
+                local.baseline = Some(o.first_line());
+                done(format!(
+                    "env.lock written; baseline is the current commit {}",
+                    &o.first_line()[..o.first_line().len().min(12)]
+                ))
+            }
+            Err((e, tail)) => failed(e, tail),
+        };
     }
     let add = run(host, Cmd::new("git", &["add", "-A"]).cwd(root)).await;
     if !add.as_ref().is_ok_and(|o| o.ok()) {
@@ -731,6 +755,48 @@ async fn lock_step(cx: &Ctx<'_>, local: &mut EnvLocal) -> Outcome {
         Ok(o) => failed("the baseline commit failed", o.tail(2000)),
         Err(e) => failed(e, ""),
     }
+}
+
+/// The paths NASAQ writes in a project outside `.nasaq/local/`.
+const OWN: [&str; 4] = [".nasaq", "NASAQ.md", ".gitattributes", ".gitignore"];
+
+/// Commits NASAQ's own files in a repository with history, and nothing else; the new commit, or
+/// `None` when they were committed already.
+async fn commit_own(cx: &Ctx<'_>) -> Result<Option<String>, (String, String)> {
+    let (root, host) = (cx.root, cx.host);
+    // In someone else's repository NASAQ wrote only `.nasaq/`; its .gitignore is the person's.
+    let own: &[&str] = if crate::plan::foreign(root) { &OWN[..1] } else { &OWN };
+    let paths: Vec<&str> = own.iter().copied().filter(|p| root.join(p).exists()).collect();
+    let mut status = vec!["status", "--porcelain", "--untracked-files=all", "--"];
+    status.extend(&paths);
+    let st = run(host, Cmd::new("git", &status).cwd(root)).await.map_err(|e| (e, String::new()))?;
+    if !st.ok() {
+        return Err(("`git status` failed".into(), st.tail(2000)));
+    }
+    if st.stdout.trim().is_empty() {
+        return Ok(None);
+    }
+    let mut add = vec!["add", "--"];
+    add.extend(&paths);
+    let a = run(host, Cmd::new("git", &add).cwd(root)).await.map_err(|e| (e, String::new()))?;
+    if !a.ok() {
+        return Err(("`git add` failed for NASAQ's files".into(), a.tail(2000)));
+    }
+    let has_identity = run(host, Cmd::new("git", &["config", "user.email"]).cwd(root)).await.is_ok_and(|o| o.ok());
+    let mut args: Vec<&str> = Vec::new();
+    if !has_identity {
+        args.extend(["-c", "user.name=NASAQ", "-c", "user.email=nasaq@localhost"]);
+    }
+    let message = format!("chore: NASAQ environment (plan {})", cx.plan.id);
+    args.extend(["commit", "--no-verify", "-q", "-m", &message, "--"]);
+    args.extend(&paths);
+    let c = run(host, Cmd::new("git", &args).cwd(root)).await.map_err(|e| (e, String::new()))?;
+    if !c.ok() {
+        return Err(("the commit of NASAQ's files failed".into(), c.tail(2000)));
+    }
+    let sha =
+        run(host, Cmd::new("git", &["rev-parse", "HEAD"]).cwd(root)).await.map(|o| o.first_line()).unwrap_or_default();
+    Ok(Some(sha))
 }
 
 /// Runs `step` and returns how it ended; updates `local` with what only holds on this computer.

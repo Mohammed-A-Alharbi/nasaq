@@ -41,6 +41,17 @@ pub struct WavesPreflight {
     pub cap_usd: Option<f64>,
     pub estimated_usd: f64,
     pub minutes_per_day: u32,
+    /// Single-agent mode (execution.md §8): the bricks one builder builds in one attempt, the
+    /// merged contract, and why.
+    pub single: Option<Single>,
+}
+
+/// A run's bricks built as one unit.
+#[derive(Debug, Clone)]
+pub struct Single {
+    pub covers: Vec<String>,
+    pub contract: nasaq_mimar::Node,
+    pub reason: String,
 }
 
 impl WavesPreflight {
@@ -66,6 +77,7 @@ impl WavesPreflight {
             "budget": { "cap_usd": cap, "estimated_usd": round(self.estimated_usd),
                         "pause_at_usd": cap.map(|c| round(c * 0.8)), "stop_at_usd": cap },
             "review": { "minutes_per_day": self.minutes_per_day },
+            "single_agent": self.single.as_ref().map(|s| json!({ "covers": s.covers, "reason": s.reason })),
         })
     }
 }
@@ -80,7 +92,8 @@ fn held_elsewhere(exec: &Exec) -> BTreeSet<String> {
         .all()
         .into_iter()
         .filter(|r| matches!(r.status, RunStatus::Running | RunStatus::Waiting | RunStatus::Paused))
-        .flat_map(|r| r.bricks.into_iter().filter(|b| !b.state.terminal()).map(|b| b.brick))
+        .flat_map(|r| r.bricks.into_iter().filter(|b| !b.state.terminal()))
+        .flat_map(|b| std::iter::once(b.brick).chain(b.covers))
         .collect()
 }
 
@@ -216,7 +229,25 @@ pub async fn preflight(exec: &Exec, opts: &WavesOptions) -> Result<WavesPrefligh
         .clamp(1, settings::MAX_PARALLEL);
     w.cap_usd = plus.as_ref().and_then(|m| m.budget.ai_cost_usd_cap);
     w.estimated_usd = w.bricks.iter().map(|(_, _, e)| e).sum();
+    // Single-agent mode: the bricks in wave order, one builder, one attempt, one verification.
+    if let Some(pl) = plan.as_ref()
+        && let Some(reason) = crate::single::applies(&root, pl, &codes, s.single_agent)
+    {
+        let order: Vec<String> = w.waves.iter().flat_map(|wv| wv.bricks.iter().cloned()).collect();
+        if let Some(contract) = crate::single::unit(pl, &order) {
+            w.waves = vec![WaveRun {
+                id: "W1".into(),
+                kind: "serial".into(),
+                bricks: vec![contract.id.clone()],
+                status: "pending".into(),
+            }];
+            w.max_parallel = 1;
+            w.coordinator_reason = format!("single-agent mode: {reason}");
+            w.single = Some(Single { covers: order, contract, reason });
+        }
+    }
     match plus.as_ref().map(|m| &m.coordinator) {
+        _ if w.single.is_some() => {}
         Some(c) if codes.len() > SMALL_PLAN && c.resolved.is_some() => {
             w.coordinator =
                 CoordinatorUse { route: c.route.clone(), model: c.resolved.clone(), ..CoordinatorUse::default() };
@@ -253,7 +284,7 @@ pub async fn start(exec: &Exec, opts: &WavesOptions) -> Result<String, ExecError
         return Err(ExecError::Conflict(format!("the branch {branch} exists already; delete or rename it")));
     }
     git.create_branch(&branch, &snap.base).await?;
-    let bricks: Vec<BrickRun> = w
+    let mut bricks: Vec<BrickRun> = w
         .bricks
         .iter()
         .map(|(p, wave, _)| BrickRun {
@@ -271,6 +302,9 @@ pub async fn start(exec: &Exec, opts: &WavesOptions) -> Result<String, ExecError
             ..BrickRun::default()
         })
         .collect();
+    if let Some(single) = &w.single {
+        bricks = vec![unit_run(exec, &w, single, &branch)];
+    }
     let now = run::now();
     let mut r = Run {
         run_state: run::RUN_SCHEMA,
@@ -303,7 +337,8 @@ pub async fn start(exec: &Exec, opts: &WavesOptions) -> Result<String, ExecError
         "start",
         None,
         Some(&format!("run:{id}")),
-        json!({ "bricks": codes.len(), "branch": branch, "max_parallel": w.max_parallel, "mode": "waves" }),
+        json!({ "bricks": codes.len(), "branch": branch, "max_parallel": w.max_parallel, "mode": "waves",
+                "single_agent": w.single.as_ref().map(|s| &s.covers) }),
     )?;
     exec.host().log(
         exec.root(),
@@ -313,4 +348,34 @@ pub async fn start(exec: &Exec, opts: &WavesOptions) -> Result<String, ExecError
         })),
     );
     Ok(id)
+}
+
+/// The one brick run of single-agent mode: the merged contract, built by the builder of the
+/// brick on the strongest route, with limits for all its work.
+fn unit_run(exec: &Exec, w: &WavesPreflight, single: &Single, branch: &str) -> BrickRun {
+    let pre: Vec<Preflight> = w.bricks.iter().map(|(p, _, _)| p.clone()).collect();
+    let first = &pre[0];
+    let builder = crate::single::builder_of(&pre).unwrap_or(first);
+    let est: f64 = w.bricks.iter().map(|(_, _, e)| e).sum();
+    let s = nasaq_banna::settings::load(exec.root());
+    let mut limits = nasaq_banna::settings::limits(&single.contract, (est > 0.0).then_some(est), None, &s);
+    let summed: f64 = pre.iter().map(|p| p.limits.cost_usd).sum();
+    limits.cost_usd = first.per_brick_cap.map_or(summed, |c| c.max(summed));
+    let code = single.contract.id.clone();
+    BrickRun {
+        brick: code.clone(),
+        title: single.contract.title.clone(),
+        state: BrickState::Ready,
+        max_attempts: pre.iter().map(|p| p.max_attempts).max().unwrap_or(first.max_attempts),
+        branch: format!("{branch}-{code}"),
+        builder: builder.builder.clone(),
+        verifier: builder.verifier.clone(),
+        gates: nasaq_banna::settings::gates(&single.contract),
+        limits,
+        evidence: nasaq_mudaqqiq::evidence::rel(&code),
+        wave: Some("W1".into()),
+        contract: Some(single.contract.clone()),
+        covers: single.covers.clone(),
+        ..BrickRun::default()
+    }
 }

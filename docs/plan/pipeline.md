@@ -772,6 +772,15 @@ New task on project P
 | **Scope change** | "Drop mobile support" | Nodes are marked `superseded` with a reason. Their codes are never reused. |
 | **Foundation change** | "Switch the state library" | New Asas bricks; every brick that depended on the changed rule is flagged for review. Needs G1 with an impact list. |
 
+**Size comes from the work, not the words** (ADR 0029). Intake counts what the request names and
+touches: the files and folders it names, its top-level requirement items, product words in its prose
+("platform", "from scratch", "rewrite"; code spans don't count), and the project's size (an existing
+project of up to 20 files caps the size at M, up to 200 at L). Length alone lifts a request to L at
+most, so a detailed request for a small change stays small. XS and S requests run in single-agent
+mode (execution.md §8). A hotfix is planned as Lamha only when it is XS or S, and a high-risk request
+moves up to Mufassal, never into Shamil. In someone else's repository (history, no NASAQ.md) the plan
+has no Asas pillar unless the request changes the foundation, and G3 writes nothing outside `.nasaq/`.
+
 ## 9.3 Rules for plan revisions
 
 - **Codes are permanent.** New nodes take the next free number. Removed nodes are marked `superseded`, never deleted.

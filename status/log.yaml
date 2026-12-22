@@ -1,5 +1,26 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
+  - date: 2026-12-23
+    title: "M10: the pipeline benchmark, fixed: 313 to 884 / 1000"
+    branch: fix/pipeline-bench
+    areas: [L3, L4, L7, bench, xtask, docs, status]
+    summary: >-
+      Each cause of the pipeline's lost points fixed at its root with regression tests: intake sizes
+      by the work, not word count, and E12 makes a rolling-wave plan say what it defers (A42);
+      single-agent mode builds an XS-S request as one unit with one builder and one review (ADR 0029);
+      whole-suite checks wait for the last brick (W10) and a builder can contest a check the request
+      forbids passing, judged by the reviewer and a person (A50); no Asas in someone else's repository
+      (A51); G3 commits its own files and leaves a foreign repository's alone (A52); a failed review
+      call is retried (A53); checks get the project's interpreter as python and python3, W11 warns on
+      output filters (A54); a crashed worktree is salvaged and restored (A55); lenient patch reading
+      and a G1 stop that says why (A56); git-ignored outputs (a venv, state files) are delivered at
+      G4. Found on the way: builders had no capability broker (web tools saw cloud: never), an
+      attempt out of turns now gets twice as many, a worse planner fix no longer replaces a better
+      draft, the reviewer judges the brick's contract and its review items itself, and the harness
+      sets NASAQ_NOTIFY=off and answers the host tier's command asks as auto does. Pipeline 884 / 1000
+      (2 runs per suite, no critical failures) against 1000 for Claude Code and the plain agent,
+      about 5x the time and 10-13x the cost; b02 and b09 still lose whole runs to the reviewer.
+      $7.03 recorded, about $7.2 with stopped runs.
   - date: 2026-12-22
     title: "M10: benchmarks b01-b10 through the whole pipeline (partial)"
     branch: feat/bench-pipeline

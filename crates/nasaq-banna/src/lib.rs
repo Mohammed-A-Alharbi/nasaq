@@ -25,6 +25,7 @@ pub mod engine;
 pub mod git;
 pub mod meter;
 pub mod notice;
+pub mod outputs;
 pub mod report;
 pub mod reviews;
 pub mod run;
@@ -155,15 +156,16 @@ pub trait ExecHost: Send + Sync {
         req: &'a ApprovalRequest,
     ) -> BoxFuture<'a, Approval>;
 
-    /// Capability tools' broker for the builder (`None`: local tools only).
-    fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
+    /// Capability tools' broker for a builder in project `root`: connections, models and the
+    /// project's cloud policy for web search, fetch and the rest (`None`: local tools only).
+    fn broker(&self, _root: &Path) -> Option<Arc<dyn nasaq_tools::Broker>> {
         None
     }
 
     /// The values of connection `id` (secrets included), for a brick whose MIMAR+ lists it; `None`
     /// when it isn't set up.
-    fn connection(&self, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
-        self.broker()?.connection(id)
+    fn connection(&self, _id: &str) -> Option<std::collections::BTreeMap<String, String>> {
+        None
     }
 
     /// The container runtime for the container tier (`docker` or `podman`, and how to run it), or

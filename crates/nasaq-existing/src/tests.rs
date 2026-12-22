@@ -195,6 +195,7 @@ impl flow::Runner for Script {
                 });
                 let mut pillar = nasaq_mimar::Node::new("1", nasaq_mimar::NodeType::Pillar, "Web");
                 pillar.rolling_wave = true;
+                pillar.deferred = "Planned when a request needs it".into();
                 pillar.outcomes = vec!["O1".into()];
                 p.tree.push(pillar);
                 let saved = s.save_revision(p, None).unwrap();

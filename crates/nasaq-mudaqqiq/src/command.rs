@@ -92,12 +92,61 @@ fn blank(spec: &CheckSpec) -> CheckResult {
     }
 }
 
+/// Whether `program --version` runs and succeeds (Windows' `python3` store stub doesn't).
+fn works(program: &str) -> bool {
+    std::process::Command::new(program)
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// A folder with a `python3` that runs `python` when only `python` works, or the other way round,
+/// so a check written with either name runs the same on Windows and Linux (A54). Made once.
+fn python_shims() -> Option<&'static std::path::Path> {
+    static SHIMS: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    SHIMS
+        .get_or_init(|| {
+            let (py3, py) = (works("python3"), works("python"));
+            let (name, target) = match (py3, py) {
+                (false, true) => ("python3", "python"),
+                (true, false) => ("python", "python3"),
+                _ => return None,
+            };
+            let dir = std::env::temp_dir().join(format!("nasaq-shims-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).ok()?;
+            let script = format!("#!/bin/sh\nexec {target} \"$@\"\n");
+            nasaq_platform::shell::write_script(&dir.join(name), &script).ok()?;
+            Some(dir)
+        })
+        .as_deref()
+}
+
+/// `PATH` for a check in `dir`: the project's virtual environment first, then the interpreter
+/// shims, then the engine's own.
+pub fn check_path(dir: &std::path::Path) -> Option<std::ffi::OsString> {
+    let mut parts = nasaq_platform::shell::venv_bins(dir);
+    parts.extend(python_shims().map(std::path::Path::to_path_buf));
+    if parts.is_empty() {
+        return None;
+    }
+    if let Some(p) = std::env::var_os("PATH") {
+        parts.extend(std::env::split_paths(&p));
+    }
+    std::env::join_paths(parts).ok()
+}
+
 /// Runs `spec` in `dir` on the host, at most `timeout` seconds.
 pub async fn run(spec: &CheckSpec, dir: &std::path::Path, timeout: u64) -> CheckResult {
     let started = Instant::now();
     let shell = Shell::posix().unwrap_or_else(Shell::detect);
     let mut cmd = shell.command(&spec.command);
     cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    if let Some(path) = check_path(dir) {
+        cmd.env("PATH", path);
+    }
     for (k, _) in std::env::vars() {
         if secrets::secret_var(&k) {
             cmd.env_remove(&k);
@@ -183,6 +232,25 @@ pub fn project(commands: &[String], acceptance: &[CheckSpec]) -> Vec<CheckSpec> 
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn python3_and_python_both_run_the_projects_interpreter() {
+        // Only meaningful where some Python is installed; elsewhere there is nothing to shim.
+        if !super::works("python") && !super::works("python3") {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["python3", "python"] {
+            let spec = super::CheckSpec {
+                id: "acceptance:1".into(),
+                kind: crate::CheckKind::Acceptance,
+                text: name.into(),
+                command: format!("{name} -c \"import sys; sys.exit(0)\""),
+            };
+            let r = super::run(&spec, dir.path(), 60).await;
+            assert!(r.ok, "{name}: {}", r.output_tail);
+        }
+    }
+
     #[test]
     fn review_checks_are_left_to_the_reviewer() {
         let mut b = nasaq_mimar::Node::new("1.1.1.1", nasaq_mimar::NodeType::Brick, "B");

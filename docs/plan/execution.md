@@ -287,7 +287,18 @@ evidence (`isolation`).
 - **Routes and escalation** from MIMAR+ (difficulty → route; fallback; escalate after N failures).
 - **Caching**: stable context first (Asas, conventions, contract), then the variable part, so provider
   prompt caches hit; summaries of dependency bricks instead of their diffs.
-- **Single-agent mode** for XS–S plans: no coordinator model, no parallelism overhead.
+- **Single-agent mode** for XS–S requests (ADR 0029): a run of 2–25 bricks for a request intake sized
+  XS or S is one unit, built by one builder in one attempt against the bricks' merged contract and
+  verified once; no coordinator model, one lane, no merges between bricks. The unit's state is every
+  covered brick's; its touch set is the whole project, NASAQ's records still protected.
+  `[run] single_agent = "auto" | "on" | "off"` (default `auto`).
+- **Contested checks** (ADR 0029): a builder can contest an acceptance check that needs something
+  the request forbids; when the reviewer says the contest holds, a person decides at the brick's
+  review gate instead of the builder trying again.
+- **Outputs** (ADR 0029): files a brick's commands leave that Git ignores (a virtual environment, a
+  pipeline's state) are kept between attempts and across a crash, are in the verification checkout,
+  and are moved into the project at G4, never over a file it has. A worktree a crash left is salvaged:
+  its changes inside the touch set become a checkpoint commit.
 - **Parallel speed-up** is measured as `T_sequential / T_parallel` and only counted when defects and cost
   don't rise disproportionately (benchmarks.md).
 - **Reflection** writes actuals back to each brick's events: turns, cost, review minutes, attempts,

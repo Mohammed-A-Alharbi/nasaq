@@ -663,7 +663,12 @@ impl Istilam {
         let (mut c, undecided) = classify::classify_rules(
             &req.text,
             req.preferences.planning_mode,
-            Context { sources: &mine, empty_project: empty, outline: &outline },
+            Context {
+                sources: &mine,
+                empty_project: empty,
+                outline: &outline,
+                files: Some(classify::project_files(root, 10_000)),
+            },
         );
         // The type matters for a project with a plan (pipeline.md §9.2); a model is asked only
         // there, and only when no rule decided.

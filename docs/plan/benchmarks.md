@@ -283,7 +283,7 @@ real gaps, such as b01's month-end helper that nothing called), per-brick eviden
 estimate for the person (b01: 135 minutes; b03: 215).
 
 Where and why it loses:
-- **Score, 313 against 1000.** Most lost points come from a few causes, each now an attention item:
+- **Score, 313 against 1000.** Most lost points come from a few causes, each an attention item, all fixed in the next round below:
   intake sizes the 90–450 word tasks XL and plans them in Shamil, whose rolling-wave plan leaves
   most of the request without bricks (A42; the harness re-plans such plans once in Mufassal, and a
   Shamil plan that is merely incomplete is still approved); bricks get acceptance checks they can't
@@ -316,6 +316,66 @@ What the runs found in the engine:
 Spent on real calls for this round, priced by the evaluator: $5.18 recorded in `history.jsonl`
 (pipeline $4.55, Claude Code $0.37, plain agent $0.27), plus about $0.35 for runs stopped or
 dropped while the harness was being fixed.
+
+**2026-12-22/23, the pipeline after the fixes (`fix/pipeline-bench`), same models.** Claude Code
+and the plain agent were not re-run; no fixture changed. Each cause found above was fixed in the
+engine, with a regression test (table below), and the pipeline was run again. Two full rounds of 2
+runs per suite ran on near-final builds: round 4 scored **840**, round 5 (REPORT.md's batch for
+eight suites) **785**. b01 and b08 were then re-run on the final build (2 runs each, 100 and 100);
+the budget stopped before b09's re-run, so its fix (the review-item wording) is not measured.
+REPORT.md takes the newest batch per suite:
+
+| Suite | Pipeline before | Pipeline after (runs) | Time · cost after | Claude Code / plain agent |
+|---|---|---|---|---|
+| b01 | 36 | 100 (100, 100) | 375s · $0.19 | 100 · 71s / 55s |
+| b02 | 45 | 56 (18, 95) | 405s · $0.45 | 100 · 52s / 51s |
+| b03 | 42 | 98 (98, 98) | 303s · $0.11 | 100 · 45s / 35s |
+| b04 | 82 | 100 (100, 100) | 98s · $0.03 | 100 · 20s / 18s |
+| b05 | 8 | 82 (69, 96) | 159s · $0.07 | 100 · 23s / 24s |
+| b06 | 0 | 100 (100, 100) | 514s · $0.13 | 100 · 100s / 111s |
+| b07 | 51 | 100 (100, 100) | 112s · $0.03 | 100 · 45s / 35s |
+| b08 | 50 | 100 (100, 100) | 154s · $0.06 | 100 · 40s / 40s |
+| b09 | 0 | 48 (95, 0) | 263s · $0.06 | 100 · 71s / 77s |
+| b10 | 0 | 100 (100, 100) | 106s · $0.03 | 100 · 30s / 23s |
+| **Sum** | **313** · 2399s · $1.27 | **884** · 2488s · $1.17 | | **1000** · 495s · $0.12 / 466s · $0.09 |
+
+Round 4 per suite: 100, 95, 98, 100, 93, 50, 98.5, 75, 30, 100. Round 5: 50, 56.5, 98, 100, 82.5,
+100, 100, 50, 47.5, 100. Still no critical failure in any run. Eight of ten suites now reach 100 on
+their latest batch, and every suite reached 95–100 in at least one run.
+
+What changed, per cause:
+
+| Cause | Fix |
+|---|---|
+| A42: intake sized detailed requests XL by word count | Size by the work: parts named, requirement items, product words, the project's file count (b01, b03 → M, the rest S); validator E12: a rolling-wave branch without bricks says in `deferred` what waits and why |
+| Single-agent mode (execution.md §8) | An XS–S request with 2–25 bricks is one unit: one builder, one attempt, one review, no coordinator (ADR 0029); its touch set is the whole project, NASAQ's records still protected |
+| A50: checks a brick can't pass alone | W10 and, at run time, a whole-suite check waits as a review item until the last brick it depends on; a builder can contest a check the request forbids passing, the reviewer judges each contest, and a person decides those that hold (b04) |
+| A51: Asas bricks in someone else's repository | No Asas pillar when the project has its foundation or is someone else's (history, no NASAQ.md) |
+| A52: G3's files uncommitted | G3 writes only `.nasaq/` into someone else's repository and commits its own files on a repository with history; the harness no longer commits |
+| A53: a malformed review cost an attempt | The review call is retried once; `reasons` may be empty |
+| A54: bash pipes and `python3` on Windows | Checks get the project's interpreter as `python` and `python3`; W11 warns on output filters; the planner writes exit-status checks |
+| A55: a resumed brick failed as "no change" | A crashed worktree is salvaged (checkpoint commit and outputs) and restored; outputs count as a change; Spike/Research/Review bricks need no commit |
+| A56: a re-plan with no plan and no reason | Added nodes are read leniently; the flow says why it stopped at G1; a fix round that makes a draft worse doesn't replace it |
+| b05 `state/`, b09 `.venv` not delivered | A brick's git-ignored outputs are stashed, in the verification checkout, and moved into the project at G4, never over a file it has |
+| Found in these rounds | Builders had no capability broker, so web search and fetch saw `cloud: never` (b06); the harness refused the host tier's command asks that `auto` runs; an attempt out of turns gets twice as many next time (b01); the reviewer judges the brick's contract, not style or a later brick's work, and judges `review:` items itself (b01, b02, b03, b09); the harness's interruption ignores an earlier run's stash (b05) |
+
+Where it still loses:
+- **Score, 884 against 1000.** The lost points are the reviewer's strictness more than the
+  builders' work: in b02 round 5 run 1 the Claude Haiku 4.5 reviewer sent the unit back three times
+  for "failing-before evidence" (the rule against that came after the run), and in b09 run 2 it
+  called two `review:` items unclear in all three attempts (fixed in the prompt, not re-measured).
+  b05 run 1 lost points on recovery details. Each lost run blocks the whole unit, so a small request
+  scores all or nothing: the spread between rounds (785–840) is mostly this.
+- **Time, about 5×** (2488s summed to 466–495s) and **cost, about 10–13×** ($1.17 to $0.09–0.12).
+  Planning alone is 8–84s per suite, every unit gets a clean-checkout verification and a review,
+  and reviews and escalations run on Claude Haiku 4.5, priced 10× Claude Haiku 5.5. Single-agent
+  mode removed the coordinator and the per-brick cost on the eight S suites, so cost is now spread
+  over fewer calls, but a rework still repeats the whole unit.
+- **Failed tool calls**: 2–16 per suite (median) to the others' 0–4: builders on Windows still quote
+  bash through PowerShell, and the guard's refusals count.
+
+Spent on real model calls for this work: $7.03 recorded in `history.jsonl` from the first smoke run
+on, plus about $0.15 for runs stopped while the engine was being fixed; all of it the pipeline.
 
 Planning (M4), 2026-12-21, from [`bench/results/PLANNING.md`](../../bench/results/PLANNING.md): with
 Claude Haiku 5.5 bound to Al-Mukhattit, 18 of the 20 tasks gave a plan with no validator errors or

@@ -387,6 +387,7 @@ as a draft and never becomes the live plan. Rule IDs are stable so tools and the
 | `E09` | Frozen Bricks (dispatched or later) are unchanged by the patch |
 | `E10` | Delta rules: a node newly `superseded` has a reason (its children inherit it); a superseded node never comes back; `follows` names a Brick that was frozen in the previous revision |
 | `E11` | Every acceptance check can fail: a command that ends by discarding its exit status (`; echo $?`, `\|\| true`) is an error; `review: …` checks go to the reviewer and are not run |
+| `E12` | A `rolling_wave` branch with no Bricks says why in `deferred`: a plan covers the whole request now, or says which part waits and why |
 
 **Warnings**
 
@@ -401,6 +402,8 @@ as a draft and never becomes the live plan. Rule IDs are stable so tools and the
 | `W07` | A source is registered but no Brick uses it |
 | `W08` | Activity-style title ("work on…", "handle…") instead of a deliverable |
 | `W09` | Plan structure far larger or smaller than the mode's proportionality guide |
+| `W10` | A whole-suite check (`python -m unittest discover`, bare `pytest`, `cargo test`, `npm test`, `go test ./...`) on a Brick that other Bricks still to come don't precede: they can still break it, so at run time it goes to the reviewer; check the Brick's own tests and put the suite on the Brick every other one comes before (ADR 0029) |
+| `W11` | A check that judges a command by filtering its output (`\| grep`, `\| tail`) instead of its exit status; output lines end in `\r\n` on Windows |
 
 MIMAR+ has its own checks (autonomy within the risk maximum, every brick assigned or listed as
 unassignable, `plan_rev` matching the live plan); they live with the assigner in M5.

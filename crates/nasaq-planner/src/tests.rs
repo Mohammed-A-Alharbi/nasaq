@@ -76,16 +76,27 @@ fn plan_json(bricks: Vec<Value>, asas: bool) -> Value {
 struct Project {
     dir: tempfile::TempDir,
     log: Arc<Mutex<EventLog>>,
+    /// Intake's type for the requests: a new project without a foundation, else a change.
+    kind: ChangeType,
 }
 
 impl Project {
+    /// A project with NASAQ.md (`foundation`), or a new one with nothing yet.
     fn new(foundation: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         if foundation {
             std::fs::write(dir.path().join("NASAQ.md"), "# rules\n").unwrap();
         }
         let log = Arc::new(Mutex::new(EventLog::open(&dir.path().join("e.sqlite")).unwrap()));
-        Self { dir, log }
+        Self { dir, log, kind: if foundation { ChangeType::Change } else { ChangeType::NewProject } }
+    }
+
+    /// Someone else's repository: code, but no NASAQ.md.
+    fn existing() -> Self {
+        let p = Self { kind: ChangeType::Change, ..Self::new(false) };
+        std::fs::create_dir_all(p.root().join("src")).unwrap();
+        std::fs::write(p.root().join("src/auth.rs"), "pub fn login() {}\n").unwrap();
+        p
     }
 
     fn root(&self) -> &Path {
@@ -114,7 +125,7 @@ impl Project {
             })
             .unwrap();
         let mode = if mode == PlanningMode::Auto { PlanningMode::Mujaz } else { mode };
-        store.save_classification(id, &Classification::new(Size::S, risk, ChangeType::Change, mode, vec![])).unwrap();
+        store.save_classification(id, &Classification::new(Size::S, risk, self.kind, mode, vec![])).unwrap();
     }
 
     async fn plan(&self, model: Arc<Fake>, input: Value) -> StageOutcome {
@@ -167,6 +178,26 @@ async fn validator_errors_go_back_and_the_fix_is_saved() {
     assert_eq!(live.find("1.1.1.2").unwrap().depends_on, ["1.1.1.1"]);
     let g = gate::view(p.root(), "REQ-0001").unwrap();
     assert_eq!(g.status, GateStatus::Awaiting);
+}
+
+#[tokio::test]
+async fn a_fix_that_makes_the_plan_worse_never_replaces_the_better_draft() {
+    let p = Project::new(true);
+    p.request("REQ-0001", PlanningMode::Mujaz, SubmitterKind::Human, Risk::Medium);
+    // b08: one error, and the fix gave five. Here one E07, then two in each fix.
+    let worse = plan_json(vec![brick("b1", "medium", "none", &[]), brick("b2", "medium", "none", &["b1"])], false);
+    let model = Fake::new(vec![
+        json!({ "questions": [] }),
+        plan_json(vec![brick("b1", "medium", "none", &[]), brick("b2", "low", "none", &["b1"])], false),
+        worse.clone(),
+        worse,
+    ]);
+    let _ = p.plan(model.clone(), json!({ "request": "REQ-0001" })).await;
+    assert_eq!(model.steps(), ["questions:clarify", "plan:draft", "plan:fix", "plan:fix"]);
+    let calls = model.calls.lock().unwrap().clone();
+    assert_eq!(calls[3].input, calls[2].input, "the second fix starts from the better draft, as the first did");
+    let kept = PlanStore::new(p.root()).latest().unwrap().unwrap();
+    assert_eq!(kept.meta.validator.errors, 1, "the draft with one error is the one saved");
 }
 
 #[tokio::test]
@@ -242,6 +273,23 @@ async fn no_foundation_means_asas_and_the_critic_runs_in_mufassal() {
     let live = PlanStore::new(p.root()).live().unwrap().unwrap();
     assert!(live.tree[0].asas && live.tree[0].id == "0");
     assert!(p.kinds().contains(&"plan.critic".to_string()));
+}
+
+#[tokio::test]
+async fn someone_elses_repository_gets_no_asas_work() {
+    // A51: a repository with code but no NASAQ.md isn't given NASAQ.md, conventions and contracts.
+    let p = Project::existing();
+    p.request("REQ-0001", PlanningMode::Mujaz, SubmitterKind::Human, Risk::Medium);
+    let without = plan_json(vec![brick("b1", "medium", "review", &[])], false);
+    let model = Fake::new(vec![plan_json(vec![brick("b1", "medium", "review", &[])], true), without]);
+    let out = p.plan(model.clone(), json!({ "request": "REQ-0001", "clarification": "skip" })).await;
+    assert!(matches!(out, StageOutcome::Done { .. }), "{out:?}");
+    let calls = model.calls.lock().unwrap();
+    assert!(calls[0].input.contains("Don't add an Asas pillar"), "{}", calls[0].input);
+    assert!(calls[1].input.contains("leave out the Asas pillar"), "{}", calls[1].input);
+    let live = PlanStore::new(p.root()).live().unwrap().unwrap();
+    assert!(live.tree.iter().all(|n| !n.asas));
+    assert_eq!(crate::stage::asas_rule(false, true, false, false), crate::draft::Asas::Allowed);
 }
 
 #[tokio::test]

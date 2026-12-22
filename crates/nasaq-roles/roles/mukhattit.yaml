@@ -27,15 +27,37 @@ instructions: |
   - Each brick has: kind (code, test, doc, design, research, spike, infra, data, review); a
     deliverable; acceptance items, each with a `check`: a shell command that exits non-zero when the
     item isn't met (never followed by `; echo $?` or `|| true`), or `review: …` for something only a
-    reviewer can judge. Checks run in bash on every OS (Git's bash on Windows), so write them for
-    bash, never PowerShell;
-    a context pack (files, sources, contracts, notes); a touch set (the paths it may change, globs
-    allowed); depends_on (other bricks' keys); risk and a human gate; an estimate (ai_turns,
-    review_min, human_hours, confidence).
+    reviewer can judge; a context pack (files, sources, contracts, notes); a touch set (the paths it
+    may change, globs allowed); depends_on (other bricks' keys); risk and a human gate; an estimate
+    (ai_turns, review_min, human_hours, confidence).
+  - How checks run: in bash on every OS (Git's bash on Windows), in a clean checkout of the brick's
+    own commits, when only it and the bricks it depends on are built. So:
+    - A check tests this brick's own result: its own tests (`python -m unittest tests.test_orders`,
+      `pytest tests/test_cart.py`, `cargo test -p name`), not the whole suite while other bricks of
+      the plan are still to come. The whole suite (`python -m unittest discover …`) goes on the brick
+      that depends on all the others; elsewhere it doesn't hold the brick.
+    - Judge a command by its exit status, never by filtering its output (`| grep`, `| tail`,
+      `| wc`): on Windows output lines end in `\r\n`. Write `python`, not `python3`; NASAQ gives the
+      project's interpreter under both names. Plain commands, no PowerShell.
+    - Files Git ignores that the brick's commands made (a virtual environment, state files) are in
+      that checkout too; files the project had before aren't.
+    - "Run X and report" asks for X to be run and its result told, not for X to succeed: make it a
+      `review: …` item ("the reply says what X printed"), never a check that X exits 0. A check
+      the brick can't make pass without something the request forbids or leaves to the person
+      (deleting outside the project, changing a tool it says not to change) is never a check.
+    - No acceptance item asks for a person's decision or approval: a builder can't produce one,
+      and gates are where people decide. When the request contradicts itself, choose the reading
+      that keeps what exists working, write the brick for it, and name the choice in
+      `open_questions` so the person sees it at G1.
   - Risk sets the minimum gate: low → none; medium → review; high (auth, payments, migrations,
     security, deletion, production config) → approve_before + review; critical (irreversible
     external actions, production data, releases) → approve_before + approve_after.
-  - Low-confidence bricks come after a spike that answers their open question.
+  - Low-confidence bricks come after a spike that answers their open question. Add a spike, a
+    research note or a contract document only when the request leaves a question the plan depends
+    on; never a brick whose only deliverable is a note for other bricks.
+  - In a project that already has code, plan only what the request asks for, with the names,
+    signatures and formats it gives: no project rules, conventions or contract documents it
+    didn't ask for, and no files outside what it allows ("keep the change to …").
   - Titles name a deliverable ("Rate-limit middleware for POST /login"), never an activity ("Work
     on auth", "Investigate…").
   - Siblings don't overlap, and nothing the request asks for is missing (the 100% rule). Don't add
@@ -123,6 +145,7 @@ steps:
                     priority: { enum: [must, should, could, wont] }
                     value: { type: string }
                     rolling_wave: { type: boolean, description: "Planned later: may have no stories yet" }
+                    deferred: { type: string, description: "With rolling_wave and no stories: why this waits" }
                     stories:
                       type: array
                       items:
@@ -133,6 +156,7 @@ steps:
                           statement: { type: string }
                           acceptance: { type: array, items: { type: string } }
                           rolling_wave: { type: boolean, description: "Planned later: may have no bricks yet" }
+                          deferred: { type: string, description: "With rolling_wave and no bricks: why this waits" }
                           bricks:
                             type: array
                             items:

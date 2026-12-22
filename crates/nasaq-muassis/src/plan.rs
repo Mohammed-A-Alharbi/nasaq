@@ -130,11 +130,37 @@ pub fn ignores_local(text: &str) -> bool {
         .any(|l| matches!(l, ".nasaq/local/" | ".nasaq/local" | "/.nasaq/local/" | "/.nasaq/local"))
 }
 
+/// Whether the repository at `root` has a commit: a branch ref (loose or packed), or `.git` is a
+/// file (a linked worktree or a submodule, which always have one).
+fn has_history(root: &Path) -> bool {
+    let git = root.join(".git");
+    if git.is_file() {
+        return true;
+    }
+    fn any_file(dir: &Path) -> bool {
+        std::fs::read_dir(dir).is_ok_and(|rd| {
+            rd.filter_map(Result::ok).any(|e| e.path().is_file() || (e.path().is_dir() && any_file(&e.path())))
+        })
+    }
+    any_file(&git.join("refs").join("heads"))
+        || std::fs::read_to_string(git.join("packed-refs")).is_ok_and(|t| t.contains("refs/heads/"))
+}
+
+/// Whether `root` is someone else's repository: one with history and no NASAQ.md. Al-Muassis then
+/// writes nothing outside `.nasaq/` (A51): no NASAQ.md, no `.gitattributes`, no `.gitignore` line
+/// (`.nasaq/local/` ignores itself).
+pub fn foreign(root: &Path) -> bool {
+    has_history(root) && !root.join("NASAQ.md").exists()
+}
+
 /// What the git step would change in `root` (empty: nothing).
 pub fn git_todo(root: &Path) -> Vec<&'static str> {
     let mut out = Vec::new();
     if !root.join(".git").exists() {
         out.push("git init (branch main)");
+    }
+    if foreign(root) {
+        return out;
     }
     let ignore = std::fs::read_to_string(root.join(".gitignore")).unwrap_or_default();
     if !ignores_local(&ignore) {
@@ -151,10 +177,12 @@ pub fn scaffold_missing(root: &Path) -> Vec<&'static str> {
     SCAFFOLD.iter().copied().filter(|d| !root.join(".nasaq").join(d).is_dir()).collect()
 }
 
-/// Asas seed files that don't exist yet.
+/// Asas seed files that don't exist yet (someone else's repository gets no NASAQ.md).
 pub fn asas_missing(root: &Path) -> Vec<&'static str> {
+    let foreign = foreign(root);
     [("NASAQ.md", root.join("NASAQ.md")), (".nasaq/asas/README.md", root.join(".nasaq").join("asas").join("README.md"))]
         .into_iter()
+        .filter(|(n, _)| !(foreign && *n == "NASAQ.md"))
         .filter(|(_, p)| !p.exists())
         .map(|(n, _)| n)
         .collect()

@@ -85,7 +85,7 @@ pub struct AutoInfo {
 /// One step of a delivery.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Step {
-    /// `sync`, `checks`, `records`, `merge`, `push`, `pr`, `prune`.
+    /// `sync`, `checks`, `records`, `merge`, `push`, `pr`, `outputs`, `prune`.
     pub step: String,
     pub ok: bool,
     #[serde(default)]
@@ -768,7 +768,42 @@ async fn steps(exec: &Exec, r: &mut Run, d: &Decision, settings: &DeliverySettin
         step(exec, r, "pr", true, url)?;
     }
 
-    // 5. Prune the run's worktrees and the brick branches that are in the run branch.
+    // 5. The bricks' outputs (ADR 0029): files their commands made that Git ignores, such as a
+    // virtual environment or a pipeline's state, which no merge carries. They go into the project,
+    // the latest brick's first, never over a file the project has.
+    if let Ok(dir) = worktrees_dir(&root) {
+        let stashes: Vec<std::path::PathBuf> = r
+            .bricks
+            .iter()
+            .rev()
+            .filter(|b| b.state == crate::BrickState::Done)
+            .map(|b| crate::outputs::stash_of(&dir.join(format!("{}-{}", r.id, b.brick))))
+            .filter(|p| p.is_dir())
+            .collect();
+        if !stashes.is_empty() {
+            begin(exec, r, "outputs");
+            let mut moved: Vec<String> = Vec::new();
+            for s in &stashes {
+                moved.extend(crate::outputs::put(s, &root));
+            }
+            moved.sort();
+            let note = if moved.is_empty() {
+                "the bricks' outputs were in the project already".to_string()
+            } else {
+                let shown: Vec<&str> = moved.iter().take(10).map(String::as_str).collect();
+                format!(
+                    "{} output{} the bricks' commands made, moved into the project: {}{}",
+                    moved.len(),
+                    if moved.len() == 1 { "" } else { "s" },
+                    shown.join(", "),
+                    if moved.len() > shown.len() { ", …" } else { "" }
+                )
+            };
+            step(exec, r, "outputs", true, note)?;
+        }
+    }
+
+    // 6. Prune the run's worktrees and the brick branches that are in the run branch.
     begin(exec, r, "prune");
     let pruned = prune(&root, r, method == "merge").await;
     let note = format!(

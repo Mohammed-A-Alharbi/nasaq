@@ -114,6 +114,11 @@ pub fn limits(brick: &Node, estimate_usd: Option<f64>, per_brick_cap: Option<f64
     Limits { turns, cost_usd, minutes: s.brick_minutes }
 }
 
+/// The turn limit for the attempt after one that ran out of turns: twice as many, at most 150.
+pub fn more_turns(turns: u32) -> u32 {
+    turns.saturating_mul(2).clamp(10, 150)
+}
+
 /// The permission mode for an autonomy level (mimar.md §4): 2 asks, 3 and 4 run in `auto`; below
 /// 2 an agent doesn't build (`None`). Never `bypass`.
 pub fn mode(autonomy: u8) -> Option<Mode> {
@@ -190,6 +195,13 @@ mod tests {
         b.estimate =
             Some(Estimate { ai_turns: 10, review_min: 5, human_hours: 0.0, confidence: nasaq_mimar::Confidence::High });
         b
+    }
+
+    #[test]
+    fn an_attempt_out_of_turns_gets_twice_as_many_next_time() {
+        // b01: a brick estimated at 6 turns had 14 and spent 11 reading the code, three times.
+        assert_eq!(more_turns(14), 28);
+        assert_eq!(more_turns(100), 150);
     }
 
     #[test]

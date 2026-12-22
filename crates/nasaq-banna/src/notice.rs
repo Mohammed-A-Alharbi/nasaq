@@ -231,8 +231,8 @@ impl ExecHost for Noticing {
     ) -> BoxFuture<'a, Approval> {
         self.inner.approve(run, brick, id, req)
     }
-    fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
-        self.inner.broker()
+    fn broker(&self, root: &Path) -> Option<Arc<dyn nasaq_tools::Broker>> {
+        self.inner.broker(root)
     }
     fn connection(&self, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
         self.inner.connection(id)

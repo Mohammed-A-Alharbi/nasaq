@@ -328,11 +328,44 @@ fn stop(
     if flow.outcome == "failed" {
         flow.error = step.detail.clone();
     }
+    let why = step.detail.clone().or_else(|| (gate == "G1").then(|| g1_why(root, step)).flatten());
     flow.waiting = Some(match waiting_gate {
-        Some(_) => json!({ "gate": gate, "stage": step.stage, "why": step.detail }),
-        None => json!({ "stage": step.stage, "why": step.detail }),
+        Some(_) => json!({ "gate": gate, "stage": step.stage, "why": why }),
+        None => json!({ "stage": step.stage, "why": why }),
     });
     finish(root, flow, started, log)
+}
+
+/// Why the plan stage ended with no plan for G1 to decide (A56): the gate's state, and the
+/// validator's errors in the newest revision when it couldn't be saved as a valid plan.
+fn g1_why(root: &Path, step: &Step) -> Option<String> {
+    let status = step.gate.as_ref().map_or("not opened", |g| g.status.as_str());
+    let store = nasaq_mimar::PlanStore::new(root);
+    let latest = store.latest().ok().flatten();
+    let errors: Vec<String> = latest
+        .as_ref()
+        .and_then(|p| store.report(p, None).ok())
+        .map(|r| {
+            r.findings
+                .iter()
+                .filter(|f| f.severity == nasaq_mimar::Severity::Error)
+                .take(5)
+                .map(|f| format!("{} {}: {}", f.rule, f.node.as_deref().unwrap_or("plan"), f.message))
+                .collect()
+        })
+        .unwrap_or_default();
+    let rev = latest.as_ref().map(|p| p.meta.rev);
+    Some(match (errors.is_empty(), rev) {
+        (_, None) => format!("G1 is {status} and the planner saved no plan: plan the request again"),
+        (true, Some(r)) => format!(
+            "G1 is {status}: revision {r} waits for a decision (approve it, or send it back with what to change)"
+        ),
+        (false, Some(r)) => format!(
+            "G1 is {status}: the newest revision {r} is a draft the validator refuses, so there is nothing to approve. \
+             Fix it or plan again. {}",
+            errors.join("; ")
+        ),
+    })
 }
 
 fn finish(
@@ -380,4 +413,31 @@ fn save(root: &Path, request: &str, runs: &[Flow]) -> Result<(), ExistingError> 
     let text = format!("# Every run_flow of this request: stages, gates, times (pipeline.md §9).\n{body}");
     nasaq_storage::write_atomic(&path(root, request), text.as_bytes())?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plan_stage_with_nothing_to_approve_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let step = Step {
+            stage: "plan".into(),
+            outcome: "done".into(),
+            ms: 0,
+            model_ms: 0,
+            cost_usd: None,
+            gate: Some(GateState { id: "G1".into(), status: "sent_back".into(), auto: false, by: None }),
+            detail: None,
+        };
+        let why = g1_why(dir.path(), &step).unwrap();
+        assert!(why.contains("sent_back") && why.contains("no plan"), "{why}");
+        // A draft the validator refuses: its errors are named.
+        let plan = nasaq_mimar::Plan::empty(1, "REQ-0001", "mujaz");
+        let saved = nasaq_mimar::PlanStore::new(dir.path()).save_revision(plan, None).unwrap();
+        assert!(!saved.report.ok());
+        let why = g1_why(dir.path(), &step).unwrap();
+        assert!(why.contains("validator refuses") && why.contains("E0"), "{why}");
+    }
 }
