@@ -6,6 +6,7 @@ import '../../state/execution_model.dart';
 import '../context.dart';
 import '../widgets/markdown.dart' show directionOf;
 import '../widgets/nasaq_icon.dart';
+import 'capabilities_view.dart' show TagChip;
 import 'env_widgets.dart' show askEnvReason;
 import 'existing_widgets.dart' show startAlign;
 import 'intake_widgets.dart' show InlineNote, agoUnix;
@@ -23,16 +24,21 @@ String executionRefusal(BuildContext context, ExecutionResult r) {
 }
 
 /// The decision on one brick, where a person acts: its B-gate when one waits (approve before the
-/// build; approve and merge, send back to Al-Banna, or take it out after the review), or a new
+/// build; approve and merge, send back to Al-Banna, or take it out after the review; approve the
+/// outcome or send it back for a follow-up after it was merged, at `approve_after`), or a new
 /// attempt when it is blocked. One primary action. Only a person decides: the engine refuses
-/// anything else (`not_allowed`), and a gate that moved on is read again (`conflict`).
-class BrickDecisionCard extends StatelessWidget {
-  const BrickDecisionCard({super.key, required this.model, required this.brick, required this.runBranch});
+/// anything else (`not_allowed`), and a gate that moved on is read again (`conflict`). At a review
+/// the person may say how many minutes it took; otherwise the engine measures them.
+class BrickDecisionCard extends StatefulWidget {
+  const BrickDecisionCard({super.key, required this.model, required this.brick, required this.runBranch, this.run});
   final ExecutionModel model;
   final BrickRun brick;
 
   /// The run branch an approval merges into.
   final String runBranch;
+
+  /// The brick's run when it isn't the run on screen (a review queue item of another run).
+  final String? run;
 
   /// Whether [b] needs a person now.
   static bool needed(BrickRun b) =>
@@ -43,23 +49,51 @@ class BrickDecisionCard extends StatelessWidget {
   static bool _coordinatorRetries(BrickRun b) =>
       b.state == 'rework' && b.wave != null && (b.maxAttempts == null || b.attempt < b.maxAttempts!);
 
+  @override
+  State<BrickDecisionCard> createState() => _BrickDecisionCardState();
+}
+
+/// The review minutes a person typed: null when empty, else a whole number (1 to 600 is valid).
+int? typedMinutes(String text) => text.trim().isEmpty ? null : int.tryParse(text.trim());
+
+/// Whether [text] is empty or a number of minutes the engine takes (1 to 600).
+bool minutesValid(String text) {
+  if (text.trim().isEmpty) return true;
+  final n = typedMinutes(text);
+  return n != null && n >= 1 && n <= 600;
+}
+
+class _BrickDecisionCardState extends State<BrickDecisionCard> {
+  final _minutes = TextEditingController();
+
+  ExecutionModel get model => widget.model;
+  BrickRun get brick => widget.brick;
+
+  @override
+  void dispose() {
+    _minutes.dispose();
+    super.dispose();
+  }
+
+  int? get _typed => typedMinutes(_minutes.text);
+
   Future<void> _approve() async {
     final g = brick.awaitingGate!;
-    await model.decide(brick.brick, g.gate, 'approve');
+    await model.decide(brick.brick, g.gate, 'approve', minutes: _typed, run: widget.run);
   }
 
   Future<void> _sendBack(BuildContext context) async {
     final s = context.s;
+    final g = brick.awaitingGate;
     final note = await askEnvReason(
       context,
       title: s.sendBackTitle(brick.brick),
       label: s.sendBackNoteHint,
-      confirm: s.sendBackToBanna,
+      confirm: g?.afterMerge ?? false ? s.sendBackFollowUp : s.sendBackToBanna,
     );
     if (note == null || note.trim().isEmpty) return;
-    final g = brick.awaitingGate;
-    g != null && g.gate == 'review'
-        ? await model.decide(brick.brick, 'review', 'send_back', comment: note)
+    g != null && (g.gate == 'review' || g.afterMerge)
+        ? await model.decide(brick.brick, g.gate, 'send_back', comment: note, minutes: _typed, run: widget.run)
         : await model.sendBack(brick.brick, note);
   }
 
@@ -74,7 +108,7 @@ class BrickDecisionCard extends StatelessWidget {
     if (reason == null || reason.trim().isEmpty) return;
     final g = brick.awaitingGate;
     g != null && g.gate == 'approve_before'
-        ? await model.decide(brick.brick, 'approve_before', 'cancel', comment: reason)
+        ? await model.decide(brick.brick, 'approve_before', 'cancel', comment: reason, run: widget.run)
         : await model.skip(brick.brick, reason);
   }
 
@@ -89,6 +123,8 @@ class BrickDecisionCard extends StatelessWidget {
     final result = model.results[brick.brick];
     final next = brick.attempt + 1;
     final title = g != null ? s.brickGateTitle(g.gate) : s.whyInState(brick.state);
+    final minutesOk = minutesValid(_minutes.text);
+    final canDecide = !busy && minutesOk;
     final Widget primary;
     final List<Widget> others;
     if (g?.gate == 'approve_before') {
@@ -105,17 +141,32 @@ class BrickDecisionCard extends StatelessWidget {
           child: Text(s.skipBrick),
         ),
       ];
-    } else if (g != null) {
+    } else if (g != null && g.afterMerge) {
+      // Already in the run branch: approving ends the brick; cancelling isn't possible any more.
       primary = FilledButton.icon(
         key: const ValueKey('gate-approve'),
-        onPressed: busy ? null : _approve,
-        icon: NasaqIcon('branch', size: 14, color: busy ? t.textSubtle : context.colors.onPrimary),
-        label: Text(s.approveAndMerge(runBranch)),
+        onPressed: canDecide ? _approve : null,
+        icon: NasaqIcon('check', size: 14, color: canDecide ? context.colors.onPrimary : t.textSubtle),
+        label: Text(s.approveOutcome),
       );
       others = [
         OutlinedButton(
           key: const ValueKey('gate-send-back'),
-          onPressed: busy ? null : () => _sendBack(context),
+          onPressed: canDecide ? () => _sendBack(context) : null,
+          child: Text(s.sendBackFollowUp),
+        ),
+      ];
+    } else if (g != null) {
+      primary = FilledButton.icon(
+        key: const ValueKey('gate-approve'),
+        onPressed: canDecide ? _approve : null,
+        icon: NasaqIcon('branch', size: 14, color: canDecide ? context.colors.onPrimary : t.textSubtle),
+        label: Text(s.approveAndMerge(widget.runBranch)),
+      );
+      others = [
+        OutlinedButton(
+          key: const ValueKey('gate-send-back'),
+          onPressed: canDecide ? () => _sendBack(context) : null,
           child: Text(s.sendBackToBanna),
         ),
         TextButton(
@@ -145,6 +196,7 @@ class BrickDecisionCard extends StatelessWidget {
       ];
     }
     final reason = g == null ? brick.reason : (g.reason ?? (g.raisedForSameModel ? null : brick.reason));
+    final merge = brick.merge;
     return PlanCard(
       key: const ValueKey('decision-card'),
       tone: t.warning,
@@ -160,6 +212,15 @@ class BrickDecisionCard extends StatelessWidget {
             ],
           ),
           if (g != null && g.raisedForSameModel) ...[const SizedBox(height: NasaqSpace.s2), const SameModelNote()],
+          if (g != null && g.afterMerge) ...[
+            const SizedBox(height: NasaqSpace.s2),
+            Text(
+              s.approveAfterLead(widget.runBranch, merge == null ? '' : shortSha(merge)),
+              key: const ValueKey('approve-after-lead'),
+              textAlign: startAlign(context),
+              style: context.text.bodySmall,
+            ),
+          ],
           if (reason != null && reason.isNotEmpty) ...[
             const SizedBox(height: NasaqSpace.s2),
             Text(
@@ -178,6 +239,32 @@ class BrickDecisionCard extends StatelessWidget {
             const SizedBox(height: NasaqSpace.s2),
             Text(s.sendBackLead, style: context.text.labelSmall?.copyWith(color: t.textMuted)),
           ],
+          if (g != null && g.afterMerge) ...[
+            const SizedBox(height: NasaqSpace.s2),
+            Text(s.approveAfterSendBackLead, style: context.text.labelSmall?.copyWith(color: t.textMuted)),
+          ],
+          if (g != null && (g.gate == 'review' || g.afterMerge)) ...[
+            const SizedBox(height: NasaqSpace.s3),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SizedBox(
+                width: 320,
+                child: TextField(
+                  key: const ValueKey('review-minutes'),
+                  controller: _minutes,
+                  keyboardType: TextInputType.number,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: s.reviewMinutesField,
+                    helperText: s.reviewMinutesHint,
+                    helperMaxLines: 2,
+                    errorText: minutesOk ? null : s.minutesRange,
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: NasaqSpace.s3),
           Wrap(spacing: NasaqSpace.s2, runSpacing: NasaqSpace.s2, children: [primary, ...others]),
           if (result != null && !result.ok) ...[
@@ -190,6 +277,59 @@ class BrickDecisionCard extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// How a decided gate's review minutes came about, `7 min (measured) · estimate 5 min`.
+String gateReviewText(BuildContext context, {int? minutes, String source = '', int? estimate}) {
+  final s = context.s;
+  return [
+    if (minutes != null) s.reviewTook(minutes, s.minutesSource(source)),
+    if (estimate != null) s.estimateMinutes(estimate),
+  ].join(' · ');
+}
+
+/// The gates a person decided on a brick, each with who decided, how, and the minutes it took.
+class GateHistory extends StatelessWidget {
+  const GateHistory({super.key, required this.model, required this.brick});
+  final ExecutionModel model;
+  final BrickRun brick;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    final rows = <Widget>[];
+    for (final g in brick.gates) {
+      final review = model.gateReviewOf(brick.brick, g.gate);
+      for (final (i, d) in g.decisions.indexed) {
+        final last = i == g.decisions.length - 1;
+        final minutes = d.minutes ?? (last ? review?.minutes : null);
+        final detail = gateReviewText(
+          context,
+          minutes: minutes,
+          source: last ? (review?.source ?? '') : '',
+          estimate: last ? review?.estimateMin : null,
+        );
+        rows.add(
+          Padding(
+            key: ValueKey('gate-history-${g.gate}-$i'),
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              [
+                s.humanGate(g.gate),
+                s.gateDecision(d.decision),
+                if (d.by.isNotEmpty) d.by,
+                if (detail.isNotEmpty) detail,
+              ].join(' · '),
+              style: context.text.labelSmall?.copyWith(color: t.textMuted),
+            ),
+          ),
+        );
+      }
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
   }
 }
 
@@ -294,10 +434,13 @@ class ReviewQueueList extends StatelessWidget {
             badges: [
               BrickGateChip(BrickGate(gate: i.gate, status: 'awaiting', source: i.sameModel ? 'same_model' : 'plan')),
               if (i.risk.isNotEmpty && i.risk != 'low') PlanRiskChip(i.risk),
+              if (i.fitsToday == false)
+                TagChip(s.notFitsToday, key: ValueKey('queue-over-${i.brick}'), bg: t.warningSoft, fg: t.warning),
             ],
             detail: [
-              if (i.sinceUnix > 0) s.waitingSince(agoUnix(context, i.sinceUnix)),
-              if (i.reviewMin != null) s.reviewMinutes(i.reviewMin!),
+              if (i.waitingFrom > 0) s.waitingSince(agoUnix(context, i.waitingFrom)),
+              if (i.minutes != null) s.reviewMinutes(i.minutes!),
+              if (i.merge != null) s.mergedAs(shortSha(i.merge)),
             ].join(' · '),
           ),
       ],

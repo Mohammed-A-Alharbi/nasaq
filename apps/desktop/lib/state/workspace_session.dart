@@ -140,6 +140,13 @@ final class BrickGateAlert extends WorkspaceAlert {
   final BrickGate gate;
 }
 
+/// A run ended `done` and its G4 Delivery waits for a person (M10).
+final class DeliveryAlert extends WorkspaceAlert {
+  const DeliveryAlert(this.run, this.delivery);
+  final String run;
+  final RunDelivery delivery;
+}
+
 /// One open project: its engine, conversation and lists. Messages go through [apply].
 class WorkspaceSession extends ChangeNotifier {
   WorkspaceSession({required this.projectName, required this.projectPath, required this._connect});
@@ -252,6 +259,7 @@ class WorkspaceSession extends ChangeNotifier {
     },
     // A blocked brick sent back to the planner is an open plan proposal now.
     onSendBack: (_, _) => plan.refreshProposals(),
+    onDelivery: (run, d) => _alert(DeliveryAlert(run, d)),
   )..addListener(_notify);
 
   /// Canvas C7: the history, the time scrubber, revision compare and the facet filters, over this
@@ -681,7 +689,11 @@ class WorkspaceSession extends ChangeNotifier {
           RunRecoveredMessage() ||
           RunSendBackMessage() ||
           RunJournalMessage() ||
-          RunGraphMessage():
+          RunGraphMessage() ||
+          DeliveryMessage() ||
+          RunReportMessage() ||
+          ReviewMessage() ||
+          ReviewsMessage():
         execution.apply(m);
       case TimelineMessage() || HistoryStateMessage() || RevisionCompareMessage() || PlanFacetsMessage():
         history.apply(m);

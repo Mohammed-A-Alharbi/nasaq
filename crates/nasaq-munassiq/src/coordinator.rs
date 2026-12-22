@@ -142,10 +142,6 @@ struct Coord {
     last_waves: Vec<String>,
 }
 
-fn day(unix: u64) -> u64 {
-    unix / 86_400
-}
-
 impl Coord {
     fn new(root: &Path, host: Arc<dyn CoordHost>, run: Run, log: Arc<LiveLog>) -> Result<Self, MunassiqError> {
         let id = run.id.clone();
@@ -280,8 +276,15 @@ impl Coord {
                 }
                 self.set_host(None)?;
                 self.journal("host", "end", None, None, json!({ "status": out.status.name() }));
+                let mut r = self.run_now();
+                if r.status == RunStatus::Done && r.delivery.is_none() {
+                    // G4, on the run as saved: the coordinator's shared copy is let go of here.
+                    let live: Arc<dyn ExecHost> =
+                        Arc::new(LiveHost { inner: self.host.clone(), log: self.log.clone() });
+                    r = Exec::new(&self.root, live).open_delivery(r).await?;
+                }
                 drop(claim);
-                return Ok(self.run_now());
+                return Ok(r);
             }
             if tasks.is_empty() {
                 tokio::time::sleep(TICK).await;
@@ -391,7 +394,7 @@ impl Coord {
         let lim = queue::Limits {
             free_lanes: free.len() as u32,
             minutes_per_day: r.review.as_ref().map_or(settings::MINUTES_PER_DAY, |v| v.minutes_per_day),
-            reviewed_today: reviewed_today(&r, &self.queue),
+            reviewed_today: nasaq_banna::reviews::reviewed_today(&self.root),
             only: budget.cheap_only.then(|| budget.cheap_bricks.clone()),
             merging: None,
             running: self.running.clone(),
@@ -437,7 +440,7 @@ impl Coord {
     }
 
     fn set_held(&self, r: &Run, held: Vec<String>) -> Result<(), MunassiqError> {
-        let reviewed = reviewed_today(r, &self.queue);
+        let reviewed = nasaq_banna::reviews::reviewed_today(&self.root);
         let waiting = queue::pending_review(r, &self.queue);
         let same = r
             .review
@@ -682,10 +685,20 @@ impl Coord {
         let key = format!("send_back:{code}:{}", b.attempt);
         self.journal("send_back", "start", Some(code), Some(&key), json!({}));
         let res = self.host.propose_plan(&self.root, instruction.clone(), vec![code.to_string()]).await;
-        let (proposal, error) = match res {
-            Ok(p) => (Some(p), None),
-            Err(e) => (None, Some(e)),
+        let (proposal, error, cost) = match res {
+            Ok(p) => (Some(p.id), None, p.cost_usd),
+            Err(e) => (None, Some(e), None),
         };
+        // A30: the planner's call is the run's spend too.
+        self.change(|r| {
+            r.planner.calls += 1;
+            match cost {
+                Some(c) => r.planner.cost_usd += c,
+                None => r.planner.unpriced = true,
+            }
+            r.total_cost();
+        })?;
+        self.meter.set_committed(self.run_now().cost_usd);
         let now = run::now();
         let p2 = proposal.clone();
         self.exec.update_brick(code, |x| x.sent_back = Some(SentBack { proposal: p2, unix: now }))?;
@@ -701,7 +714,7 @@ impl Coord {
         );
         let plan_rev = nasaq_mimar::PlanStore::new(&self.root).live().ok().flatten().map(|p| p.meta.rev);
         let mut m = json!({ "type": "run_send_back", "brick": code, "proposal": proposal, "instruction": instruction,
-                            "plan_rev": plan_rev, "gate": "G1" });
+                            "plan_rev": plan_rev, "gate": "G1", "cost_usd": cost });
         if let Some(e) = &error {
             m["error"] = json!(nasaq_mudaqqiq::secrets::redact(e));
         }
@@ -820,11 +833,7 @@ impl Coord {
                                 g.status = "merged".into();
                             }
                         })?;
-                        self.exec.move_brick(
-                            &i.brick,
-                            BrickState::Done,
-                            Some(format!("merged by integration brick {code}")),
-                        )?;
+                        self.exec.settle_merged(&i.brick)?;
                         self.emit(json!({ "type": "run_integration", "brick": i.brick, "step": "merged", "into": into, "merge": sha,
                                           "integration_brick": code, "by": "code" }));
                     }
@@ -959,6 +968,7 @@ impl Coord {
                         status: GateStatus::Pending,
                         source: GateSource::Plan,
                         reason: Some("an integration brick is always reviewed by a person".into()),
+                        opened_unix: None,
                         decisions: Vec::new(),
                     }],
                     limits: b.limits.clone(),
@@ -1140,7 +1150,7 @@ impl Coord {
         let lim = queue::Limits {
             free_lanes: r.max_parallel.max(1),
             minutes_per_day: r.review.as_ref().map_or(settings::MINUTES_PER_DAY, |v| v.minutes_per_day),
-            reviewed_today: reviewed_today(&r, &self.queue),
+            reviewed_today: nasaq_banna::reviews::reviewed_today(&self.root),
             only: r.budget.as_ref().filter(|b| b.cheap_only).map(|b| b.cheap_bricks.clone()),
             merging: None,
             running: Vec::new(),
@@ -1193,6 +1203,7 @@ impl Coord {
         self.journal("run", "end", None, None, json!({ "ok": true, "status": status.name() }));
         let kind = if status == RunStatus::Stopped { "run.stopped" } else { "run.finished" };
         self.event(kind, None, json!({ "status": status.name(), "cost_usd": r.cost_usd }));
+        self.exec.reflect(&r);
         self.emit_run(if status == RunStatus::Stopped { "stopped" } else { "finished" });
         Ok(r)
     }
@@ -1343,8 +1354,9 @@ impl Coord {
                     );
                 };
                 let gate = run::GateKind::parse(&gate)
-                    .ok_or_else(|| ExecError::Failed("`gate` is approve_before or review".into()))?;
+                    .ok_or_else(|| ExecError::Failed("`gate` is approve_before, review or approve_after".into()))?;
                 let comment = cmd["comment"].as_str().unwrap_or("").to_string();
+                let minutes = cmd["minutes"].as_u64().map(|m| m.min(600) as u32);
                 let req_s = req.as_str().map(String::from);
                 self.exec
                     .decide_gate(&Decide {
@@ -1355,6 +1367,7 @@ impl Coord {
                         by: &by,
                         run: Some(&self.id),
                         req: req_s.as_deref(),
+                        minutes,
                     })
                     .await?;
             }
@@ -1390,19 +1403,6 @@ impl Coord {
         }
         Ok(())
     }
-}
-
-/// Review minutes decided today (UTC), of bricks whose review gate a person decided.
-fn reviewed_today(r: &Run, q: &Queue) -> u32 {
-    let today = day(run::now());
-    r.bricks
-        .iter()
-        .filter(|b| {
-            b.gate(GateKind::Review)
-                .is_some_and(|g| g.decisions.iter().any(|d| day(d.unix) == today && d.decision != "cancel"))
-        })
-        .map(|b| q.get(&b.brick).map_or(0, |i| i.review_min))
-        .sum()
 }
 
 /// Run status helpers for waves runs.

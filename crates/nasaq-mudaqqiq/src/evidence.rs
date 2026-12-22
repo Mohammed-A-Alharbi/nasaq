@@ -121,9 +121,9 @@ pub struct Evidence {
     pub created_unix: u64,
 }
 
-/// `.nasaq/evidence/<brick>/` in the project at `root`.
+/// `.nasaq/evidence/<brick>/` in the project at `root`, or its live copy once a delivery committed it.
 pub fn dir(root: &Path, brick: &str) -> PathBuf {
-    root.join(".nasaq").join("evidence").join(brick)
+    nasaq_storage::record(root, &format!(".nasaq/evidence/{brick}"))
 }
 
 /// The pack's path as the protocol shows it.

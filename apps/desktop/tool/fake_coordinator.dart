@@ -554,6 +554,7 @@ class FakeCoordinator {
     r['finished_unix'] = _now();
     _journal('run', 'end', key: 'run:${r['id']}', detail: {'status': 'blocked', 'ok': true});
     _ex.record('run.finished', {'run': r['id'], 'status': 'blocked', 'cost_usd': r['cost_usd']});
+    _ex.delivery.finished(r);
     _push(r, 'finished');
   }
 
@@ -669,6 +670,7 @@ class FakeCoordinator {
     r['finished_unix'] = _now();
     _journal('stop', 'end', detail: {'ok': true});
     _ex.record('run.stopped', {'run': r['id']});
+    _ex.delivery.finished(r);
     _push(r, 'stopped');
     final c = _resume;
     _resume = null;

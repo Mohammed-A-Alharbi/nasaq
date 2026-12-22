@@ -90,22 +90,28 @@ final class BrickVerifier {
   final String? reason;
 }
 
-/// A person's decision on a B-gate.
+/// A person's decision on a B-gate, with the review minutes it took (M10).
 final class BrickGateDecision {
-  const BrickGateDecision({this.decision = '', this.by = '', this.comment = '', this.unix = 0});
+  const BrickGateDecision({this.decision = '', this.by = '', this.comment = '', this.unix = 0, this.minutes});
   factory BrickGateDecision.fromJson(Map<String, dynamic> j) => BrickGateDecision(
     decision: _str(j, 'decision'),
     by: _str(j, 'by'),
     comment: _str(j, 'comment'),
     unix: _int(j, 'unix'),
+    minutes: _optInt(j, 'minutes'),
   );
   final String decision, by, comment;
   final int unix;
+  final int? minutes;
 }
 
-/// A B-gate of a brick (mimar.md §4): [gate] `approve_before` or `review`, its [status]
-/// (`pending`, `awaiting`, `approved`, `sent_back`, `cancelled`) and where it came from: the plan,
-/// the brick's risk, or `same_model` when the review ran on the builder's own model.
+/// The order B-gates come in a brick's life: before the build, after verification, after the merge.
+const brickGateOrder = ['approve_before', 'review', 'approve_after'];
+
+/// A B-gate of a brick (mimar.md §4): [gate] `approve_before`, `review` or `approve_after` (M10:
+/// after the merge into the run branch), its [status] (`pending`, `awaiting`, `approved`,
+/// `sent_back`, `cancelled`), where it came from: the plan, the brick's risk, or `same_model` when
+/// the review ran on the builder's own model; and when it began to wait.
 final class BrickGate {
   const BrickGate({
     required this.gate,
@@ -113,6 +119,7 @@ final class BrickGate {
     this.source = 'plan',
     this.reason,
     this.decisions = const [],
+    this.openedUnix,
   });
   factory BrickGate.fromJson(Map<String, dynamic> j) => BrickGate(
     gate: _str(j, 'gate', 'review'),
@@ -120,12 +127,17 @@ final class BrickGate {
     source: _str(j, 'source', 'plan'),
     reason: _optText(j, 'reason'),
     decisions: [for (final d in _objects(j, 'decisions')) BrickGateDecision.fromJson(d)],
+    openedUnix: _optInt(j, 'opened_unix'),
   );
   final String gate, status, source;
   final String? reason;
   final List<BrickGateDecision> decisions;
+  final int? openedUnix;
 
   bool get awaiting => status == 'awaiting';
+
+  /// The gate after the merge: approving it ends the brick without another merge.
+  bool get afterMerge => gate == 'approve_after';
 
   /// The gate was raised because the review ran on the builder's model.
   bool get raisedForSameModel => source == 'same_model';
@@ -322,7 +334,7 @@ final class BrickRun {
       for (final g in gates)
         if (g.gate != gate.gate) g,
       gate,
-    ]..sort((a, b) => (a.gate == 'approve_before' ? 0 : 1) - (b.gate == 'approve_before' ? 0 : 1)),
+    ]..sort((a, b) => _gateRank(a.gate) - _gateRank(b.gate)),
   );
 
   /// This brick with what a waves message says of it.
@@ -391,6 +403,11 @@ final class BrickRun {
   );
 }
 
+int _gateRank(String gate) {
+  final i = brickGateOrder.indexOf(gate);
+  return i < 0 ? brickGateOrder.length : i;
+}
+
 /// A gate waiting for a person now.
 final class RunWaiting {
   const RunWaiting({required this.brick, this.gate = 'review'});
@@ -433,6 +450,8 @@ final class ExecutionRun {
     this.excluded = const [],
     this.sendBacks = const [],
     this.journal = const RunJournalInfo(),
+    this.delivery,
+    this.planner = const RunPlanner(),
   });
   factory ExecutionRun.fromJson(Map<String, dynamic> j) => ExecutionRun(
     schema: _optInt(j, 'run_state') ?? 1,
@@ -463,6 +482,8 @@ final class ExecutionRun {
     excluded: [for (final e in _objects(j, 'excluded')) ExcludedBrick.fromJson(e)],
     sendBacks: [for (final b in _objects(j, 'send_backs')) RunSendBackRef.fromJson(b)],
     journal: RunJournalInfo.fromJson(_objectOrNull(j, 'journal')),
+    delivery: RunDelivery.parse(j['delivery']),
+    planner: RunPlanner.fromJson(_objectOrNull(j, 'planner')),
   );
   final int schema;
 
@@ -501,6 +522,13 @@ final class ExecutionRun {
   final List<ExcludedBrick> excluded;
   final List<RunSendBackRef> sendBacks;
   final RunJournalInfo journal;
+
+  /// G4 (M10): set once the run ended `done`; null before, and for a run that ended blocked or
+  /// stopped.
+  final RunDelivery? delivery;
+
+  /// The planner's metered calls (a send-back).
+  final RunPlanner planner;
 
   /// A run of many bricks by Al-Munassiq.
   bool get waved => mode == 'waves';
@@ -547,6 +575,9 @@ final class ExecutionRun {
     List<RunSendBackRef>? sendBacks,
   }) => _copy(waves: waves, lanes: lanes, maxParallel: maxParallel, budget: budget, host: host, sendBacks: sendBacks);
 
+  /// This run with its G4 as a `delivery` message says (null: the run has none).
+  ExecutionRun withDelivery(RunDelivery? delivery) => _copy(delivery: delivery, clearDelivery: delivery == null);
+
   /// This run with what a later message of the same run says, keeping what it leaves out (the
   /// engine's pushed runs carry every field, but a shortened one must not wipe the bricks).
   ExecutionRun mergedWith(Map<String, dynamic> j) {
@@ -576,6 +607,8 @@ final class ExecutionRun {
       excluded: j.containsKey('excluded') ? null : excluded,
       sendBacks: j.containsKey('send_backs') ? null : sendBacks,
       journal: j.containsKey('journal') ? null : journal,
+      delivery: j.containsKey('delivery') ? null : delivery,
+      planner: j.containsKey('planner') ? null : planner,
     );
   }
 
@@ -610,6 +643,9 @@ final class ExecutionRun {
     List<ExcludedBrick>? excluded,
     List<RunSendBackRef>? sendBacks,
     RunJournalInfo? journal,
+    RunDelivery? delivery,
+    bool clearDelivery = false,
+    RunPlanner? planner,
   }) => ExecutionRun(
     schema: schema,
     id: id,
@@ -639,6 +675,8 @@ final class ExecutionRun {
     excluded: excluded ?? this.excluded,
     sendBacks: sendBacks ?? this.sendBacks,
     journal: journal ?? this.journal,
+    delivery: clearDelivery ? null : (delivery ?? this.delivery),
+    planner: planner ?? this.planner,
   );
 }
 
@@ -1129,7 +1167,10 @@ final class RunListItem {
   final int? finishedUnix;
 }
 
-/// A brick waiting for a person, in the review queue.
+/// A brick waiting for a person, in the review queue: its gate (`approve_before`, `review` or
+/// `approve_after`), how long it has waited, its review estimate and whether that fits what is
+/// left of today's review minutes, the run-branch merge (for `approve_after`), and its models,
+/// attempt and cost.
 final class ReviewQueueItem {
   const ReviewQueueItem({
     required this.run,
@@ -1141,6 +1182,15 @@ final class ReviewQueueItem {
     this.risk = '',
     this.reviewMin,
     this.evidence,
+    this.openedUnix,
+    this.waitingSecs,
+    this.fitsToday,
+    this.merge,
+    this.estimateMin,
+    this.builder = const BrickBuilder(),
+    this.verifier = const BrickVerifier(),
+    this.attempt = 0,
+    this.costUsd,
   });
   factory ReviewQueueItem.fromJson(Map<String, dynamic> j) => ReviewQueueItem(
     run: _str(j, 'run'),
@@ -1152,6 +1202,15 @@ final class ReviewQueueItem {
     risk: _str(j, 'risk'),
     reviewMin: _optInt(j, 'review_min'),
     evidence: _optText(j, 'evidence'),
+    openedUnix: _optInt(j, 'opened_unix'),
+    waitingSecs: _optInt(j, 'waiting_secs'),
+    fitsToday: j['fits_today'] is bool ? j['fits_today'] as bool : null,
+    merge: _optText(j, 'merge'),
+    estimateMin: _optInt(j, 'estimate_min'),
+    builder: BrickBuilder.fromJson(_objectOrNull(j, 'builder')),
+    verifier: BrickVerifier.fromJson(_objectOrNull(j, 'verifier')),
+    attempt: _int(j, 'attempt'),
+    costUsd: _money(j, 'cost_usd'),
   );
   final String run, brick, title, gate;
   final int sinceUnix;
@@ -1159,6 +1218,26 @@ final class ReviewQueueItem {
   final String risk;
   final int? reviewMin;
   final String? evidence;
+
+  /// When the gate began to wait, and for how long it has.
+  final int? openedUnix, waitingSecs;
+
+  /// Its review fits what is left of today after the items before it (null: the engine didn't say).
+  final bool? fitsToday;
+
+  /// The run-branch merge, for `approve_after`.
+  final String? merge;
+  final int? estimateMin;
+  final BrickBuilder builder;
+  final BrickVerifier verifier;
+  final int attempt;
+  final double? costUsd;
+
+  /// The review minutes this item is expected to take.
+  int? get minutes => estimateMin ?? reviewMin;
+
+  /// When it began to wait: the gate's opening, else M8's `since_unix`.
+  int get waitingFrom => openedUnix ?? sinceUnix;
 }
 
 /// A check layer 1 will run, in a dry run.
@@ -1346,14 +1425,15 @@ final class VerdictMessage extends EngineMessage {
   final int? liveSeq;
 }
 
-/// A B-gate opened or was decided.
+/// A B-gate opened or was decided; a decided gate also says how many review minutes it took.
 final class BrickGateMessage extends EngineMessage {
-  const BrickGateMessage({this.req, this.run = '', required this.brick, required this.gate, this.liveSeq});
+  const BrickGateMessage({this.req, this.run = '', required this.brick, required this.gate, this.liveSeq, this.review});
   @override
   final String? req;
   final String run, brick;
   final BrickGate gate;
   final int? liveSeq;
+  final GateReview? review;
 }
 
 /// Reply to `get_brick_run`: the brick run, the plan's brick, its MIMAR+ assignment, and the
@@ -1403,12 +1483,14 @@ final class EvidenceMessage extends EngineMessage {
   final String? diff;
 }
 
-/// Reply to `list_review_queue`: the bricks waiting for a person, oldest first.
+/// Reply to `list_review_queue`: the bricks waiting for a person, oldest first, and today's review
+/// capacity (M10; null from an older engine).
 final class ReviewQueueMessage extends EngineMessage {
-  const ReviewQueueMessage({this.req, this.items = const []});
+  const ReviewQueueMessage({this.req, this.items = const [], this.capacity});
   @override
   final String? req;
   final List<ReviewQueueItem> items;
+  final ReviewCapacity? capacity;
 }
 
 /// Parses the execution message [type], or returns null when it isn't one.
@@ -1497,6 +1579,7 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
     run: _str(j, 'run'),
     brick: _str(j, 'brick'),
     gate: BrickGate.fromJson(_object(j, 'gate')),
+    review: GateReview.parse(j['review']),
   ),
   'brick_run' => BrickRunMessage(
     req: _optStr(j, 'req'),
@@ -1521,6 +1604,7 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
   'review_queue' => ReviewQueueMessage(
     req: _optStr(j, 'req'),
     items: [for (final i in _objects(j, 'items')) ReviewQueueItem.fromJson(i)],
+    capacity: ReviewCapacity.parse(j['capacity']),
   ),
   _ => null,
 };

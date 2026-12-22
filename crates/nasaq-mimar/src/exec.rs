@@ -36,14 +36,20 @@ pub struct BrickStates {
     pub bricks: BTreeMap<String, BrickState>,
 }
 
-/// Where the statuses live in the project at `root`.
+/// Where the statuses live in the project at `root`: `.nasaq/local/bricks.yaml`, this computer's
+/// execution state, never committed (ADR 0026; each run's committed `run.yaml` has its bricks' states).
 pub fn path(root: &Path) -> PathBuf {
+    root.join(".nasaq").join("local").join("bricks.yaml")
+}
+
+/// Where M8 and M9 kept them; read when there is nothing at [`path`] yet.
+fn legacy(root: &Path) -> PathBuf {
     root.join(".nasaq").join("runs").join("bricks.yaml")
 }
 
 /// The statuses in the project at `root` (empty when there are none).
 pub fn load(root: &Path) -> Result<BrickStates, MimarError> {
-    let p = path(root);
+    let p = if path(root).exists() { path(root) } else { legacy(root) };
     match std::fs::read_to_string(&p) {
         Ok(text) => serde_yaml::from_str(&text).map_err(|e| MimarError::Yaml { path: p, message: e.to_string() }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -63,6 +69,7 @@ pub fn set(root: &Path, code: &str, state: Option<BrickState>) -> Result<(), Mim
     };
     let text =
         serde_yaml::to_string(&all).map_err(|e| MimarError::Yaml { path: path(root), message: e.to_string() })?;
+    nasaq_storage::local_dir(root, "").map_err(|e| MimarError::Io { path: path(root), source: e })?;
     nasaq_storage::write_atomic(&path(root), text.as_bytes()).map_err(MimarError::from)
 }
 

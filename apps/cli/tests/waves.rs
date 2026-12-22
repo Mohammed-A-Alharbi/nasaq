@@ -649,6 +649,24 @@ fn a_plan_runs_in_waves_with_parallel_builders_conflicts_fallback_budget_and_rec
     assert_eq!(fin["mode"], "waves");
     assert!(fin["journal"]["recoveries"].as_u64().unwrap() >= 1);
     assert!(fin["coordinator"]["reason"].as_str().unwrap().contains("S-size"));
+    // A30: the planner's send-back call is metered against the run.
+    let planner = &fin["planner"];
+    assert_eq!(planner["calls"], 1, "{planner:#}");
+    let planner_usd = planner["cost_usd"].as_f64().unwrap();
+    assert!(planner_usd > 0.0 && sb["cost_usd"].as_f64() == Some(planner_usd), "{planner:#} {sb:#}");
+    let parts: f64 =
+        fin["bricks"].as_array().unwrap().iter().map(|b| b["used"]["cost_usd"].as_f64().unwrap()).sum::<f64>()
+            + fin["coordinator"]["cost_usd"].as_f64().unwrap()
+            + planner_usd;
+    assert!(
+        (fin["cost_usd"].as_f64().unwrap() - parts).abs() < 1e-9,
+        "the run's cost has the planner's in it: {fin:#}"
+    );
+    // A blocked run isn't delivered; its report is written.
+    assert!(fin["delivery"].is_null(), "{fin:#}");
+    let rr = e.ask("rr", json!({ "cmd": "get_run_report", "run": run }));
+    assert_eq!(rr["metrics"]["totals"]["blocked"], 1, "{rr:#}");
+    assert!((rr["metrics"]["totals"]["planner_usd"].as_f64().unwrap() - planner_usd).abs() < 1e-9);
 
     // Reads: runs, the journal, the graph; attach and detach.
     let runs = e.ask("ls", json!({ "cmd": "list_runs" }));

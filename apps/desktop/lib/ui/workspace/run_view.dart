@@ -13,7 +13,9 @@ import 'existing_widgets.dart' show SubHeading, startAlign;
 import 'intake_widgets.dart' show InlineNote;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show NodeStatusChip, PlanRiskChip;
+import 'run_delivery.dart';
 import 'run_review.dart';
+import 'run_reviews.dart';
 import 'run_waves.dart';
 import 'run_widgets.dart';
 
@@ -121,6 +123,12 @@ class RunView extends StatelessWidget {
     final t = context.tokens;
     final code = model.selected;
     if (code == planRunKey) return WavesStartPanel(model: model);
+    if (code == reviewQueueKey) return ReviewQueuePanel(model: model);
+    if (code == runReportKey && model.run != null) return RunReportPanel(model: model);
+    // A single run that ended shows its report and G4 until a brick is picked.
+    if (code == null && model.run != null && !model.run!.waved && model.run!.finished) {
+      return RunReportPanel(model: model);
+    }
     if (code == null && (model.run?.waved ?? false)) return WavesRunPanel(model: model, onOpenPlan: onOpenPlan);
     if (code == null) {
       return Center(
@@ -325,7 +333,40 @@ class _SideList extends StatelessWidget {
           title: s.reviewQueue,
           tone: queue.isEmpty ? null : t.warning,
           trailing: queue.isEmpty ? null : TagChip('${queue.length}', bg: t.warningSoft, fg: t.warning),
-          child: ReviewQueueList(items: queue, selected: m.selected, onSelect: m.select),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (m.capacity case final c?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: NasaqSpace.s2),
+                  child: Text(
+                    [
+                      c.none ? s.noReviewTimeToday : s.reviewUsedToday(c.reviewedTodayMin, c.minutesPerDay),
+                      s.minutesLeftToday(c.leftMin),
+                    ].join(' · '),
+                    key: const ValueKey('side-capacity'),
+                    style: context.text.labelSmall?.copyWith(color: c.over ? t.warning : t.textMuted),
+                  ),
+                ),
+              ReviewQueueList(
+                items: queue,
+                selected: m.selected == reviewQueueKey ? m.reviewing : null,
+                onSelect: (brick) {
+                  m.select(reviewQueueKey);
+                  m.openReview(brick);
+                },
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const ValueKey('open-review-queue'),
+                  onPressed: m.selected == reviewQueueKey ? null : () => m.select(reviewQueueKey),
+                  icon: NasaqIcon('eye', size: 14, color: m.selected == reviewQueueKey ? t.textSubtle : t.text),
+                  label: Text(s.openReviewQueue),
+                ),
+              ),
+            ],
+          ),
         ),
         if (run == null || !run.waved || run.finished) ...[
           const SizedBox(height: NasaqSpace.s3),
@@ -358,6 +399,15 @@ class _SideList extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (run.finished || m.delivery != null)
+                  BrickListRow(
+                    key: const ValueKey('run-report-row'),
+                    code: run.id,
+                    title: s.reportAndDelivery,
+                    selected: m.selected == runReportKey || (m.selected == null && !run.waved),
+                    onTap: () => m.select(runReportKey),
+                    badges: [if (m.delivery case final d?) DeliveryStatusChip(d.status)],
+                  ),
                 if (run.waved)
                   BrickListRow(
                     key: const ValueKey('run-overview'),
@@ -531,12 +581,21 @@ class _BrickPanelState extends State<BrickPanel> {
                 BrickStateTrack(state: b.state),
                 const SizedBox(height: NasaqSpace.s3),
                 ModelPair(builder: b.builder, verifier: b.verifier),
+                if (b.gates.any((g) => g.decisions.isNotEmpty)) ...[
+                  const SizedBox(height: NasaqSpace.s2),
+                  GateHistory(model: model, brick: b),
+                ],
               ],
             ),
           ),
           if (BrickDecisionCard.needed(b)) ...[
             gap,
-            BrickDecisionCard(model: model, brick: b, runBranch: branch.isEmpty ? b.branch : branch),
+            BrickDecisionCard(
+              key: ValueKey('decide-${b.brick}-${b.awaitingGate?.gate ?? b.state}'),
+              model: model,
+              brick: b,
+              runBranch: branch.isEmpty ? b.branch : branch,
+            ),
           ],
           for (final a in approvals) ...[gap, BuildApprovalCard(model: model, brick: b.brick, step: a)],
           if (waved) ...[gap, WavesBrickSection(model: model, brick: b, onOpenPlan: widget.onOpenPlan)],
@@ -580,6 +639,14 @@ class _BrickPanelState extends State<BrickPanel> {
                 ? Text(s.reviewPending, style: context.text.bodySmall?.copyWith(color: t.textMuted))
                 : ReviewPanel(review: review, builderModel: b.builder.model),
           ),
+          if (model.report?.metrics?.brick(b.brick) case final bm?) ...[
+            gap,
+            RunSection(
+              key: const ValueKey('brick-metrics-card'),
+              title: s.brickInReport,
+              child: BrickMetricsRow(metrics: bm, showCode: false),
+            ),
+          ],
           gap,
           RunSection(
             key: const ValueKey('evidence-card'),

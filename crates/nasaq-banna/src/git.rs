@@ -372,6 +372,98 @@ impl Git {
     }
 }
 
+impl Git {
+    // ---- delivery (G4, ADR 0026) ---------------------------------------------------------------
+
+    /// Stages `paths` (forced past `.gitignore`: NASAQ's records) and commits them with `message`;
+    /// `None` when nothing changed.
+    pub async fn commit_paths(&self, message: &str, paths: &[String]) -> Result<Option<String>, ExecError> {
+        for chunk in paths.chunks(50) {
+            let mut args = vec!["add", "-f", "-A", "--"];
+            args.extend(chunk.iter().map(String::as_str));
+            self.run(&args).await?;
+        }
+        let staged = self.raw(&["diff", "--cached", "--quiet"], 60).await?;
+        if staged.ok() {
+            return Ok(None);
+        }
+        let mut args = self.identity().await;
+        args.extend(["commit", "--no-verify", "-q", "-m", message]);
+        self.run(&args).await?;
+        Ok(Some(self.rev("HEAD").await?))
+    }
+
+    /// The repository's remotes.
+    pub async fn remotes(&self) -> Vec<String> {
+        self.run(&["remote"])
+            .await
+            .map(|o| o.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
+            .unwrap_or_default()
+    }
+
+    /// The URL of remote `name` as configured (before any `insteadOf` rewrite).
+    pub async fn remote_url(&self, name: &str) -> Option<String> {
+        let key = format!("remote.{name}.url");
+        self.run(&["config", "--get", &key]).await.ok().map(|u| u.trim().to_string()).filter(|u| !u.is_empty())
+    }
+
+    /// `git fetch <remote> <branch>`: the remote's branch, as `refs/remotes/<remote>/<branch>`.
+    pub async fn fetch(&self, remote: &str, branch: &str) -> Result<String, ExecError> {
+        let spec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+        let out = self.raw(&["fetch", "-q", "--no-tags", remote, &spec], 300).await?;
+        if !out.ok() {
+            return Err(ExecError::Git(format!("git fetch {remote} {branch}: {}", out.tail(400))));
+        }
+        Ok(format!("refs/remotes/{remote}/{branch}"))
+    }
+
+    /// `git push <remote> <branch>`, never forced: a remote branch that moved elsewhere fails it.
+    pub async fn push(&self, remote: &str, branch: &str) -> Result<(), ExecError> {
+        let spec = format!("refs/heads/{branch}:refs/heads/{branch}");
+        let out = self.raw(&["push", "-q", "--no-verify", remote, &spec], 600).await?;
+        if !out.ok() {
+            return Err(ExecError::Git(format!("git push {remote} {branch}: {}", out.tail(600))));
+        }
+        Ok(())
+    }
+
+    /// Deletes branch `name`.
+    pub async fn delete_branch(&self, name: &str) -> Result<(), ExecError> {
+        self.run(&["branch", "-q", "-D", name]).await.map(|_| ())
+    }
+
+    /// Whether `path` (relative) is tracked in the index.
+    pub async fn tracked(&self, path: &str) -> bool {
+        self.raw(&["ls-files", "--error-unmatch", "--", path], 30).await.is_ok_and(|o| o.ok())
+    }
+
+    /// The content of `path` at `rev`, if it is there.
+    pub async fn show_bytes(&self, rev: &str, path: &str) -> Option<Vec<u8>> {
+        self.run(&["show", &format!("{rev}:{path}")]).await.ok().map(String::into_bytes)
+    }
+
+    /// The branches checked out in any worktree of the repository.
+    pub async fn checked_out(&self) -> Vec<String> {
+        self.run(&["worktree", "list", "--porcelain"])
+            .await
+            .map(|o| o.lines().filter_map(|l| l.strip_prefix("branch refs/heads/")).map(String::from).collect())
+            .unwrap_or_default()
+    }
+
+    /// Merges `branch` into the branch checked out here with a merge commit (`--no-ff`); a merge
+    /// that fails is aborted, leaving the branch and the work tree as they were.
+    pub async fn merge_here(&self, branch: &str, message: &str) -> Result<String, ExecError> {
+        let mut args = self.identity().await;
+        args.extend(["merge", "--no-ff", "--no-edit", "--no-verify", "-q", "-m", message, branch]);
+        let out = self.raw(&args, 300).await?;
+        if !out.ok() {
+            let _ = self.raw(&["merge", "--abort"], 60).await;
+            return Err(ExecError::Git(format!("git merge {branch}: {}", out.tail(600))));
+        }
+        self.rev("HEAD").await
+    }
+}
+
 /// The repository's worktree lock, released when dropped.
 struct WorktreeLock {
     path: Option<PathBuf>,

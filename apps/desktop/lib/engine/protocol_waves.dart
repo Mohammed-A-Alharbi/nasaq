@@ -636,6 +636,7 @@ final class RunSendBackMessage extends EngineMessage {
     this.proposal,
     this.instruction = '',
     this.error,
+    this.costUsd,
   });
   final String run;
   final int? liveSeq;
@@ -643,6 +644,9 @@ final class RunSendBackMessage extends EngineMessage {
   final String? proposal;
   final String instruction;
   final String? error;
+
+  /// The planner's call (M10), or null when unpriced.
+  final double? costUsd;
 }
 
 /// Reply to `get_run_journal`.
@@ -754,6 +758,7 @@ EngineMessage? _wavesMessage(String type, Map<String, dynamic> j) => switch (typ
     proposal: _optText(j, 'proposal'),
     instruction: _str(j, 'instruction'),
     error: _optText(j, 'error'),
+    costUsd: _optDouble(j, 'cost_usd'),
   ),
   'run_journal' => RunJournalMessage(
     req: _optStr(j, 'req'),

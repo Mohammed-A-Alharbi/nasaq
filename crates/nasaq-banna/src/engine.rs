@@ -76,6 +76,8 @@ pub struct Decide<'a> {
     pub run: Option<&'a str>,
     /// The request to answer with the `brick_gate` message.
     pub req: Option<&'a str>,
+    /// The minutes the person says the review took.
+    pub minutes: Option<u32>,
 }
 
 /// A waves run held in memory by its coordinator and shared with the bricks it runs at once:
@@ -115,6 +117,15 @@ pub enum Merged {
     Already(String),
     /// It doesn't merge cleanly: the conflicting files.
     Conflict(Vec<String>),
+}
+
+/// The review minutes recorded for a decision (the `brick_gate` message's `review`).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ReviewNote {
+    pub minutes: u32,
+    /// `reported`, `measured` or `estimate`.
+    pub source: String,
+    pub estimate_min: u32,
 }
 
 /// Execution in one project.
@@ -509,10 +520,75 @@ impl Exec {
         self.host.emit(m);
     }
 
+    fn emit_gate_review(&self, r: &Run, brick: &str, g: &Gate, req: Option<&str>, review: &ReviewNote) {
+        let mut m = json!({ "type": "brick_gate", "run": r.id, "brick": brick, "gate": g, "review": review });
+        if let Some(req) = req {
+            m["req"] = json!(req);
+        }
+        self.host.emit(m);
+    }
+
+    /// The brick's contract: its own (an integration brick) or the live plan's.
+    fn node_of(&self, b: &BrickRun) -> Option<Node> {
+        b.contract.clone().or_else(|| {
+            nasaq_mimar::PlanStore::new(&self.root).live().ok().flatten().and_then(|p| p.find(&b.brick).cloned())
+        })
+    }
+
+    /// Records a person's decision on brick `i`'s `gate` with its review minutes
+    /// (`.nasaq/runs/reviews.yaml`).
+    #[allow(clippy::too_many_arguments)]
+    fn record_review(
+        &self,
+        r: &Run,
+        i: usize,
+        gate: GateKind,
+        decision: &str,
+        by: &str,
+        reported: Option<u32>,
+        unix: u64,
+    ) -> ReviewNote {
+        let b = &r.bricks[i];
+        let estimate = if gate.reviews_work() {
+            self.node_of(b).and_then(|n| n.estimate.map(|e| e.review_min)).unwrap_or(0)
+        } else {
+            0
+        };
+        let opened_gate = b.gate(gate).and_then(|g| g.opened_unix);
+        let opened = crate::reviews::take_open(&self.root, &r.id, &b.brick, gate.name(), opened_gate);
+        let (minutes, source) = crate::reviews::minutes(reported, opened, unix, estimate);
+        let rec = crate::reviews::ReviewRecord {
+            run: r.id.clone(),
+            brick: b.brick.clone(),
+            gate: gate.name().into(),
+            decision: decision.into(),
+            by: by.into(),
+            minutes,
+            source: source.into(),
+            estimate_min: estimate,
+            opened_unix: opened,
+            decided_unix: unix,
+            waited_secs: opened_gate.map(|o| unix.saturating_sub(o)),
+        };
+        if let Err(e) = crate::reviews::append(&self.root, rec) {
+            self.host.emit(
+                json!({ "type": "error", "code": "warning", "message": format!("the review wasn't recorded: {e}") }),
+            );
+        }
+        self.event(
+            r,
+            "review.recorded",
+            &b.brick,
+            json!({ "gate": gate.name(), "minutes": minutes, "source": source }),
+        );
+        ReviewNote { minutes, source: source.into(), estimate_min: estimate }
+    }
+
     fn open_gate(&self, r: &mut Run, i: usize, kind: GateKind) -> Result<(), ExecError> {
         let code = r.bricks[i].brick.clone();
         let Some(g) = r.bricks[i].gate_mut(kind) else { return Ok(()) };
         g.status = GateStatus::Awaiting;
+        g.opened_unix = Some(run::now());
         let g = g.clone();
         if self.shared.is_none() {
             r.status = RunStatus::Waiting;
@@ -543,7 +619,7 @@ impl Exec {
                 } else {
                     RunStatus::Done
                 };
-                return self.finish(r, status);
+                return self.conclude(r, status).await;
             };
             match r.bricks[i].state {
                 BrickState::Ready => match r.bricks[i].gate(GateKind::ApproveBefore).map(|g| g.status) {
@@ -589,7 +665,22 @@ impl Exec {
         Ok(r)
     }
 
-    fn finish(&self, mut r: Run, status: RunStatus) -> Result<Run, ExecError> {
+    fn finish(&self, r: Run, status: RunStatus) -> Result<Run, ExecError> {
+        let r = self.close(r, status)?;
+        self.emit_run(&r, if status == RunStatus::Stopped { "stopped" } else { "finished" });
+        Ok(r)
+    }
+
+    /// Ends the run with `status`, then opens G4 if it is `done`; the `finished` message comes
+    /// after, with the delivery in it.
+    async fn conclude(&self, r: Run, status: RunStatus) -> Result<Run, ExecError> {
+        let r = self.close(r, status)?;
+        let r = self.open_delivery(r).await?;
+        self.emit_run(&r, "finished");
+        Ok(r)
+    }
+
+    fn close(&self, mut r: Run, status: RunStatus) -> Result<Run, ExecError> {
         if status == RunStatus::Stopped {
             for i in 0..r.bricks.len() {
                 if matches!(r.bricks[i].state, BrickState::Ready | BrickState::Rework) && r.bricks[i].attempt > 0 {
@@ -609,8 +700,35 @@ impl Exec {
                 "run": r.id, "status": status.name(), "cost_usd": r.cost_usd,
             })),
         );
-        self.emit_run(&r, if status == RunStatus::Stopped { "stopped" } else { "finished" });
+        self.reflect(&r);
         Ok(r)
+    }
+
+    /// Writes the run's metrics and report and adds its bricks to the history (Reflection); a
+    /// failure to write is logged, never fatal.
+    pub fn reflect(&self, r: &Run) {
+        match crate::report::write(&self.root, r) {
+            Ok(m) => self.host.log(
+                &self.root,
+                nasaq_domain::NewEvent::new("run.reflected").request(r.snapshot.request.clone()).payload(json!({
+                    "run": r.id, "first_pass_yield": m.totals.first_pass_yield, "cost_usd": m.totals.cost_usd,
+                    "estimate_usd": m.totals.estimate_usd, "escape_rate": m.totals.escape_rate,
+                })),
+            ),
+            Err(e) => self.host.emit(json!({ "type": "error", "code": "warning", "message": format!("{}: the run report wasn't written: {e}", r.id) })),
+        }
+    }
+
+    /// Opens G4 for a run that ended `done` (and delivers it when auto-delivery applies); returns
+    /// the run as it is then.
+    pub async fn open_delivery(&self, r: Run) -> Result<Run, ExecError> {
+        if r.status != RunStatus::Done || r.delivery.is_some() {
+            return Ok(r);
+        }
+        match crate::deliver::open(self, &r.id).await? {
+            Some(r) => Ok(r),
+            None => Ok(r),
+        }
     }
 
     /// One attempt at brick `i`: dispatch, build, verify, and the verdict's state.
@@ -627,6 +745,9 @@ impl Exec {
         r.bricks[i].attempt += 1;
         r.bricks[i].outcome = None;
         r.bricks[i].verified = false;
+        if r.bricks[i].start_route.is_none() {
+            r.bricks[i].start_route = r.bricks[i].builder.route.clone();
+        }
         let attempt = r.bricks[i].attempt;
         let started = run::now();
         let model = r.bricks[i].builder.model.clone();
@@ -851,6 +972,9 @@ impl Exec {
                 }
             }
             let blocked = matches!(res.outcome.as_str(), "stopped" | "failed");
+            if !blocked {
+                r.bricks[i].quality_failed();
+            }
             self.save_evidence(r, i, ev, if blocked { "blocked" } else { "failed" }, Some(&why), "")?;
             r.bricks[i].rework_input = Some(why.clone());
             let to = if blocked { BrickState::Blocked } else { BrickState::Rework };
@@ -858,6 +982,7 @@ impl Exec {
         }
         let Some(head) = head.filter(|h| h != base) else {
             r.bricks[i].outcome = Some("no_changes".into());
+            r.bricks[i].quality_failed();
             let why = "the builder handed over without changing anything".to_string();
             self.save_evidence(r, i, ev, "failed", Some(&why), "")?;
             r.bricks[i].rework_input = Some(why.clone());
@@ -946,6 +1071,14 @@ impl Exec {
         };
         if next == BrickState::Rework && v.review_error.is_none() {
             self.fail(r, i, "verification", why.as_deref().unwrap_or(""), true);
+        }
+        if (next == BrickState::Rework && v.review_error.is_none())
+            || (next == BrickState::Blocked && v.layer1 == Layer1::Blocked)
+        {
+            r.bricks[i].quality_failed();
+        }
+        if v.checks.iter().any(|c| c.id == "touch_set" && !c.ok) {
+            r.bricks[i].touch_violations += 1;
         }
         r.bricks[i].verified = matches!(next, BrickState::InReview | BrickState::Done);
         let outcome = match next {
@@ -1085,9 +1218,32 @@ impl Exec {
                 unix: run::now(),
             });
             self.event(&r, "brick.merged", code, json!({ "merge": m, "branch": run_branch }));
-            self.transition(&mut r, i, BrickState::Done, None)?;
+            self.merged(&mut r, i)?;
         }
         Ok(outcome)
+    }
+
+    /// Brick `i` is in the run branch now: `done`, or `in_review` at its `approve_after` gate.
+    fn merged(&self, r: &mut Run, i: usize) -> Result<(), ExecError> {
+        let after = r.bricks[i].gate(GateKind::ApproveAfter).is_some_and(|g| g.status != GateStatus::Approved);
+        if !after {
+            return self.transition(r, i, BrickState::Done, None);
+        }
+        self.transition(r, i, BrickState::InReview, None)?;
+        self.open_gate(r, i, GateKind::ApproveAfter)
+    }
+
+    /// Brick `code` of the shared waves run was merged by an integration brick: `done`, or
+    /// `in_review` at its `approve_after` gate.
+    pub fn settle_merged(&self, code: &str) -> Result<(), ExecError> {
+        let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
+        let mut r = shared.get();
+        let i = r
+            .bricks
+            .iter()
+            .position(|b| b.brick == code)
+            .ok_or_else(|| ExecError::Conflict(format!("brick {code} isn't in {}", r.id)))?;
+        self.merged(&mut r, i)
     }
 
     /// Changes brick `code` of the shared waves run with `f` and saves it.
@@ -1162,7 +1318,7 @@ impl Exec {
         r.bricks[i].merge = Some(merge.clone());
         let code = r.bricks[i].brick.clone();
         self.event(r, "brick.merged", &code, json!({ "merge": merge, "branch": r.snapshot.branch }));
-        self.transition(r, i, BrickState::Done, None)
+        self.merged(r, i)
     }
 
     // ---- commands --------------------------------------------------------------------------------
@@ -1198,7 +1354,7 @@ impl Exec {
     /// Decides a B-gate. Returns the run and the gate; `true` when the run should be advanced
     /// (an approved start, a send-back).
     pub async fn decide_gate(&self, d: &Decide<'_>) -> Result<(Run, bool), ExecError> {
-        let Decide { brick, gate, decision, comment, by, run, req } = *d;
+        let Decide { brick, gate, decision, comment, by, run, req, minutes } = *d;
         if !by_person(by) {
             return Err(ExecError::NotAllowed(format!("only a person decides a B-gate (`user:<name>`), not `{by}`")));
         }
@@ -1213,12 +1369,25 @@ impl Exec {
         if decision == "send_back" && gate == GateKind::ApproveBefore {
             return Err(ExecError::Conflict("nothing was built yet: approve the start or cancel the brick".into()));
         }
-        let d = GateDecision { decision: decision.into(), by: by.into(), comment: comment.into(), unix: run::now() };
+        if decision == "cancel" && gate == GateKind::ApproveAfter {
+            return Err(ExecError::Conflict(
+                "the brick is merged into the run branch already: approve it or send it back".into(),
+            ));
+        }
         let new_status = match decision {
             "approve" => GateStatus::Approved,
             "send_back" => GateStatus::SentBack,
             "cancel" => GateStatus::Cancelled,
             other => return Err(ExecError::Failed(format!("unknown decision `{other}` (approve, send_back, cancel)"))),
+        };
+        let unix = run::now();
+        let review = self.record_review(&r, i, gate, decision, by, minutes, unix);
+        let d = GateDecision {
+            decision: decision.into(),
+            by: by.into(),
+            comment: comment.into(),
+            unix,
+            minutes: Some(review.minutes),
         };
         {
             let g = r.bricks[i].gate_mut(gate).expect("checked above");
@@ -1227,7 +1396,7 @@ impl Exec {
         }
         let g = r.bricks[i].gate(gate).cloned().expect("checked above");
         self.reopen(&mut r, i)?;
-        self.emit_gate(&r, brick, &g, req);
+        self.emit_gate_review(&r, brick, &g, req, &review);
         self.event(
             &r,
             "gate.decided",
@@ -1237,6 +1406,10 @@ impl Exec {
         let mut go_on = false;
         match (gate, new_status) {
             (GateKind::ApproveBefore, GateStatus::Approved) => go_on = true,
+            (GateKind::ApproveAfter, GateStatus::Approved) => {
+                self.transition(&mut r, i, BrickState::Done, None)?;
+                go_on = true;
+            }
             (GateKind::Review, GateStatus::Approved) => {
                 if self.shared.is_some() {
                     // Waves: the coordinator merges it, in order.
@@ -1248,7 +1421,18 @@ impl Exec {
             }
             (_, GateStatus::SentBack) => {
                 let b = &mut r.bricks[i];
-                b.rework_input = Some(format!("A person sent it back: {comment}"));
+                b.quality_failed();
+                if gate == GateKind::ApproveAfter {
+                    // Found after it was merged: an escape (mimar.md §10). The next attempt's
+                    // changes come on top of what is merged.
+                    b.escaped = true;
+                    b.rework_input = Some(format!(
+                        "A person sent it back after it was merged into the run branch: {comment}. Your earlier changes \
+                         are in the run branch; make the follow-up change on top of them."
+                    ));
+                } else {
+                    b.rework_input = Some(format!("A person sent it back: {comment}"));
+                }
                 if b.attempt >= b.max_attempts {
                     b.max_attempts = b.attempt + 1;
                 }
@@ -1275,12 +1459,13 @@ impl Exec {
             BrickState::InReview => Ok(self
                 .decide_gate(&Decide {
                     brick,
-                    gate: GateKind::Review,
+                    gate: r.bricks[i].awaiting().map_or(GateKind::Review, |g| g.gate),
                     decision: "send_back",
                     comment: note,
                     by,
                     run: Some(&r.id),
                     req: None,
+                    minutes: None,
                 })
                 .await?
                 .0),
@@ -1340,6 +1525,11 @@ impl Exec {
                 r.bricks[i].state.name()
             )));
         }
+        if r.bricks[i].awaiting().is_some_and(|g| g.gate == GateKind::ApproveAfter) {
+            return Err(ExecError::Conflict(format!(
+                "brick {brick} is merged into the run branch already: approve it or send it back"
+            )));
+        }
         for g in r.bricks[i].gates.iter_mut().filter(|g| g.status == GateStatus::Awaiting) {
             g.status = GateStatus::Cancelled;
         }
@@ -1354,7 +1544,7 @@ impl Exec {
             } else {
                 RunStatus::Done
             };
-            return self.finish(r, status);
+            return self.conclude(r, status).await;
         }
         Ok(r)
     }
@@ -1382,27 +1572,83 @@ impl Exec {
     /// The bricks waiting for a person, oldest first.
     pub fn review_queue(&self) -> Vec<Value> {
         let plan = nasaq_mimar::PlanStore::new(&self.root).live().ok().flatten();
-        let mut items: Vec<(u64, Value)> = Vec::new();
+        let now = run::now();
+        let mut items: Vec<(u64, u32, Value)> = Vec::new();
         for r in self.store.all() {
             for b in &r.bricks {
                 let Some(g) = b.awaiting() else { continue };
-                let node = plan.as_ref().and_then(|p| p.find(&b.brick));
-                let since = b.history.last().map(|h| h.unix).unwrap_or(r.updated_unix);
+                let node = b.contract.as_ref().or_else(|| plan.as_ref().and_then(|p| p.find(&b.brick)));
+                let since = g.opened_unix.or(b.history.last().map(|h| h.unix)).unwrap_or(r.updated_unix);
+                let review_min = node.and_then(|n| n.estimate.as_ref()).map(|e| e.review_min);
+                let counted = if g.gate.reviews_work() { review_min.unwrap_or(0) } else { 0 };
                 items.push((
                     since,
+                    counted,
                     json!({
                         "run": r.id, "brick": b.brick, "title": b.title, "gate": g.gate.name(), "since_unix": since,
+                        "opened_unix": g.opened_unix, "waiting_secs": now.saturating_sub(since),
                         "same_model": b.verifier.same_model,
-                    "builder": b.builder, "verifier": b.verifier, "attempt": b.attempt, "cost_usd": b.used.cost_usd,
+                        "builder": b.builder, "verifier": b.verifier, "attempt": b.attempt, "cost_usd": b.used.cost_usd,
                         "risk": node.and_then(|n| n.risk).map(|x| x.name()),
-                        "review_min": node.and_then(|n| n.estimate.as_ref()).map(|e| e.review_min),
+                        "review_min": review_min, "estimate_min": review_min,
+                        "merge": if g.gate == GateKind::ApproveAfter { json!(b.merge) } else { Value::Null },
                         "evidence": b.evidence,
                     }),
                 ));
             }
         }
-        items.sort_by_key(|(s, _)| *s);
-        items.into_iter().map(|(_, v)| v).collect()
+        items.sort_by_key(|(s, _, _)| *s);
+        let cap = self.capacity_with(items.iter().map(|(_, m, _)| *m).sum());
+        let mut left = cap.left_min;
+        items
+            .into_iter()
+            .map(|(_, m, mut v)| {
+                v["fits_today"] = json!(m <= left);
+                left = left.saturating_sub(m);
+                v
+            })
+            .collect()
+    }
+
+    /// Today's review capacity: what was reviewed (every run) and what waits for a person.
+    pub fn capacity(&self) -> crate::reviews::Capacity {
+        let plan = nasaq_mimar::PlanStore::new(&self.root).live().ok().flatten();
+        let waiting = self
+            .store
+            .all()
+            .iter()
+            .flat_map(|r| r.bricks.clone())
+            .filter(|b| b.awaiting().is_some_and(|g| g.gate.reviews_work()))
+            .map(|b| {
+                b.contract
+                    .as_ref()
+                    .or_else(|| plan.as_ref().and_then(|p| p.find(&b.brick)))
+                    .and_then(|n| n.estimate.as_ref())
+                    .map_or(0, |e| e.review_min)
+            })
+            .sum();
+        self.capacity_with(waiting)
+    }
+
+    fn capacity_with(&self, waiting: u32) -> crate::reviews::Capacity {
+        let s = settings::load(&self.root);
+        crate::reviews::Capacity::new(s.minutes_per_day, crate::reviews::reviewed_today(&self.root), waiting)
+    }
+
+    /// The `review` message's fields for `brick`: what a person reviews. Records when the review
+    /// of its waiting gate was first opened, to measure its minutes.
+    pub fn review_view(&self, brick: &str, run: Option<&str>) -> Result<Value, ExecError> {
+        let (r, i) = self.locate(brick, run)?;
+        let b = &r.bricks[i];
+        let gate = b.awaiting().cloned();
+        let opened =
+            gate.as_ref().map(|g| crate::reviews::mark_open(&self.root, &r.id, brick, g.gate.name(), g.opened_unix));
+        let ev = evidence::load(&self.root, brick);
+        let diff = std::fs::read_to_string(evidence::dir(&self.root, brick).join("diff.patch")).unwrap_or_default();
+        Ok(json!({
+            "run": r.id, "brick": b, "gate": gate, "contract": self.node_of(b),
+            "evidence": ev, "diff": diff, "capacity": self.capacity(), "opened_unix": opened,
+        }))
     }
 
     /// The `brick_run` message's fields for `brick`.
@@ -1477,6 +1723,7 @@ fn raise_for_same_model(gates: &mut Vec<Gate>, c: &ReviewerChoice) {
         status: GateStatus::Pending,
         source: GateSource::SameModel,
         reason: c.reason.clone(),
+        opened_unix: None,
         decisions: Vec::new(),
     });
 }

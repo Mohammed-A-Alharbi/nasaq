@@ -6,6 +6,7 @@
 import 'dart:convert';
 
 part 'protocol_assign.dart';
+part 'protocol_delivery.dart';
 part 'protocol_env.dart';
 part 'protocol_execution.dart';
 part 'protocol_existing.dart';
@@ -93,6 +94,8 @@ sealed class EngineMessage {
     if (execution != null) return execution;
     final waves = _wavesMessage(type, j);
     if (waves != null) return waves;
+    final delivery = _deliveryMessage(type, j);
+    if (delivery != null) return delivery;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -2336,9 +2339,10 @@ final class EngineCommand {
   factory EngineCommand.getBrickRun(String brick, {String? run}) =>
       EngineCommand('get_brick_run', {'brick': brick, 'run': ?run});
 
-  /// Decide [brick]'s B-gate [gate] (`approve_before`, `review`): `approve`, `send_back` (with a
-  /// [comment]) or `cancel` → `brick_gate`; with [continueRun] false a send-back doesn't start the
-  /// next attempt at once.
+  /// Decide [brick]'s B-gate [gate] (`approve_before`, `review`, `approve_after`): `approve`,
+  /// `send_back` (with a [comment]) or `cancel` → `brick_gate`; with [continueRun] false a
+  /// send-back doesn't start the next attempt at once. [minutes] (1 to 600) is what the person says
+  /// the review took; without it the engine measures it or takes the estimate.
   factory EngineCommand.decideBrickGate(
     String brick, {
     required String gate,
@@ -2347,6 +2351,7 @@ final class EngineCommand {
     String? by,
     String? run,
     bool? continueRun,
+    int? minutes,
   }) => EngineCommand('decide_brick_gate', {
     'brick': brick,
     'gate': gate,
@@ -2355,6 +2360,7 @@ final class EngineCommand {
     'by': ?by,
     'run': ?run,
     'continue': ?continueRun,
+    'minutes': ?minutes,
   });
 
   /// Send [brick] (in review or blocked) back to the builder with [note] → `ok`, then the next
@@ -2445,6 +2451,41 @@ final class EngineCommand {
 
   /// Ask for [run]'s branches and merges, for a Git graph → `run_graph`.
   factory EngineCommand.getRunGraph({String? run}) => EngineCommand('get_run_graph', {'run': ?run});
+
+  // ---- Delivery, review at scale and Reflection (M10) ----
+
+  /// Ask for [run]'s G4 (the newest run when null) → `delivery`.
+  factory EngineCommand.getDelivery({String? run}) => EngineCommand('get_delivery', {'run': ?run});
+
+  /// A person's decision at G4: [decision] `pr` (with an optional [title] and [draft]), `merge` or
+  /// `hold` → `ok`, then `delivery` messages until it is delivered, conflicts or fails.
+  factory EngineCommand.decideDelivery(
+    String decision, {
+    String? run,
+    String? title,
+    bool? draft,
+    String? comment,
+    String? by,
+  }) => EngineCommand('decide_delivery', {
+    'run': ?run,
+    'decision': decision,
+    if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+    if (decision == 'pr') 'draft': ?draft,
+    if (comment != null && comment.trim().isNotEmpty) 'comment': comment.trim(),
+    'by': ?by,
+  });
+
+  /// Ask for [run]'s metrics and `report.md` → `run_report`.
+  factory EngineCommand.getRunReport({String? run}) => EngineCommand('get_run_report', {'run': ?run});
+
+  /// Open [brick]'s review: its gate, contract, evidence, diff and today's capacity → `review`. The
+  /// engine records when this gate's review was first opened, to measure its minutes.
+  factory EngineCommand.getReview(String brick, {String? run}) =>
+      EngineCommand('get_review', {'brick': brick, 'run': ?run});
+
+  /// The B-gate decisions of [day] (`YYYY-MM-DD`, UTC; every day when null), newest first → `reviews`.
+  factory EngineCommand.listReviews({String? day, int? limit}) =>
+      EngineCommand('list_reviews', {'day': ?day, 'limit': ?limit});
 
   /// Ask for events after [after].
   factory EngineCommand.events({int after = 0, int limit = 200}) =>

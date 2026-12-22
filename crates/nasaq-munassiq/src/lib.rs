@@ -59,6 +59,17 @@ impl MunassiqError {
     }
 }
 
+/// A plan revision the planner proposed for a run's send-back (A30: metered against the run).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Planned {
+    /// The proposal's id (`P-0004`).
+    pub id: String,
+    /// The planner model used.
+    pub model: String,
+    /// What its calls cost; `None` when the price isn't known.
+    pub cost_usd: Option<f64>,
+}
+
 /// What the application gives the coordinator, besides what it gives each brick's pulse.
 pub trait CoordHost: ExecHost {
     /// Runs the `munassiq` role (a judgement call) on `binding` with `input`.
@@ -70,13 +81,13 @@ pub trait CoordHost: ExecHost {
     ) -> BoxFuture<'a, Result<ReviewAnswer, String>>;
 
     /// Asks the planner for a plan revision that does `instruction` on `nodes`, saved as an open
-    /// proposal a person accepts or rejects; returns its id (`P-0004`).
+    /// proposal a person accepts or rejects; returns its id (`P-0004`) and what it cost.
     fn propose_plan<'a>(
         &'a self,
         root: &'a Path,
         instruction: String,
         nodes: Vec<String>,
-    ) -> BoxFuture<'a, Result<String, String>>;
+    ) -> BoxFuture<'a, Result<Planned, String>>;
 
     /// The model route `route` resolves to now (`provider:model`), if any.
     fn route_model(&self, root: &Path, route: &str) -> Option<String>;

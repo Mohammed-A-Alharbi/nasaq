@@ -254,10 +254,12 @@ pub struct Facts {
     pub runtimes: BTreeMap<String, String>,
     /// Package managers and build tools the files point at (`cargo`, `npm`, `pnpm`…).
     pub tools: BTreeSet<String>,
+    /// Past runs' results (`.nasaq/runs/history.yaml`), for routing by past results.
+    pub history: crate::history::History,
 }
 
 impl Facts {
-    /// Reads the build files at the top of `root`.
+    /// Reads the build files at the top of `root`, and its past runs' results.
     pub fn scan(root: &Path) -> Self {
         let read = |f: &str| std::fs::read_to_string(root.join(f)).ok();
         let has = |f: &str| root.join(f).is_file();
@@ -297,6 +299,7 @@ impl Facts {
             let v = gomod.lines().find_map(|l| l.trim().strip_prefix("go ").map(|v| v.trim().to_string()));
             out.runtimes.insert("go".into(), v.unwrap_or_else(|| "stable".into()));
         }
+        out.history = crate::history::load(root);
         out
     }
 }

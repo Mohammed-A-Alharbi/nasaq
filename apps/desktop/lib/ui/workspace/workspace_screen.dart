@@ -16,6 +16,7 @@ import '../../state/editor_tabs.dart';
 import '../../state/file_tree.dart';
 import '../../state/assign_model.dart' show assignStageId;
 import '../../state/env_model.dart' show envStageId;
+import '../../state/execution_model.dart' show runReportKey;
 import '../../state/plan_model.dart' show planStageId;
 import '../../state/settings.dart';
 import '../../state/workspace_session.dart';
@@ -424,9 +425,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         true,
         t.warning,
       ),
+      DeliveryAlert(:final run) => (_AlertTarget.run, s.alertDelivery(run), true, t.warning),
     };
     final gate = a is GateAlert ? a.gate : null;
-    final brick = a is BrickGateAlert ? a.brick : null;
+    final brick = switch (a) {
+      BrickGateAlert(:final brick) => brick,
+      DeliveryAlert() => runReportKey,
+      _ => null,
+    };
     final active = tabs.active;
     final showing = switch (target) {
       _AlertTarget.chat => _chatShown && panel == SidePanel.chat,
@@ -465,7 +471,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.plan => s.reviewPlan,
             _AlertTarget.assign => s.reviewAssignment,
             _AlertTarget.env => s.reviewEnvironment,
-            _AlertTarget.run => s.reviewBrick,
+            _AlertTarget.run => a is DeliveryAlert ? s.openDelivery : s.reviewBrick,
           },
           onPressed: () => switch (target) {
             _AlertTarget.board => tabs.openView(WorkspaceView.board),

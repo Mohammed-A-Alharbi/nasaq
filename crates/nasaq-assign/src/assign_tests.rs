@@ -393,3 +393,35 @@ fn the_same_inputs_give_the_same_mimar_plus() {
     let w = World::new();
     assert_eq!(serde_yaml::to_string(&w.run().plus).unwrap(), serde_yaml::to_string(&w.run().plus).unwrap());
 }
+
+#[test]
+fn bricks_like_ones_that_failed_on_their_route_start_one_route_up() {
+    let mut w = World::new();
+    let before = w.run().plus;
+    let a = &before.assignments["1.1.1.2"];
+    let route = a.model.route.clone().expect("a route");
+    let tier = crate::route::tier_of(&route).expect("a tier");
+    assert!(tier < 2, "the test needs a route below smart: {route}");
+    let b = w.plan.find("1.1.1.2").unwrap().clone();
+    w.facts.history.items.push(crate::history::PastResult {
+        run: "RUN-0001".into(),
+        brick: "1.9.1.1".into(),
+        kind: crate::history::kind_name(b.kind),
+        areas: crate::history::areas(&b.touches),
+        start_route: Some(route.clone()),
+        route: Some(route.clone()),
+        failed_on: vec![route.clone()],
+        first_pass: false,
+        state: "blocked".into(),
+        attempts: 3,
+        ..Default::default()
+    });
+    let after = w.run().plus;
+    let a = &after.assignments["1.1.1.2"];
+    assert_eq!(a.model.route.as_deref(), Some(crate::model::TIERS[tier + 1]), "{:?}", a.model.reasons);
+    assert!(
+        a.model.reasons.iter().any(|r| r.starts_with("past results: 1 similar brick failed on")),
+        "{:?}",
+        a.model.reasons
+    );
+}

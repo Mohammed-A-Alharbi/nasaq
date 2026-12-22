@@ -422,7 +422,7 @@ fn bricks_build_verify_on_another_model_rework_and_merge_into_the_run_branch_ove
         (rp["run"]["status"].as_str(), rp["run"]["waiting"][0]["gate"].as_str()),
         (Some("waiting"), Some("review"))
     );
-    let live = std::fs::read_to_string(root.join(".nasaq/runs/bricks.yaml")).unwrap();
+    let live = std::fs::read_to_string(root.join(".nasaq/local/bricks.yaml")).unwrap();
     assert!(live.contains("in_review"), "{live}");
 
     // Only a person decides a B-gate.

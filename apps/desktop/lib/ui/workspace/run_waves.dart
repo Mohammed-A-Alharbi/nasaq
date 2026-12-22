@@ -13,6 +13,7 @@ import 'existing_widgets.dart' show SubHeading, startAlign;
 import 'intake_widgets.dart' show InlineNote;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show NodeStatusChip;
+import 'run_delivery.dart' show DeliveryCard;
 import 'run_graph.dart';
 import 'run_review.dart' show executionRefusal;
 import 'run_widgets.dart';
@@ -47,6 +48,10 @@ class WavesRunPanel extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (model.delivery != null) ...[
+            DeliveryCard(model: model, onOpenReport: () => model.select(runReportKey)),
+            gap,
+          ],
           if (w?.recovered case final rec?) ...[RecoveredBanner(message: rec), gap],
           if (pause != null && pause.budget) ...[BudgetDecisionCard(model: model), gap],
           if (pause != null && !pause.budget) ...[PauseNote(pause: pause), gap],

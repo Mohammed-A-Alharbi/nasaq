@@ -101,7 +101,7 @@ to the service is a later step.
 | Assignment messages | see [Assignment](#assignment-al-muwazzi) | `assignment`, `brick_assignment`, `assign_revisions`, `assign_diff`, `assign_edited`, `assign_stale`, `assign_gate` |
 | Environment messages | see [Environment](#environment-al-muassis) | `env_detection`, `env_plan`, `env_gate`, `env_step`, `env_applied`, `readiness`, `env_files`, `env_drift` |
 | Existing-project messages | see [Existing projects](#existing-projects) | `reconcile`, `classification`, `impact`, `flow_step`, `flow`, `adopt_proposal`, `adopted`, `timeline`, `timeline_state`, `revision_compare`, `plan_facets` |
-| Execution messages | see [Execution](#execution-al-banna-al-mudaqqiq) | `run`, `runs`, `run_preflight`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `brick_run`, `evidence`, `review_queue`; for waves runs also `run_attached`, `run_wave`, `run_lanes`, `run_budget`, `run_integration`, `run_failure`, `run_decision`, `run_recovered`, `run_send_back`, `run_journal`, `run_graph` |
+| Execution messages | see [Execution](#execution-al-banna-al-mudaqqiq) | `run`, `runs`, `run_preflight`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `brick_run`, `evidence`, `review_queue`; for waves runs also `run_attached`, `run_wave`, `run_lanes`, `run_budget`, `run_integration`, `run_failure`, `run_decision`, `run_recovered`, `run_send_back`, `run_journal`, `run_graph`; for M10 also `delivery`, `run_report`, `review`, `reviews` |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch or an assignment edit was made against a revision that is no longer current |
 
@@ -171,7 +171,7 @@ to the service is a later step.
 | Assignment commands | see [Assignment](#assignment-al-muwazzi) | `assign_plan`, `get_assignment`, `list_assign_revisions`, `diff_assignment`, `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`, `list_assign_stale`, `get_assign_gate`, `decide_assign_gate` |
 | Environment commands | see [Environment](#environment-al-muassis) | `env_detect`, `env_plan`, `get_env_plan`, `get_env_gate`, `decide_env_gate`, `env_apply`, `env_stop`, `retry_env_step`, `skip_env_step`, `get_readiness`, `get_env`, `set_isolation`, `env_drift` |
 | Existing-project commands | see [Existing projects](#existing-projects) | `reconcile`, `classify_task`, `get_impact`, `run_flow`, `adopt_discover`, `get_adopt_proposal`, `decide_adopt`, `timeline`, `timeline_at`, `compare_revisions`, `plan_facets` |
-| Execution commands | see [Execution](#execution-al-banna-al-mudaqqiq) | `run_start`, `get_run`, `run_status`, `list_runs`, `run_stop`, `get_brick_run`, `decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick`, `approve_build_step`, `get_evidence`, `list_review_queue`; for waves runs also `run_pause`, `run_resume`, `decide_run_budget`, `attach_run`, `detach_run`, `get_run_journal`, `get_run_graph` |
+| Execution commands | see [Execution](#execution-al-banna-al-mudaqqiq) | `run_start`, `get_run`, `run_status`, `list_runs`, `run_stop`, `get_brick_run`, `decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick`, `approve_build_step`, `get_evidence`, `list_review_queue`; for waves runs also `run_pause`, `run_resume`, `decide_run_budget`, `attach_run`, `detach_run`, `get_run_journal`, `get_run_graph`; for M10 also `get_delivery`, `decide_delivery`, `get_run_report`, `get_review`, `list_reviews` |
 | `shutdown` | | Saves and exits |
 
 ## Intake (Istilam)
@@ -1280,14 +1280,18 @@ A run of one brick is `mode: "single"` (M8): one brick, no coordinator model, as
 whole plan or of several bricks is `mode: "waves"` (M9): **Al-Munassiq**, the coordinator, runs its
 bricks in waves with parallel builders, integrates them into the run branch in dependency order,
 meters the budget, and survives a closed front end and a killed engine; see
-[Waves and the coordinator](#waves-and-the-coordinator-al-munassiq). Everything below holds for
-both modes unless that section says otherwise. Storage and rules: ADR 0024 and ADR 0025.
+[Waves and the coordinator](#waves-and-the-coordinator-al-munassiq). A run that ends `done` is
+delivered at gate G4 (M10): merged into its target or opened as a pull request, with its report and
+metrics; see [Delivery, review at scale and Reflection](#delivery-review-at-scale-and-reflection-m10).
+Everything below holds for both modes unless those sections say otherwise. Storage and rules: ADR
+0024, ADR 0025 and ADR 0026.
 
 | File | What | Committed |
 |---|---|---|
-| `.nasaq/runs/RUN-NNNN/run.yaml` | The run (below): snapshot, status, every brick's state, attempts, gates, cost | yes |
-| `.nasaq/runs/bricks.yaml` | Each brick's execution status across runs (`dispatched` … `done`); the plan shows these statuses | yes |
-| `.nasaq/evidence/<brick>/evidence.yaml`, `diff.patch`, `README.md` | The evidence pack of the brick's latest attempt (below) | yes |
+| `.nasaq/runs/RUN-NNNN/run.yaml` | The run (below): snapshot, status, every brick's state, attempts, gates, cost | at delivery (M10) |
+| `.nasaq/local/bricks.yaml` | Each brick's execution status across runs (`dispatched` … `done`); the plan shows these statuses (M8–M9 kept it in `.nasaq/runs/bricks.yaml`, still read when the new one is missing) | no |
+| `.nasaq/evidence/<brick>/evidence.yaml`, `diff.patch`, `README.md` | The evidence pack of the brick's latest attempt (below) | at delivery (M10) |
+| `.nasaq/local/live/…` | A delivered run's live copies of its records (`live/runs/RUN-NNNN/`, `live/evidence/<brick>/`), read and written instead of the committed ones (M10, ADR 0026) | no |
 | `.nasaq/local/runs/RUN-NNNN/journal.jsonl` | Every activity, journaled before and after, for recovery | no |
 | `.nasaq/local/runs/RUN-NNNN/stop` | Asks the run to stop (written by `run_stop` or `nasaq run stop`, from any process) | no |
 | `<data>/worktrees/<project-key>/<run>-<brick>` | The builder's worktree; `…-verify` is the verifier's clean checkout | no (engine data) |
@@ -1374,15 +1378,15 @@ bricks `ready` itself.
 | `integrating` | Waves runs only: verified (and approved when a `review` gate applies), waiting for or being merged into the run branch by the coordinator |
 
 A brick that is `dispatched` or later is frozen for the planner (validator rule E09), as the plan
-reads its status from `.nasaq/runs/bricks.yaml`.
+reads its status from `.nasaq/local/bricks.yaml`.
 
 **B-gates** (mimar.md §4): the brick's `human_gate`, raised to its risk's minimum (`medium` →
 `review`, `high` → `approve_before` + `review`, `critical` → `approve_before` + `approve_after`), and
-raised to `review` when the review ran on the builder's own model. `approve_after` is M10: M8 opens
-it as `review`.
+raised to `review` when the review ran on the builder's own model. `approve_after` (M10) waits
+after the merge into the run branch: see [`approve_after`](#approve_after).
 
 ```jsonc
-{ "gate": "review",              // approve_before | review
+{ "gate": "review",              // approve_before | review | approve_after (M10)
   "status": "awaiting",          // pending (not reached yet) | awaiting | approved | sent_back | cancelled
   "source": "same_model",        // plan (the brick's human_gate) | risk (its risk's minimum) | same_model
   "reason": "Only one model is connected: the review ran on the builder's model, so a person reviews it",
@@ -1929,6 +1933,350 @@ return); `nasaq run status [RUN]`, `nasaq run pause [RUN]`, `nasaq run resume [R
 
 (`"…"` marks where a full run object is left out of this example for space; on the wire every
 `run` message carries the whole run, and every message every field in the tables.)
+
+### Delivery, review at scale and Reflection (M10)
+
+M10 ends a run: bricks with an **`approve_after`** gate wait for a person after they are merged into
+the run branch; a **review queue** across runs counts the person's review minutes against
+`[review] minutes_per_day`; a **run report** and **metrics** are written when a run ends and fed
+back to Al-Muwazzi (**Reflection**); and **G4 Delivery** brings the run branch up to date with its
+target and either merges it there or pushes it and opens a pull request whose body is the run
+report. Code decides all of it; no model is asked. Rules and reasons: ADR 0026.
+
+| File | What | Committed |
+|---|---|---|
+| `.nasaq/runs/RUN-NNNN/report.md` | The run report (below): what was built, evidence links, metrics, cost, time, open items. The pull request's body | yes |
+| `.nasaq/runs/RUN-NNNN/metrics.yaml` | The run's metrics, per brick and for the run (`run_metrics: 1`) | yes |
+| `.nasaq/runs/RUN-NNNN/reviews.yaml` | This run's review records (`reviews: 1`) | at delivery |
+| `.nasaq/local/history.yaml` | One result per brick per run (`brick_history: 1`), read by Al-Muwazzi when it routes | no |
+| `.nasaq/local/reviews.yaml` | Every B-gate decision with its review minutes (`reviews: 1`), across runs: the day's capacity | no |
+| `.nasaq/local/reviews/open.json` | When each review was first opened (`get_review`), to measure its minutes | no |
+
+#### `approve_after`
+
+B-gates are `approve_before`, `review` and now **`approve_after`**: a person approves the brick's
+outcome after it is built, verified and merged into the run branch, before anything that depends on
+it starts and before the run can be delivered. It comes from the brick's `human_gate`, and is the
+minimum for `critical` risk (`approve_before` + `approve_after`, mimar.md §4); `high` stays
+`approve_before` + `review`. M8's stand-in (opening `approve_after` as `review`) is gone.
+
+```text
+verifying ─► (in_review at `review`) ─► merged into the run branch ─► in_review at `approve_after` ─► done
+                                                                        └── send_back ─► rework ─► … merged again
+```
+
+- After the merge the brick is `in_review` with its `merge` set and its `approve_after` gate
+  `awaiting`. Its dependents don't start until it is `done`.
+- `approve` → `done` (no second merge). `send_back` → `rework`: the next attempt continues from the
+  brick branch, which is already in the run branch, so its diff is only the follow-up; it is verified,
+  merged and waits at `approve_after` again. The send-back counts as an **escape** (a defect found
+  after the brick was merged, below). `cancel` is `conflict`: the change is in the run branch.
+- A gate has `opened_unix` (when it began to wait), and each decision `minutes` (below).
+- The `verdict` of such a brick says `next: "done"` (`integrating` in a waves run): it merges first;
+  its `brick_state` then goes to `in_review`, not `done`.
+
+```jsonc
+{ "gate": "approve_after", "status": "awaiting", "source": "plan",   // plan | risk | same_model
+  "reason": "a person approves the outcome after it is merged into the run branch",
+  "opened_unix": 1766300200, "decisions": [] }
+```
+
+#### The review queue and review minutes
+
+Every decision a person makes on a B-gate is recorded in `.nasaq/local/reviews.yaml` with the minutes
+it took, and the day's minutes (UTC, A29) are counted against `[review] minutes_per_day` (90). The
+coordinator paces dispatch on this record, across every run in the project, instead of on estimates.
+
+**Minutes of a decision**, first that applies:
+
+| `source` | Minutes |
+|---|---|
+| `reported` | `minutes` in the decision (1 to 600), what the person says it took |
+| `measured` | From the first `get_review` (or `nasaq review <brick>`) of this gate to the decision, rounded up, 1 to 120; only when it was opened in the last 3 hours |
+| `estimate` | The brick's `estimate.review_min` (0 for `approve_before`) |
+
+Which decisions count: **every** decision a person makes at any B-gate (`approve_before`, `review`,
+`approve_after`; `approve`, `send_back` and `cancel`, also through `send_back_brick`) is recorded and
+counts its minutes toward the day. A decision made without opening the review first counts the
+estimate, so an `approve_before` decided unopened counts 0. Decisions by policy (auto-delivery) and
+by agents are never recorded (agents can't decide gates).
+
+A review record:
+
+```jsonc
+{ "run": "RUN-0003", "brick": "1.1.1.2", "gate": "review", "decision": "approve", "by": "user:local",
+  "minutes": 7, "source": "measured", "estimate_min": 5,
+  "opened_unix": 1766300200, "decided_unix": 1766300620, "waited_secs": 420 }   // waited: from the gate opening
+```
+
+**Capacity** (in `review_queue`, `reviews` and `review`), for the whole project today. With
+`[review] minutes_per_day` unset it is 90; `0` means no review time today (`left_min` 0, every item
+with minutes has `fits_today: false`). Nothing is held back by `fits_today`: it only tells the app.
+
+```jsonc
+{ "day": "2026-12-22",            // UTC
+  "minutes_per_day": 90, "reviewed_today_min": 22,
+  "waiting_min": 15,              // estimates of the bricks waiting for a person or heading to one
+  "left_min": 68,                 // minutes_per_day − reviewed_today_min, at least 0
+  "over": false }                 // waiting_min > left_min
+```
+
+`review_queue` items have, besides M8's fields: `gate` (now also `approve_after`), `opened_unix`,
+`waiting_secs`, `fits_today` (its minutes fit `left_min` after the items before it, oldest first;
+`approve_before` counts 0), `merge` (the run-branch merge for `approve_after`, else `null`) and
+`estimate_min`. `estimate_min` and `review_min` are always the same value (the brick's
+`estimate.review_min`, `null` when it has none): use `estimate_min`; `review_min` stays for M8 apps.
+
+`capacity` and a waves run's `review` object: `capacity` is the project's day (every run);
+`run.review` (M9) is that run's dispatcher view: `held` (its bricks held back for review time) and
+`waiting_min` (its own bricks only). Both take `reviewed_today_min` from the same ledger, so they agree
+on it. Show `capacity` for the day; use `run.review.held` to say why a brick of that run hasn't
+started.
+
+#### The run report and Reflection
+
+When a run ends (`done`, `blocked` or `stopped`), and again after delivery, code writes the run's
+**metrics** and **report**, and adds each brick's result to `history.yaml`. Event `run.reflected`
+(`run`, `first_pass_yield`, `cost_usd`, `estimate_usd`, `escape_rate`).
+
+```jsonc
+{ "run_metrics": 1, "run": "RUN-0003", "status": "done", "plan_rev": 3, "assign_rev": 4,
+  "bricks": [{
+      "brick": "1.1.1.2", "title": "The counter", "kind": "code", "risk": "low", "state": "done",
+      "first_pass": true,            // done on its first attempt, never sent back or reworked
+      "attempts": 1, "rework": 0,
+      "start_route": "fast", "route": "fast", "model": "anthropic:claude-haiku-5-5",
+      "failed_on": [],               // routes an attempt failed verification or a limit on
+      "escalated": false,
+      "cost_usd": 0.031, "estimate_usd": 0.05, "turns": 11, "estimate_turns": 6,
+      "review_min": 7, "estimate_review_min": 5, "gate_wait_secs": 420,
+      "touch_set_violations": 0,     // attempts whose diff (or tools) went outside the touch set
+      "escaped": false,              // a later plan brick `follows` it, or it was sent back at approve_after
+      "same_model_review": false, "unpriced": false }],
+  "totals": {
+      "bricks": 6, "done": 5, "blocked": 1, "skipped": 0,
+      "first_pass_yield": 0.8,       // first-pass bricks / done bricks; null with none done
+      "attempts": 8, "cost_usd": 1.21, "estimate_usd": 1.0, "cost_ratio": 1.21,
+      "review_min": 31, "estimate_review_min": 25, "review_ratio": 1.24,
+      "escaped": 0, "escape_rate": 0.0, "touch_set_violations": 0, "gate_wait_secs": 900,
+      "builder_usd": 0.9, "verifier_usd": 0.29, "coordinator_usd": 0.0, "planner_usd": 0.02,
+      "secs": 840, "unpriced": false },
+  "created_unix": 1766300900 }
+```
+
+**Escapes found later.** A run's `metrics.yaml` and `report.md` are snapshots from its own end (and
+delivery); a later run never rewrites them. When a later plan brick `follows` a brick of an earlier
+run, only that brick's history item gets `escaped: true`. No message is sent for it: an app that shows
+an earlier run's report shows it as it was written, and cross-run escape rates come from the history.
+
+The history is **engine-internal**: no command returns it and apps don't need it. Its effect is
+visible in the assignment (`model.reasons`) and its per-run part in `run_report`. The file is
+documented for people and tools that read `.nasaq/`. A history item (`history.yaml` `items`, one per
+brick per run; a brick's item is replaced when its run reports again; `escaped` is updated whenever
+any run reports):
+
+```jsonc
+{ "run": "RUN-0003", "brick": "1.1.1.2", "kind": "code", "risk": "low", "areas": ["src/auth"],
+  "start_route": "fast", "route": "fast", "failed_on": [], "first_pass": true, "state": "done",
+  "attempts": 1, "escaped": false, "cost_usd": 0.031, "estimate_usd": 0.05, "unix": 1766300900 }
+```
+
+**Al-Muwazzi routes by past results** (pipeline.md §9.4), in code. A past brick is **similar** to the
+one being assigned when it has the same `kind` and shares an **area**: a touch-set path up to its
+first wildcard, at most two folders (`src/auth/limit.rs` → `src/auth`, `tests/**` → `tests`, `README.md`
+→ the root). For the route the brick's difficulty gives, when similar bricks failed on that route
+more often than they passed on it first time, the brick starts one route up (never above `smart`,
+never below the risk's floor; a pin wins). The reason is in the assignment's `model.reasons`:
+`"past results: 2 similar bricks failed on balanced (1.1.2.1, 1.2.1.1): starts on smart"`. Only bricks
+assigned in that pass (new or stale) are affected; nothing is re-assigned because of history alone.
+
+**The report** (`report.md`, Markdown): the run, its request and plan revision, the target and the
+run branch; a table of bricks (state, attempts, first pass, cost vs estimate, review minutes vs
+estimate, evidence link); the totals above; open items (blocked or skipped bricks with their reason,
+send-backs and their proposals, same-model reviews); and, once delivered, how. It is the pull
+request's body, so it has no secrets (output tails are already redacted) and no local paths.
+
+**The planner's send-back (A30)** is metered: the run object has `planner`, counted in the run's
+`cost_usd` and against its budget like the coordinator's calls; `run_send_back` has `cost_usd`.
+
+| `planner` field | Type | Meaning |
+|---|---|---|
+| `calls` | integer | Send-backs that called the planner in this run (failed calls included) |
+| `cost_usd` | number | What the priced ones cost, in dollars (0 when none) |
+| `unpriced` | bool | A call had no known price, or failed before a proposal existed: `cost_usd` is a lower bound (also makes the run's `unpriced` true) |
+
+#### G4 Delivery
+
+A run that ends `done` (every brick `done` or `skipped`, at least one `done`) opens **G4**: its
+`delivery` is set and a `delivery` message (`change: "opened"`) and a `gate.opened` event
+(`gate: "G4"`) are sent. For a single run they come before its `run` message with
+`change: "finished"`, which then carries the delivery (and, with auto-delivery, comes after it is
+delivered); a waves run's `finished` comes first and its `delivery` messages follow. A run that ends
+`blocked` or `stopped` has no G4 (`delivery: null`; `decide_delivery` is `conflict`): retry or skip
+its bricks first. The remote's URL is read as configured (`remote.<name>.url`), before any
+`insteadOf` rewrite.
+
+**Options** (execution.md §14): with a GitHub remote (`[delivery] remote`, else `origin`, else the only
+remote, whose URL is on `github.com`) and `gh` signed in (`gh auth status` exits 0), G4 offers
+`pr` first (recommended) and `merge` second; otherwise only `merge`, with `pr` listed as unavailable
+and why.
+
+**Auto-delivery** is off. With `[delivery] auto = true` in `.nasaq/project.toml`, a run whose done
+bricks are all `low` risk, all passed every layer-1 check and a review on a different model
+(`same_model: false`) is delivered without G4, by `policy:auto-delivery`, with `[delivery] method`
+(`pr` or `merge`, default the recommended option). Anything else waits for a person; `auto.reasons`
+says why.
+
+**The delivery** (`delivery` in the run object; `null` until the run is done):
+
+```jsonc
+{ "status": "awaiting",          // awaiting | held | delivering | delivered | conflict | failed
+  "target": "main",              // the run's snapshot.target
+  "branch": "nasaq/run-0003",
+  "options": [{ "method": "pr", "available": true, "recommended": true,
+                "reason": "origin is on GitHub and gh is signed in" },
+              { "method": "merge", "available": true, "recommended": false,
+                "reason": "merge nasaq/run-0003 into main in this folder" }],
+  "hosting": { "remote": "origin", "url": "https://github.com/org/shop.git", "github": true,
+               "gh": "signed_in" },               // gh: missing | signed_out | signed_in; null without a remote
+  "auto": { "enabled": false, "eligible": false, "reasons": ["[delivery] auto is off"] },
+  "method": null,                // pr | merge, once decided
+  "by": null,                    // user:<name>, or policy:auto-delivery
+  "automatic": false,            // true when auto-delivery decided it (by is policy:auto-delivery)
+  "decided_unix": null, "comment": "",   // comment: decide_delivery's `comment`, the decision's note
+  "steps": [{ "step": "sync", "ok": true, "note": "main moved 2 commits: merged into the run branch", "unix": 1766300950 }],
+  "sync": null,                  // { "moved": true, "target_head": "<sha>", "merge": "<sha>" or null, "conflicts": [] }
+  "checks": [],                  // the project checks on the up-to-date run branch (check results)
+  "records": null,               // "<sha>": the commit on the run branch with the run's records (null: none needed)
+  "merge": null,                 // "<sha>": merge: the delivery merge commit on the target
+  "push": null,                  // pr: { "remote": "origin", "branch": "nasaq/run-0003" }
+  "pr": null,                    // pr: { "number": 12, "url": "https://github.com/org/shop/pull/12", "title": "…", "draft": false }
+  "pruned": null,                // { "worktrees": 2, "branches": ["nasaq/run-0003-1.1.1.1"], "kept": [{ "branch": "…", "reason": "…" }] }
+  "error": null }
+```
+
+Every commit field (`records`, `merge`, `sync.target_head`, `sync.merge`) is a full 40-hex commit
+id string, or `null`.
+
+**Steps**, in order. Each sends `delivery` with `change: "step_started"` and `step:
+{ "step", "ok": true, "note": "", "unix" }` when it begins (not saved: `delivery.steps` only lists
+finished steps), then `change: "step"` with the finished step (also a journal record). Every
+`delivery` message, `step_started` included, carries the full delivery object as it is then:
+
+1. **`sync`**: the target's head now (for `pr`, the remote's branch after `git fetch`). If it moved
+   since the run started and isn't already in the run branch, it is **merged into the run branch**
+   (merge-tree, nothing checked out; the target is never rewritten). Conflicting files → `conflict`
+   with `sync.conflicts`; nothing else changed. Resolve them on the run branch and decide again.
+2. **`checks`**: the project checks (`[verify] checks`) in a clean checkout of the run branch. A
+   failure → `failed`; nothing is delivered.
+3. **`records`**: the run's records (`.nasaq/runs/RUN-NNNN/`: `run.yaml`, `report.md`,
+   `metrics.yaml`, `reviews.yaml`; and the evidence of the run's bricks) are committed on the run
+   branch (`nasaq: records of RUN-0003`), so they travel with the work. Their live copies then move
+   to `.nasaq/local/live/` and the folder keeps only what Git has (an untracked copy is removed, a
+   tracked one goes back to `HEAD`), so a delivered run leaves `git status` clean and pulling the
+   merged pull request never collides with them. The committed `run.yaml` is the snapshot at this
+   step; the live one goes on to `delivered`.
+4. **`merge`** (method `merge`): the run branch is merged into the target with a merge commit
+   (subject: the title, default `nasaq: <plan title> (RUN-0003)`; trailers `Nasaq-Run:`,
+   `Nasaq-Report:`, `Approved-By:`). When
+   the target is checked out in the project folder, the merge runs there; otherwise the target ref
+   moves without a checkout. A merge that
+   fails is aborted and leaves your branch as it was → `failed`.
+   **`push`** and **`pr`** (method `pr`): `git push <remote> nasaq/run-NNNN` (never `--force`), then
+   `gh pr create --base <target> --head nasaq/run-NNNN --title <title> --body-file report.md`
+   (`--draft` with `draft`). NASAQ never merges the pull request, approves it or changes branch
+   protection.
+5. **`prune`**: the run's worktrees are removed and its brick branches deleted when their head is in
+   the run branch (others are kept and listed with why); after `merge` the run branch is deleted too
+   (it is in the target), after `pr` it stays for the pull request.
+
+Then `delivered` (`delivery.finished` event; the report is written again with how it was delivered).
+
+**Deciding again.** After `conflict` or `failed` (or `held`), `decide_delivery` may be sent again with
+any available method; delivery starts over from `sync` (finished steps are safe to repeat: a merge
+already in the run branch is not made twice, records already committed give `records: null`). Nothing
+carries over from the earlier decision: `title`, `draft` and `comment` are taken from the new one
+(`title` defaults again, `draft` to `[delivery] draft`). `by`, `decided_unix`, `comment`, `steps` and
+`error` are replaced.
+
+#### Commands
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `get_delivery` | `run?` (default the newest run) | → `delivery` (also while busy) |
+| `decide_delivery` | `run?`, `decision` (`pr`, `merge`, `hold`), `title?` (default `nasaq: <plan title> (RUN-0003)`), `draft?` (bool, `pr` only), `comment?`, `by?` | Only a person (`user:<name>`, else `not_allowed`). From `awaiting`, `held`, `conflict` or `failed` (else `conflict`); an option that isn't available or an unknown `decision` → `failed` (input the engine refuses, as
+elsewhere in this protocol); a run that isn't done or a delivery already `delivering`/`delivered` →
+`conflict`. `hold` → `held` → `ok`. `pr` / `merge` → `ok`, then `delivery` messages until `delivered`, `conflict` or `failed`. Takes the run's lock (`busy` while another process advances or delivers it) |
+| `get_run_report` | `run?` | → `run_report` (also while busy). Before the run's first end: `metrics: null`, `markdown: ""`, `path` set (the file it will be); no run → `error` (`failed`) |
+| `get_review` | `brick`, `run?` | → `review`; records when this gate's review was first opened (also while busy). A brick with no gate waiting (any state) still gets `review` with `gate: null` and `opened_unix: null`, and nothing is recorded; a brick in no run → `error` (`failed`) |
+| `list_reviews` | `day?` (`YYYY-MM-DD`, UTC; default every day), `limit?` (200) | → `reviews` (also while busy) |
+| `decide_brick_gate` | as in M8, `gate` may be `approve_after`, `minutes?` (1 to 600) | As in M8; `approve` at `approve_after` → `done`; `send_back` → `rework` (an escape); `cancel` at `approve_after` → `error` `conflict` (the brick is merged already; `skip_brick` too). The decision is recorded with its minutes |
+| `list_review_queue` | | → `review_queue`, now with `capacity` |
+
+#### Messages
+
+| `type` | Fields | When |
+|---|---|---|
+| `delivery` | `req?`, `run`, `delivery` (the full delivery object, or `null`), `change` (`opened`, `decided`, `step_started`, `step`, `held`, `delivered`, `conflict`, `failed`; absent in a reply), `step?` (the step beginning with `step_started`, the step that just ended with `step`) | Reply to `get_delivery`; also pushed as delivery moves |
+| `run_report` | `req`, `run`, `metrics` (above, or `null` before the run ended), `markdown` (`report.md`, or `""`), `path` | Reply to `get_run_report` |
+| `review` | `req`, `run`, `brick` (the brick run), `gate` (the gate waiting, or `null`), `contract`, `evidence` (the pack), `diff` (`diff.patch`), `capacity`, `opened_unix` | Reply to `get_review` |
+| `reviews` | `req`, `items` (review records, newest first), `capacity` | Reply to `list_reviews` |
+| `review_queue` | `req`, `items` (above), `capacity` | Reply to `list_review_queue` |
+| `brick_gate` | as in M8, plus `review?`: `{ "minutes", "source", "estimate_min" }` for a decided gate | A B-gate opens or is decided |
+| `run` | the run object now also has `delivery` and `planner` | As before |
+| `run_send_back` | as in M9, plus `cost_usd` (the planner's call, or `null` when unpriced) | As before |
+
+Events, besides M8's and M9's: `run.reflected`, `gate.opened` and `gate.decided` with `gate: "G4"`
+(`run`, `options` / `decision`, `by`), `delivery.started` (`run`, `method`, `by`), `delivery.step`
+(`run`, `step`, `ok`), `delivery.finished` (`run`, `method`, `status`, `merge`, `pr`), `review.recorded`
+(`run`, `brick`, `gate`, `minutes`, `source`).
+
+A waves run's G4 opening and auto-delivery happen in its host as it lets go of the run, so those
+`delivery` messages go through the live log and carry `live_seq`, like the run's other messages.
+`decide_delivery` on a finished run (single or waves; it has no host then) is done by the engine that
+receives it: its `delivery` messages go only to that engine's front end and carry **no** `live_seq`.
+Other front ends see the result with `get_delivery` (or the run object's `delivery`).
+
+In a terminal: `nasaq deliver [RUN]` (the G4 card: report summary and options),
+`nasaq deliver [RUN] --pr [--title …] [--draft]`, `nasaq deliver [RUN] --merge`,
+`nasaq deliver [RUN] --hold`; `nasaq run report [RUN] [--json]`; `nasaq review` (the queue with
+today's capacity), `nasaq review <brick>` (diff summary and evidence; `--diff` prints the patch),
+`nasaq review <brick> --approve [--minutes N] [--comment …]`, `nasaq review <brick> --send-back "<note>" [--minutes N]`;
+`nasaq brick show <brick>` (contract, attempts, gates, checks, verdict, evidence, metrics).
+
+```jsonl
+→ {"type":"verdict","run":"RUN-0004","brick":"1.1.1.1","attempt":1,"ok":true,"review":{"verdict":"pass","model":"anthropic:claude-sonnet-5-5","same_model":false},"next":"done"}
+→ {"type":"brick_state","run":"RUN-0004","brick":"1.1.1.1","from":"verifying","to":"in_review","attempt":1,"unix":1766300200}
+→ {"type":"brick_gate","run":"RUN-0004","brick":"1.1.1.1","gate":{"gate":"approve_after","status":"awaiting","source":"plan","reason":"a person approves the outcome after it is merged into the run branch","opened_unix":1766300200,"decisions":[]}}
+← {"cmd":"get_review","brick":"1.1.1.1","req":"v1"}
+→ {"type":"review","req":"v1","run":"RUN-0004","brick":{"brick":"1.1.1.1","state":"in_review","merge":"77ab02c1…","…":"every field"},"gate":{"gate":"approve_after","status":"awaiting"},"contract":{"id":"1.1.1.1"},"evidence":{"outcome":"passed"},"diff":"diff --git a/src/limit.rs …","capacity":{"day":"2026-12-22","minutes_per_day":90,"reviewed_today_min":0,"waiting_min":5,"left_min":90,"over":false},"opened_unix":1766300210}
+← {"cmd":"decide_brick_gate","brick":"1.1.1.1","gate":"approve_after","decision":"approve","minutes":6,"req":"d1"}
+→ {"type":"brick_gate","req":"d1","run":"RUN-0004","brick":"1.1.1.1","gate":{"gate":"approve_after","status":"approved","decisions":[{"decision":"approve","by":"user:local","minutes":6}]},"review":{"minutes":6,"source":"reported","estimate_min":5}}
+→ {"type":"brick_state","run":"RUN-0004","brick":"1.1.1.1","from":"in_review","to":"done","attempt":1,"unix":1766300580}
+→ {"type":"delivery","run":"RUN-0004","change":"opened","delivery":{"status":"awaiting","target":"main","branch":"nasaq/run-0004","options":[{"method":"pr","available":true,"recommended":true,"reason":"origin is on GitHub and gh is signed in"},{"method":"merge","available":true,"recommended":false,"reason":"merge nasaq/run-0004 into main in this folder"}],"hosting":{"remote":"origin","url":"https://github.com/org/shop.git","github":true,"gh":"signed_in"},"auto":{"enabled":false,"eligible":false,"reasons":["[delivery] auto is off"]},"method":null,"…":"every field"}}
+→ {"type":"run","change":"finished","run":{"id":"RUN-0004","status":"done","delivery":{"status":"awaiting","…":"every field"},"…":"every field of the run"}}
+← {"cmd":"get_run_report","req":"rr"}
+→ {"type":"run_report","req":"rr","run":"RUN-0004","metrics":{"run_metrics":1,"totals":{"first_pass_yield":1.0,"cost_usd":0.04,"estimate_usd":0.05,"review_min":6,"estimate_review_min":5,"escape_rate":0.0,"…":"every field"},"…":"every field"},"markdown":"# RUN-0004: Login limits\n…","path":".nasaq/runs/RUN-0004/report.md"}
+← {"cmd":"decide_delivery","decision":"pr","req":"g4"}
+→ {"type":"ok","req":"g4","run":"RUN-0004"}
+→ {"type":"delivery","run":"RUN-0004","change":"decided","delivery":{"status":"delivering","method":"pr","by":"user:local","…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step_started","step":{"step":"sync","ok":true,"note":"","unix":1766300599},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step","step":{"step":"sync","ok":true,"note":"main hasn't moved","unix":1766300600},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step_started","step":{"step":"checks","ok":true,"note":"","unix":1766300603},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step","step":{"step":"checks","ok":true,"note":"1 project check passed","unix":1766300604},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step_started","step":{"step":"records","ok":true,"note":"","unix":1766300604},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step","step":{"step":"records","ok":true,"note":"c3d4e5f6 nasaq: records of RUN-0004","unix":1766300605},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step_started","step":{"step":"push","ok":true,"note":"","unix":1766300606},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step","step":{"step":"push","ok":true,"note":"pushed nasaq/run-0004 to origin","unix":1766300607},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step_started","step":{"step":"pr","ok":true,"note":"","unix":1766300608},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step","step":{"step":"pr","ok":true,"note":"https://github.com/org/shop/pull/12","unix":1766300609},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step_started","step":{"step":"prune","ok":true,"note":"","unix":1766300609},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"step","step":{"step":"prune","ok":true,"note":"1 worktree, 1 brick branch","unix":1766300610},"delivery":{"…":"every field"}}
+→ {"type":"delivery","run":"RUN-0004","change":"delivered","delivery":{"status":"delivered","method":"pr","pr":{"number":12,"url":"https://github.com/org/shop/pull/12","title":"nasaq: Login limits (RUN-0004)","draft":false},"…":"every field"}}
+```
+
+(`"…"` marks fields left out of this example; on the wire every `delivery` message carries the whole
+delivery object, and every message every field in the tables.)
 
 ## Defaults and projects
 

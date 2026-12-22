@@ -8,12 +8,19 @@
 //! commits ([`builder`]), verification through Al-Mudaqqiq in a clean checkout ([`verify`]), the
 //! B-gates and the merge into the run branch. Models, approvals, the project snapshot and live
 //! messages come from the application through [`ExecHost`].
+//!
+//! When a run ends, [`report`] writes its metrics and report (Reflection) and [`deliver`] opens G4:
+//! merge into the target or a pull request. [`reviews`] records the minutes of every B-gate a
+//! person decides, against the day's review capacity (M10, ADR 0026).
 
 pub mod builder;
 pub mod context;
+pub mod deliver;
 pub mod engine;
 pub mod git;
 pub mod meter;
+pub mod report;
+pub mod reviews;
 pub mod run;
 pub mod settings;
 pub mod stage;

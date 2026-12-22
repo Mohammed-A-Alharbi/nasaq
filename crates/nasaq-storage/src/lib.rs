@@ -165,6 +165,32 @@ impl Db {
     }
 }
 
+/// Where the live copy of NASAQ record `rel` (a path under `.nasaq/`, with `/`, such as
+/// `.nasaq/runs/RUN-0001/run.yaml`) is kept once a delivery committed it: `.nasaq/local/live/` and
+/// `rel` without `.nasaq/` (ADR 0026). Nothing in the project folder then shadows the committed copy.
+pub fn live_record(root: &Path, rel: &str) -> PathBuf {
+    let rest = rel.strip_prefix(".nasaq/").unwrap_or(rel);
+    let mut p = root.join(".nasaq").join("local").join("live");
+    for part in rest.split('/').filter(|s| !s.is_empty()) {
+        p.push(part);
+    }
+    p
+}
+
+/// The path of NASAQ record `rel` to read and write: its live copy when a delivery moved it there
+/// ([`live_record`]), else the path in the project.
+pub fn record(root: &Path, rel: &str) -> PathBuf {
+    let live = live_record(root, rel);
+    if live.exists() {
+        return live;
+    }
+    let mut p = root.to_path_buf();
+    for part in rel.split('/').filter(|s| !s.is_empty()) {
+        p.push(part);
+    }
+    p
+}
+
 /// Creates `<root>/.nasaq/local/<sub>` and returns it. `.nasaq/local/` is this computer's own
 /// space (attachments, run files, caches): a `.gitignore` in it keeps it out of git even in
 /// folders that aren't registered projects.
@@ -206,6 +232,18 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_record_is_read_from_its_live_copy_once_there_is_one() {
+        let d = tempfile::tempdir().unwrap();
+        let rel = ".nasaq/runs/RUN-0001/run.yaml";
+        assert_eq!(record(d.path(), rel), d.path().join(".nasaq/runs/RUN-0001/run.yaml"));
+        let live = live_record(d.path(), rel);
+        assert_eq!(live, d.path().join(".nasaq/local/live/runs/RUN-0001/run.yaml"));
+        std::fs::create_dir_all(live.parent().unwrap()).unwrap();
+        std::fs::write(&live, "x").unwrap();
+        assert_eq!(record(d.path(), rel), live);
+    }
+
     use super::*;
 
     const NOTES: &[Migration] = &[

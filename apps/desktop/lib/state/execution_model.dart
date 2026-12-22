@@ -52,6 +52,22 @@ class BrickLive {
 /// The selection in the Run view that stands for a run of the whole plan (not a brick).
 const planRunKey = '*plan';
 
+/// The selection in the Run view that stands for the review queue (M10).
+const reviewQueueKey = '*reviews';
+
+/// The selection in the Run view that stands for the run's report, metrics and G4 Delivery (M10).
+const runReportKey = '*report';
+
+/// The key under which a run's G4 decision is busy or refused, in [ExecutionModel.results].
+String deliveryKey(String run) => 'g4:$run';
+
+/// Today in UTC as the engine counts review minutes (A29), `2026-12-22`.
+String utcDay([DateTime? now]) {
+  final d = (now ?? DateTime.now()).toUtc();
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${d.year}-${two(d.month)}-${two(d.day)}';
+}
+
 /// What this app saw of a waves run live (M9): the newest `live_seq` folded in, whether it is
 /// attached, and the integration steps, failures, judgement calls, send-backs, recovery, budget
 /// thresholds and Git graph, in the order they came.
@@ -93,7 +109,7 @@ class WavesLive {
 /// answers and folds `run`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict` and
 /// `brick_gate` in as they come.
 class ExecutionModel extends ChangeNotifier {
-  ExecutionModel(this._request, {this.onGate, this.onBrickMoved, this.onSendBack});
+  ExecutionModel(this._request, {this.onGate, this.onBrickMoved, this.onSendBack, this.onDelivery});
 
   final EngineRequest _request;
 
@@ -105,6 +121,9 @@ class ExecutionModel extends ChangeNotifier {
 
   /// Called when a blocked brick was sent back to the planner, so the plan reads its proposals.
   final void Function(String brick, String? proposal)? onSendBack;
+
+  /// Called when a run's G4 opens and waits for a person.
+  final void Function(String run, RunDelivery delivery)? onDelivery;
 
   static const _timeout = Duration(seconds: 30);
 
@@ -151,6 +170,31 @@ class ExecutionModel extends ChangeNotifier {
   final _queued = <String, String>{};
   bool _attaching = false;
 
+  // ---- M10: review at scale, the run report and G4 ----
+
+  /// Today's review capacity, from the last `review_queue`, `reviews` or `review`; null until read
+  /// (or from an engine before M10).
+  ReviewCapacity? capacity;
+
+  /// The B-gate decisions of today (`list_reviews`), newest first; null until read.
+  List<ReviewRecord>? reviewsToday;
+
+  /// The brick open in the review queue, and each opened review (`get_review`), by brick.
+  String? reviewing;
+  final reviews = <String, ReviewMessage>{};
+
+  /// Each run's report and metrics (`get_run_report`), by run.
+  final reports = <String, RunReportMessage>{};
+
+  /// Each run's G4 as the last `delivery` message or run said it, by run.
+  final deliveries = <String, RunDelivery>{};
+
+  /// The delivery step each run is in now (`step_started`), until it ends.
+  final deliveryRunning = <String, String>{};
+
+  /// The review minutes of each decided gate, by `brick/gate`.
+  final gateReviews = <String, GateReview>{};
+
   bool _disposed = false;
 
   /// A command on [brick] is on its way.
@@ -179,6 +223,18 @@ class ExecutionModel extends ChangeNotifier {
       previewPlan();
       return;
     }
+    if (brick == reviewQueueKey) {
+      loadQueue();
+      loadReviews();
+      final open = reviewing;
+      if (open != null && (queue?.any((i) => i.brick == open) ?? false)) openReview(open);
+      return;
+    }
+    if (brick == runReportKey) {
+      loadReport();
+      loadDelivery();
+      return;
+    }
     loadBrick(brick);
     if (run?.brick(brick) == null) {
       // Not in the run on screen: whether it can start, and what it would do.
@@ -201,6 +257,7 @@ class ExecutionModel extends ChangeNotifier {
         runs = items;
       case ReviewQueueMessage(:final items):
         queue = items;
+        capacity = m.capacity ?? capacity;
       case RunPreflightMessage():
         preflights[m.brick] = m;
       case BrickStateMessage():
@@ -242,6 +299,16 @@ class ExecutionModel extends ChangeNotifier {
         _wavesFor(m.run)?.graph = m;
       case RunJournalMessage():
         _wavesFor(m.run)?.journal = m;
+      case DeliveryMessage():
+        _applyDelivery(m);
+      case RunReportMessage():
+        reports[m.run.isEmpty ? (run?.id ?? '') : m.run] = m;
+      case ReviewMessage():
+        reviews[m.brick.brick] = m;
+        capacity = m.capacity ?? capacity;
+      case ReviewsMessage():
+        reviewsToday = m.items;
+        capacity = m.capacity ?? capacity;
       case ErrorMessage(:final req?) when _queued.containsKey(req):
         // The host refused a queued command: say so on its brick and read the run again.
         results[_queued.remove(req)!] = ExecutionResult(error: m.message, code: m.code);
@@ -268,7 +335,8 @@ class ExecutionModel extends ChangeNotifier {
     RunFailureMessage(:final run, :final liveSeq) ||
     RunDecisionMessage(:final run, :final liveSeq) ||
     RunRecoveredMessage(:final run, :final liveSeq) ||
-    RunSendBackMessage(:final run, :final liveSeq) => (run, liveSeq),
+    RunSendBackMessage(:final run, :final liveSeq) ||
+    DeliveryMessage(:final run, :final liveSeq) => (run, liveSeq),
     _ => ('', null),
   };
 
@@ -428,7 +496,38 @@ class ExecutionModel extends ChangeNotifier {
     supported = true;
     if (m.change == 'waiting' || m.change == 'finished' || m.change == 'stopped') loadQueue();
     if (m.change == 'finished' || m.change == 'stopped') loadGraph();
+    // A run that ended has its metrics and report written.
+    if (m.change == 'finished' || m.change == 'stopped') loadReport(run: run!.id);
+    _keepDelivery(run!);
     _attachIfLive();
+  }
+
+  /// Keeps what [r] says of its G4.
+  void _keepDelivery(ExecutionRun r) {
+    final d = r.delivery;
+    if (d != null) deliveries[r.id] = d;
+  }
+
+  void _applyDelivery(DeliveryMessage m) {
+    final cur = run;
+    final id = m.run.isEmpty ? (cur?.id ?? '') : m.run;
+    if (id.isEmpty) return;
+    // `step_started` names the step beginning; any other change ends it.
+    if (m.change == 'step_started' && m.step != null) {
+      deliveryRunning[id] = m.step!.step;
+    } else {
+      deliveryRunning.remove(id);
+    }
+    // A pushed change without the object keeps the one known.
+    final d = m.delivery ?? (m.change != null && m.change != 'opened' ? deliveries[id] : null);
+    d == null ? deliveries.remove(id) : deliveries[id] = d;
+    if (cur != null && cur.id == id) run = cur.withDelivery(d);
+    if (d != null && m.change == 'opened' && d.decidable) onDelivery?.call(id, d);
+    // The report is written again with how the run was delivered; prune changed the branches.
+    if (m.change == 'delivered') {
+      loadReport(run: id);
+      loadGraph();
+    }
   }
 
   /// Attaches to the run on screen when it is a waves run still going and this app isn't attached:
@@ -462,6 +561,8 @@ class ExecutionModel extends ChangeNotifier {
   }
 
   void _applyGate(BrickGateMessage m) {
+    if (m.review case final r?) gateReviews['${m.brick}/${m.gate.gate}'] = r;
+    if (!m.gate.awaiting && reviewsToday != null) loadReviews();
     final cur = run;
     if (cur != null && (m.run.isEmpty || cur.id == m.run)) {
       final b = cur.brick(m.brick) ?? BrickRun(brick: m.brick);
@@ -483,6 +584,17 @@ class ExecutionModel extends ChangeNotifier {
     if (!loaded) return;
     // An attached waves run hears of its changes live.
     if ((waves?.attached ?? false) && e.payload['run'] == waves!.run) return;
+    final runId = e.payload['run'] is String ? e.payload['run'] as String : null;
+    if (k == 'run.reflected') loadReport(run: runId);
+    if (k.startsWith('delivery.') || (k.startsWith('gate.') && e.payload['gate'] == 'G4')) {
+      loadDelivery(run: runId);
+      return;
+    }
+    if (k == 'review.recorded') {
+      loadQueue();
+      if (reviewsToday != null) loadReviews();
+      return;
+    }
     if (k.startsWith('run.') || k == 'brick.merged' || (k.startsWith('gate.') && e.payload['gate'] == 'B')) {
       load();
     }
@@ -497,6 +609,7 @@ class ExecutionModel extends ChangeNotifier {
       case RunMessage():
         final cur = run;
         run = cur != null && r.run != null && cur.id == r.run!.id && r.raw != null ? cur.mergedWith(r.raw!) : r.run;
+        if (run case final got?) _keepDelivery(got);
         loaded = true;
         loadError = null;
         supported = true;
@@ -530,9 +643,75 @@ class ExecutionModel extends ChangeNotifier {
     final r = await _request(EngineCommand.listReviewQueue(), _timeout);
     if (r is ReviewQueueMessage) {
       queue = r.items;
+      capacity = r.capacity ?? capacity;
       _notify();
     }
   }
+
+  /// Reads the B-gate decisions of today (UTC), with today's capacity.
+  Future<void> loadReviews() async {
+    final r = await _request(
+      EngineCommand.listReviews(day: capacity?.day.isNotEmpty ?? false ? capacity!.day : utcDay()),
+      _timeout,
+    );
+    if (r is ReviewsMessage) {
+      reviewsToday = r.items;
+      capacity = r.capacity ?? capacity;
+      _notify();
+    }
+  }
+
+  /// Opens [brick]'s review in the review queue: its gate, contract, evidence, diff and today's
+  /// capacity. The engine counts the review's minutes from the first time it is opened.
+  Future<void> openReview(String brick) async {
+    reviewing = brick;
+    _notify();
+    final item = queue?.where((i) => i.brick == brick).firstOrNull;
+    final r = await _request(EngineCommand.getReview(brick, run: item?.run), _timeout);
+    switch (r) {
+      case ReviewMessage():
+        reviews[brick] = r;
+        capacity = r.capacity ?? capacity;
+        results.remove(brick);
+      case ErrorMessage(:final message, :final code):
+        results[brick] = ExecutionResult(error: message, code: code);
+      default:
+        break;
+    }
+    _notify();
+  }
+
+  /// Reads [run]'s metrics and report (the run on screen when null).
+  Future<void> loadReport({String? run}) async {
+    final id = run ?? this.run?.id;
+    final r = await _request(EngineCommand.getRunReport(run: id), _timeout);
+    if (r is RunReportMessage) {
+      reports[r.run.isEmpty ? (id ?? '') : r.run] = r;
+      _notify();
+    }
+  }
+
+  /// Reads [run]'s G4 (the run on screen when null).
+  Future<void> loadDelivery({String? run}) async {
+    final id = run ?? this.run?.id;
+    final r = await _request(EngineCommand.getDelivery(run: id), _timeout);
+    if (r is DeliveryMessage) apply(r);
+  }
+
+  /// The report of the run on screen, if read.
+  RunReportMessage? get report => run == null ? null : reports[run!.id];
+
+  /// The G4 of the run on screen: the last `delivery` message, else the run's own.
+  RunDelivery? get delivery => run == null ? null : (deliveries[run!.id] ?? run!.delivery);
+
+  /// The delivery step of the run on screen that has begun and not ended, if any.
+  String? get deliveryStep {
+    final d = delivery;
+    return d == null || !d.delivering ? null : deliveryRunning[run!.id];
+  }
+
+  /// The review minutes of [brick]'s decided [gate], when the engine said.
+  GateReview? gateReviewOf(String brick, String gate) => gateReviews['$brick/$gate'];
 
   /// Reads [brick]'s run, contract, assignment, checks, review and report.
   Future<void> loadBrick(String brick) async {
@@ -623,7 +802,12 @@ class ExecutionModel extends ChangeNotifier {
   /// The run on screen when [brick] is in it; otherwise the engine picks the newest run with it.
   String? _runOf(String brick) => run?.brick(brick) == null ? null : run?.id;
 
-  Future<ExecutionResult> _act(String brick, EngineCommand c, {bool reload = false}) async {
+  Future<ExecutionResult> _act(
+    String brick,
+    EngineCommand c, {
+    bool reload = false,
+    bool reloadDelivery = false,
+  }) async {
     if (!_busy.add(brick)) return const ExecutionResult(error: 'busy', code: 'busy');
     results.remove(brick);
     _notify();
@@ -637,8 +821,12 @@ class ExecutionModel extends ChangeNotifier {
     if (r case OkMessage(queued: true, :final req?)) _queued[req] = brick;
     if (!result.ok) results[brick] = result;
     _notify();
-    // A gate or brick that moved on elsewhere is read again.
-    if (result.conflict || (result.ok && reload)) await load();
+    // A gate or brick that moved on elsewhere is read again; so is a G4 that moved on.
+    if (reloadDelivery && result.conflict) {
+      await loadDelivery();
+    } else if (result.conflict || (result.ok && reload)) {
+      await load();
+    }
     return result;
   }
 
@@ -703,8 +891,17 @@ class ExecutionModel extends ChangeNotifier {
     return r;
   }
 
-  /// Decides [brick]'s B-gate [gate]: `approve`, `send_back` (with [comment]) or `cancel`.
-  Future<ExecutionResult> decide(String brick, String gate, String decision, {String? comment}) => _act(
+  /// Decides [brick]'s B-gate [gate]: `approve`, `send_back` (with [comment]) or `cancel`;
+  /// [minutes] is what the person says the review took (else the engine measures it). [run] is the
+  /// brick's run when it isn't the run on screen (a review queue item of another run).
+  Future<ExecutionResult> decide(
+    String brick,
+    String gate,
+    String decision, {
+    String? comment,
+    int? minutes,
+    String? run,
+  }) => _act(
     brick,
     EngineCommand.decideBrickGate(
       brick,
@@ -712,9 +909,29 @@ class ExecutionModel extends ChangeNotifier {
       decision: decision,
       comment: comment,
       by: localPerson,
-      run: _runOf(brick),
+      run: run ?? _runOf(brick),
+      minutes: minutes,
     ),
   );
+
+  /// A person's decision at the run's G4: `pr` (with an optional [title] and [draft]), `merge` or
+  /// `hold`. The engine sends `delivery` messages as it delivers.
+  Future<ExecutionResult> deliver(String decision, {String? title, bool? draft, String? comment}) {
+    final cur = run;
+    if (cur == null) return Future.value(const ExecutionResult(error: 'no run'));
+    return _act(
+      deliveryKey(cur.id),
+      EngineCommand.decideDelivery(
+        decision,
+        run: cur.id,
+        title: title,
+        draft: draft,
+        comment: comment,
+        by: localPerson,
+      ),
+      reloadDelivery: true,
+    );
+  }
 
   /// Sends blocked [brick] back to the builder with [note].
   Future<ExecutionResult> sendBack(String brick, String note) =>

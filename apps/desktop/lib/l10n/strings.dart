@@ -2590,6 +2590,7 @@ class S {
       _('Built by $builder · reviewed by $reviewer', 'بناها $builder · راجعها $reviewer');
   String brickGateTitle(String gate) => switch (gate) {
     'approve_before' => _('Approve before the build', 'الاعتماد قبل البناء'),
+    'approve_after' => _('Approve the outcome', 'اعتماد النتيجة'),
     _ => _('Review the brick', 'مراجعة اللبنة'),
   };
   String brickGateStatus(String st) => switch (st) {
@@ -2677,9 +2678,17 @@ class S {
   String get contextCut => _('Cut from the context to fit', 'حُذف من السياق ليتسع');
   String get openInRun => _('Open in Run', 'فتح في التنفيذ');
   String get buildThisBrick => _('Build this brick', 'بناء هذه اللبنة');
-  String alertBrickGate(String brick, String gate) => gate == 'approve_before'
-      ? _('Brick $brick waits for your approval before it is built', 'اللبنة $brick تنتظر اعتمادك قبل بنائها')
-      : _('Brick $brick waits for your review', 'اللبنة $brick تنتظر مراجعتك');
+  String alertBrickGate(String brick, String gate) => switch (gate) {
+    'approve_before' => _(
+      'Brick $brick waits for your approval before it is built',
+      'اللبنة $brick تنتظر اعتمادك قبل بنائها',
+    ),
+    'approve_after' => _(
+      'Brick $brick is merged into the run branch and waits for your approval',
+      'دُمجت اللبنة $brick في فرع التشغيل وتنتظر اعتمادك',
+    ),
+    _ => _('Brick $brick waits for your review', 'اللبنة $brick تنتظر مراجعتك'),
+  };
   String get reviewBrick => _('Review the brick', 'مراجعة اللبنة');
   String waitingSince(String ago) => _('Waiting $ago', 'تنتظر $ago');
   String reviewMinutes(int min) => _('$min min review', '$min د مراجعة');
@@ -2921,4 +2930,226 @@ class S {
     _ => _('Paused by you', 'أوقفتَه مؤقتًا'),
   };
   String get boardSentBack => _('Plan revised: needs G1', 'رُوجعت الخطة: تحتاج G1');
+
+  // Delivery, review at scale and Reflection (M10)
+  String get approveOutcome => _('Approve the outcome', 'اعتماد النتيجة');
+  String get sendBackFollowUp => _('Send back for a follow-up', 'إعادتها لعمل متابعة');
+  String approveAfterLead(String branch, String sha) => sha.isEmpty
+      ? _(
+          'It is merged into $branch. Bricks that depend on it wait for your approval, and the run can\'t be delivered before it.',
+          'دُمجت في $branch. تنتظر اللبنات المعتمدة عليها اعتمادك، ولا يُسلَّم التشغيل قبله.',
+        )
+      : _(
+          'It is merged into $branch as $sha. Bricks that depend on it wait for your approval, and the run can\'t be delivered before it.',
+          'دُمجت في $branch بالإيداع $sha. تنتظر اللبنات المعتمدة عليها اعتمادك، ولا يُسلَّم التشغيل قبله.',
+        );
+  String get approveAfterSendBackLead => _(
+    'Sending it back counts as an escape. The next attempt continues from the brick branch, so its diff is only the follow-up; it is verified, merged and waits for you again.',
+    'تُحسب الإعادة تسرّبًا. تكمل المحاولة التالية من فرع اللبنة، فلا يحوي فرقها إلا المتابعة؛ ثم تُتحقق وتُدمج وتنتظرك من جديد.',
+  );
+  String get reviewMinutesField => _('Minutes this review took (optional)', 'دقائق هذه المراجعة (اختياري)');
+  String get reviewMinutesHint => _(
+    'Leave it empty and NASAQ counts from when you opened the review.',
+    'اتركه فارغًا ويحسب نسق الدقائق من لحظة فتحك المراجعة.',
+  );
+  String get minutesRange => _('Between 1 and 600 minutes', 'بين 1 و600 دقيقة');
+  String minutesShort(int n) => _('$n min', '$n د');
+  String reviewTook(int minutes, String source) =>
+      source.isEmpty ? minutesShort(minutes) : _('$minutes min ($source)', '$minutes د ($source)');
+  String minutesSource(String src) => switch (src) {
+    'reported' => _('as you said', 'كما ذكرت'),
+    'measured' => _('measured', 'مقيسة'),
+    'estimate' => _('the estimate', 'حسب التقدير'),
+    _ => src,
+  };
+  String estimateMinutes(int n) => _('estimate $n min', 'التقدير $n د');
+  String get notFitsToday => _('Doesn\'t fit today', 'لا تتسع اليوم');
+  String mergedAs(String sha) => _('merged as $sha', 'دُمجت بالإيداع $sha');
+  String alertDelivery(String run) => _('$run is done and waits for you to deliver it', 'اكتمل $run وينتظر أن تسلّمه');
+  String get openDelivery => _('Open delivery', 'فتح التسليم');
+
+  // The review queue
+  String get reviewQueueTitle => _('Review queue', 'قائمة المراجعة');
+  String get openReviewQueue => _('Open the review queue', 'فتح قائمة المراجعة');
+  String get reviewQueueLead => _(
+    'Bricks waiting for a person across runs, oldest first. Your review minutes count against today\'s allowance, and Al-Munassiq paces new bricks to fit it.',
+    'اللبنات التي تنتظر شخصًا في كل التشغيلات، الأقدم أولًا. تُحسب دقائق مراجعتك من حصة اليوم، ويضبط المنسِّق بدء اللبنات الجديدة لتتسع لها.',
+  );
+  String minutesLeftToday(int n) => _('$n min left today', 'بقي $n د اليوم');
+  String get capacityOver => _(
+    'More waits for you than fits today: new bricks that need a review are held back.',
+    'ما ينتظرك أكثر مما يتسع اليوم: تؤجَّل اللبنات الجديدة التي تحتاج مراجعة.',
+  );
+  String capacityDay(String day) => _('Counted for $day (UTC)', 'محسوبة ليوم $day (UTC)');
+  String get capacityUnknown =>
+      _('This engine doesn\'t count review minutes yet.', 'هذا المحرك لا يحسب دقائق المراجعة بعد.');
+  String get noReviewTimeToday =>
+      _('No review time today (minutes_per_day = 0)', 'لا وقت للمراجعة اليوم (minutes_per_day = 0)');
+  String get selectReview => _('Select a brick to open its review.', 'اختر لبنة لتفتح مراجعتها.');
+  String get decidedToday => _('Decided today', 'قرارات اليوم');
+  String get noDecisionsToday => _('No review decided today yet.', 'لم تُحسم أي مراجعة اليوم بعد.');
+  String reviewOpenedAt(String ago) =>
+      _('You opened it $ago: its minutes count from then', 'فتحتها $ago: تُحسب دقائقها منذئذ');
+  String get deliverableTitle => _('What it delivers', 'ما تسلّمه');
+  String get acceptanceTitle => _('Acceptance', 'معايير القبول');
+  String get openTheBrick => _('Open the brick', 'فتح اللبنة');
+  String get theRunBranch => _('the run branch', 'فرع التشغيل');
+  String reviewDecided(String status) => _('This gate is decided: $status.', 'حُسمت هذه البوابة: $status.');
+  String get reviewerVerdictTitle => _('Al-Mudaqqiq\'s verdict', 'حكم المدقِّق');
+  String waitedFor(String time) => _('waited $time', 'انتظرت $time');
+
+  // G4 Delivery
+  String get reportAndDelivery => _('Report and delivery', 'التقرير والتسليم');
+  String deliveryTitle(String run) => _('Deliver $run', 'تسليم $run');
+  String get g4Label => _('G4 Delivery', 'G4 التسليم');
+  String deliveryStatus(String st) => switch (st) {
+    'awaiting' => _('Waiting for you', 'بانتظارك'),
+    'held' => _('Held', 'معلَّق'),
+    'delivering' => _('Delivering', 'قيد التسليم'),
+    'delivered' => _('Delivered', 'سُلِّم'),
+    'conflict' => _('Conflict', 'تعارض'),
+    'failed' => _('Failed', 'فشل'),
+    _ => st,
+  };
+  String noDelivery(String status) => _(
+    'The run ended ${runStatus(status).toLowerCase()}, so it has no delivery. Retry or skip its bricks first.',
+    'انتهى التشغيل بحالة «${runStatus(status)}»، فلا تسليم له. أعد محاولة لبناته أو أخرجها أولًا.',
+  );
+  String get deliveryNotYet => _('Delivery opens once every brick is done.', 'يُفتح التسليم حين تُنجز كل اللبنات.');
+  String get deliveryLead => _(
+    'Every brick is done. NASAQ brings the run branch up to date with its target, runs the project checks, commits the run\'s records, then merges it or opens a pull request. It never merges a pull request.',
+    'أُنجزت كل اللبنات. يحدّث نسق فرع التشغيل من هدفه، ويشغّل فحوص المشروع، ويودِع سجلات التشغيل، ثم يدمجه أو يفتح طلب دمج. ولا يدمج طلب الدمج أبدًا.',
+  );
+  String get heldLead => _('You held it. Decide when you are ready.', 'علّقتَه. قرّر حين تكون مستعدًا.');
+  String get deliveryStepsTitle => _('Steps', 'الخطوات');
+  String get deliveryOptionsTitle => _('How to deliver', 'طريقة التسليم');
+  String deliveryMethod(String m) => switch (m) {
+    'pr' => _('Open a pull request', 'فتح طلب دمج'),
+    'merge' => _('Merge locally', 'الدمج محليًا'),
+    _ => m,
+  };
+  String deliverAction(String m, String target) => switch (m) {
+    'pr' => _('Open a pull request into $target', 'فتح طلب دمج إلى $target'),
+    _ => _('Merge into $target here', 'الدمج في $target هنا'),
+  };
+  String get holdDelivery => _('Hold for now', 'التعليق الآن');
+  String get recommendedTag => _('Recommended', 'موصى به');
+  String get unavailableTag => _('Not available', 'غير متاح');
+  String get noRemote => _('No GitHub remote', 'لا مستودع بعيد على GitHub');
+  String ghState(String gh) => switch (gh) {
+    'missing' => _('gh is not installed', 'gh غير مثبّت'),
+    'signed_out' => _('gh is not signed in', 'gh غير مسجَّل الدخول'),
+    'signed_in' => _('gh is signed in', 'gh مسجَّل الدخول'),
+    _ => gh,
+  };
+  String get prTitleLabel => _('Pull request title (optional)', 'عنوان طلب الدمج (اختياري)');
+  String prTitleHint(String run) => _('Empty: nasaq: <plan title> ($run)', 'فارغ: nasaq: <عنوان الخطة> ($run)');
+  String get draftPr => _('Open it as a draft', 'فتحه مسودة');
+  String get autoDeliveryTitle => _('Auto-delivery', 'التسليم التلقائي');
+  String autoDeliveryState(bool enabled, bool eligible) => !enabled
+      ? _('off', 'متوقف')
+      : eligible
+      ? _('on: this run qualifies', 'يعمل: هذا التشغيل مؤهل')
+      : _('on, but this run waits for you', 'يعمل، لكن هذا التشغيل ينتظرك');
+  String deliveredAutomatically(String ago) => ago.isEmpty
+      ? _('Decided by auto-delivery ([delivery] auto)', 'قرّره التسليم التلقائي ([delivery] auto)')
+      : _('Decided by auto-delivery ([delivery] auto) $ago', 'قرّره التسليم التلقائي ([delivery] auto) $ago');
+  String get deliveryCommentLabel => _('Note on this decision (optional)', 'ملاحظة على هذا القرار (اختيارية)');
+  String get deliveryCommentHint =>
+      _('Saved with the delivery, for whoever reads it later', 'تُحفظ مع التسليم لمن يقرؤه لاحقًا');
+  String get decideAgainLead => _(
+    'Deciding again starts over from the sync. The title, draft and note come from this decision.',
+    'القرار من جديد يبدأ من المزامنة. العنوان والمسودة والملاحظة تُؤخذ من هذا القرار.',
+  );
+  String deliveryDecidedBy(String by, String ago) =>
+      ago.isEmpty ? _('Decided by $by', 'قرّره $by') : _('Decided by $by $ago', 'قرّره $by $ago');
+  String deliveryConflictLead(String branch, String target) => _(
+    '$target moved, and these files conflict with $branch. Nothing else changed: resolve them on $branch, then decide again.',
+    'تغيّر $target، وتتعارض هذه الملفات مع $branch. لم يتغير شيء آخر: حُلّها على $branch ثم قرّر من جديد.',
+  );
+  String get deliveryFailedLead => _('Nothing was delivered.', 'لم يُسلَّم شيء.');
+  String deliveryFailedWith(String error) => _('Nothing was delivered: $error', 'لم يُسلَّم شيء: $error');
+  String deliveryStep(String st) => switch (st) {
+    'sync' => _('Bring up to date', 'التحديث من الهدف'),
+    'checks' => _('Project checks', 'فحوص المشروع'),
+    'records' => _('Commit the records', 'إيداع السجلات'),
+    'merge' => _('Merge', 'الدمج'),
+    'push' => _('Push', 'الدفع'),
+    'pr' => _('Open the pull request', 'فتح طلب الدمج'),
+    'prune' => _('Clean up', 'التنظيف'),
+    _ => st,
+  };
+  String deliveredPr(int? number, bool draft) {
+    final n = number == null ? '' : ' #$number';
+    return draft
+        ? _('Draft pull request$n opened', 'فُتح طلب دمج مسودة$n')
+        : _('Pull request$n opened', 'فُتح طلب الدمج$n');
+  }
+
+  String get openPr => _('Open the pull request', 'فتح طلب الدمج');
+  String get copyLink => _('Copy the link', 'نسخ الرابط');
+  String get linkCopied => _('Link copied', 'نُسخ الرابط');
+  String prKeepsBranch(String branch) => _('$branch stays for the pull request.', 'يبقى $branch من أجل طلب الدمج.');
+  String get neverMergesPr => _(
+    'NASAQ doesn\'t merge or approve the pull request, or change branch protection.',
+    'لا يدمج نسق طلب الدمج ولا يعتمده، ولا يغيّر حماية الفروع.',
+  );
+  String deliveredMerge(String target) => _('Merged into $target', 'دُمج في $target');
+  String get runBranchGone =>
+      _('The run branch was deleted: its work is in the target.', 'حُذف فرع التشغيل: عمله في الهدف الآن.');
+  String get recordsCommitted => _('Records committed', 'أُودعت السجلات');
+  String prunedLine(int worktrees, int branches) => _(
+    '$worktrees worktrees removed · $branches brick branches deleted',
+    'أُزيلت $worktrees نسخ عمل · حُذفت $branches فروع لبنات',
+  );
+  String get keptLabel => _('Kept', 'بقي');
+
+  // The run report
+  String get openRunReport => _('Open the report', 'فتح التقرير');
+  String get runReportTitle => _('Run report', 'تقرير التشغيل');
+  String get metricsTitle => _('Metrics', 'المقاييس');
+  String get reportLoading => _('Reading the report…', 'قراءة التقرير…');
+  String get reportNotYet => _('The report is written when the run ends.', 'يُكتب التقرير حين ينتهي التشغيل.');
+  String get perBrickTitle => _('Per brick', 'لكل لبنة');
+  String get brickInReport => _('In the run report', 'في تقرير التشغيل');
+  String get showReportMd => _('Show report.md', 'عرض report.md');
+  String get hideReportMd => _('Hide report.md', 'إخفاء report.md');
+  String get reportIsPrBody => _(
+    'The same report is the pull request\'s body: no secrets and no local paths.',
+    'هذا التقرير نفسه هو نص طلب الدمج: بلا أسرار ولا مسارات محلية.',
+  );
+  String get firstPassYield => _('First-pass yield', 'النجاح من أول مرة');
+  String get costVsEstimate => _('Cost vs estimate', 'التكلفة مقابل التقدير');
+  String get reviewVsEstimate => _('Review vs estimate', 'المراجعة مقابل التقدير');
+  String get escapeRate => _('Escape rate', 'نسبة التسرّب');
+  String get touchSetViolations => _('Touch-set violations', 'تجاوزات نطاق التعديل');
+  String estimateOf(String v) => _('estimate $v', 'التقدير $v');
+  String costOfEstimate(String cost, String estimate) => _('$cost of $estimate estimated', '$cost من تقدير $estimate');
+  String bricksEnded(int done, int total, int blocked, int skipped) => [
+    _('$done of $total done', '$done من $total منجزة'),
+    if (blocked > 0) _('$blocked blocked', '$blocked معلّقة'),
+    if (skipped > 0) _('$skipped skipped', '$skipped تُخطّيت'),
+  ].join(' · ');
+  String attemptsForBricks(int n) => n == 1 ? _('for 1 brick', 'للبنة واحدة') : _('for $n bricks', 'لـ $n لبنات');
+  String escapedCount(int n) => n == 1 ? _('1 defect escaped', 'تسرّب عيب واحد') : _('$n escaped', 'تسرّب $n');
+  String waitedForPeople(String time) => _('$time waiting for people', '$time في انتظار الأشخاص');
+  String runCostSplit(String builder, String verifier, String coordinator, String planner) => _(
+    'Builders $builder · reviewers $verifier · coordinator $coordinator · planner $planner',
+    'البنّاؤون $builder · المراجعون $verifier · المنسِّق $coordinator · المخطِّط $planner',
+  );
+  String brickAttempts(int n) => n == 1 ? _('1 attempt', 'محاولة واحدة') : _('$n attempts', '$n محاولات');
+  String turnsOfEstimate(int turns, int? estimate) => estimate == null
+      ? _('$turns turns', '$turns دورات')
+      : _('$turns of $estimate turns', '$turns من $estimate دورات');
+  String reviewOfEstimate(int min, int? estimate) => estimate == null
+      ? _('$min min review', '$min د مراجعة')
+      : _('$min of $estimate min review', '$min من $estimate د مراجعة');
+  String violationsCount(int n) =>
+      n == 1 ? _('1 touch-set violation', 'تجاوز واحد للنطاق') : _('$n touch-set violations', '$n تجاوزات للنطاق');
+  String get firstPassTag => _('First pass', 'من أول مرة');
+  String reworkedTimes(int n) => _('Reworked $n×', 'أُعيدت $n مرة');
+  String get escapedTag => _('Escaped', 'تسرّبت');
+  String get escalatedTag => _('Moved up a route', 'رُفعت مسارًا');
+  String get unpricedTag => _('Unpriced', 'بلا سعر');
+  String get failedOnLabel => _('Failed on', 'أخفقت على');
 }

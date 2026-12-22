@@ -17,13 +17,14 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 5/5 |
 | [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 10/10 |
 | [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 7/7 |
-| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 0/6 |
+| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 4/6 |
 | [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 0/5 |
 
 ## Needs the owner
 
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
 - **A27** Try nasaq run on a project of yours (Action, Low priority)
+- **A32** M10 delivery and Reflection choices (ADR 0026) (Review, High priority)
 
 ## F Foundations
 
@@ -237,10 +238,10 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | G4 Delivery: merge or open a PR through the GitHub Hirfa |  |
-| ⚪ to do | approve_after gates and the review queue with review-minute accounting |  |
-| ⚪ to do | Run report and metrics write-back; Al-Muwazzi routes by past results |  |
-| ⚪ to do | Meter the planner's send-back call against the run budget (A30) |  |
+| ✅ done | G4 Delivery: merge or open a PR through the GitHub Hirfa |  |
+| ✅ done | approve_after gates and the review queue with review-minute accounting |  |
+| ✅ done | Run report and metrics write-back; Al-Muwazzi routes by past results |  |
+| ✅ done | Meter the planner's send-back call against the run budget (A30) |  |
 | ⚪ to do | Benchmarks b01-b10 through the whole pipeline |  |
 | ⚪ to do | Hub, landing page and docs: all six roles available |  |
 

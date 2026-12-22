@@ -139,9 +139,11 @@ pub fn pending_review(run: &Run, q: &Queue) -> u32 {
     run.bricks
         .iter()
         .filter(|b| {
-            let open = b
-                .gate(GateKind::Review)
-                .is_some_and(|g| matches!(g.status, GateStatus::Pending | GateStatus::Awaiting | GateStatus::SentBack));
+            // A gate where a person looks at the work (`review`, `approve_after`) still to be decided.
+            let open = b.gates.iter().any(|g| {
+                g.gate.reviews_work()
+                    && matches!(g.status, GateStatus::Pending | GateStatus::Awaiting | GateStatus::SentBack)
+            });
             open && (in_flight(b.state) || b.state == BrickState::InReview)
         })
         .map(|b| q.get(&b.brick).map_or(0, |i| i.review_min))
@@ -184,7 +186,7 @@ pub fn check(run: &Run, q: &Queue, lim: &Limits, code: &str) -> Result<(), Hold>
             return Err(Hold::Overlap(other.brick.clone()));
         }
     }
-    if b.gate(GateKind::Review).is_some() && item.review_min > 0 {
+    if b.reviewed_by_person() && item.review_min > 0 {
         let pending = pending_review(run, q);
         let left = lim.minutes_per_day.saturating_sub(lim.reviewed_today);
         // A brick larger than a day still runs when nothing else waits for a person.
@@ -312,6 +314,7 @@ mod tests {
                 status: GateStatus::Pending,
                 source: GateSource::Plan,
                 reason: None,
+                opened_unix: None,
                 decisions: vec![],
             });
         }
@@ -328,6 +331,7 @@ mod tests {
             status: GateStatus::Awaiting,
             source: GateSource::Plan,
             reason: None,
+            opened_unix: None,
             decisions: vec![],
         });
         assert_eq!(check(&run, &q, &lim(3), "1.1"), Err(Hold::Gate));

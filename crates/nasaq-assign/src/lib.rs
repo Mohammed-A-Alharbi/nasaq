@@ -3,7 +3,8 @@
 //! per brick ([`assign`]), deterministic waves ([`waves`]), the coordinator, the budget with
 //! cheaper options when it is over ([`budget`]), and the requirements for Stage 3. Later runs assign
 //! only stale bricks ([`stale`]); every other assignment is kept byte for byte. Pins, re-assignment
-//! and budget options are edits ([`edit`]); gate G2 is in [`gate`].
+//! and budget options are edits ([`edit`]); gate G2 is in [`gate`]. Past runs' results
+//! ([`history`]) start bricks like ones that failed on a route one route up.
 //!
 //! Everything here is code. The one model call (the `muwazzi` role reviewing the scores) is behind
 //! [`Reviewer`]; the application resolves the role's binding and calls it. The model pool and the
@@ -16,6 +17,7 @@ pub mod diff;
 pub mod difficulty;
 pub mod edit;
 pub mod gate;
+pub mod history;
 pub mod inputs;
 pub mod matching;
 pub mod model;

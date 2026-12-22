@@ -252,14 +252,17 @@ enum Command {
     /// Build the plan with Al-Munassiq: bricks in waves, several builders at once, each in its own
     /// Git worktree, verified by Al-Mudaqqiq and merged into the run branch in order (`nasaq run`,
     /// `--bricks`); or one brick (`nasaq run <brick>`). `status`, `list`, `pause`, `resume`,
-    /// `stop`, `attach`, `budget` and `journal` for runs.
+    /// `stop`, `attach`, `budget`, `journal` and `report` for runs.
     Run(exec::cli::RunArgs),
     /// A brick in its run: show it, retry a blocked one, or skip it.
     #[command(subcommand)]
     Brick(exec::cli::BrickCmd),
-    /// The bricks waiting for you; a brick's evidence; approve it (merged into the run branch) or
-    /// send it back with a note.
+    /// The bricks waiting for you and today's review minutes; a brick's diff and evidence;
+    /// approve it or send it back with a note.
     Review(exec::cli::ReviewArgs),
+    /// G4: deliver a finished run, by a pull request (with a GitHub remote and `gh` signed in) or
+    /// a local merge into its target; without a choice, shows the report and the options.
+    Deliver(exec::cli::DeliverArgs),
     /// Show what happened in this folder: requests, tool steps, approvals.
     Events {
         /// How many recent events to show.
@@ -706,6 +709,7 @@ async fn run() -> Result<()> {
         Some(Command::Run(args)) => Box::pin(exec::cli::run_cmd(&http, args)).await,
         Some(Command::Brick(cmd)) => Box::pin(exec::cli::brick_cmd(&http, cmd)).await,
         Some(Command::Review(args)) => Box::pin(exec::cli::review_cmd(&http, args)).await,
+        Some(Command::Deliver(args)) => Box::pin(exec::cli::deliver_cmd(&http, args)).await,
         Some(Command::Events { last, follow, json }) => events(last, follow, json),
         Some(Command::Doctor) => doctor(),
         Some(Command::Setup { json, lang }) => {

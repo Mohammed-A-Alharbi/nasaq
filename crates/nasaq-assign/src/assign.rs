@@ -196,9 +196,14 @@ fn assign_brick(
     let m = matching::matched(b, inp.catalog);
     let mut problems = m.unassignable.clone();
     let rules = Rules { floor: floor(b.risk), vision: m.needs.contains("vision"), local_only: settings.local_only };
-    let tier = difficulty::tier(diff.score);
+    let mut tier = difficulty::tier(diff.score);
     let mut warnings = Vec::new();
     let mut reasons = vec![format!("difficulty {}: {}", diff.score, TIERS[tier])];
+    // Past results (pipeline.md §9.4): bricks like ones that failed on this route start one up.
+    if let Some(r) = crate::history::raise(b, tier.max(rules.floor), &inp.facts.history) {
+        tier = r.tier;
+        reasons.push(r.reason);
+    }
     let mut human = false;
     let mut chosen: Option<(Option<String>, Option<String>)> = None;
     if let Some(p) = pin {

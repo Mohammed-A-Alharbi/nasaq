@@ -23,7 +23,7 @@ the evidence pack. `nasaq-banna` holds runs, Git, the context pack, the build at
 and the event log come from the app through `ExecHost`, as earlier stages do.
 
 **Storage.** The run is `.nasaq/runs/RUN-NNNN/run.yaml` (schema `run_state: 1`); a run id is taken by
-creating its folder. Each brick's execution status is mirrored to `.nasaq/runs/bricks.yaml`
+creating its folder. Each brick's execution status is mirrored to `.nasaq/runs/bricks.yaml` (moved to `.nasaq/local/bricks.yaml` by ADR 0026)
 (`brick_states: 1`), which `nasaq-mimar` lays over the plan whenever it loads it: the plan shows
 `dispatched` … `done`, E09 sees bricks in flight, and no revision is written per transition. The
 evidence pack is `.nasaq/evidence/<brick>/` (`evidence: 1`, `diff.patch` cut at 512 KB, a

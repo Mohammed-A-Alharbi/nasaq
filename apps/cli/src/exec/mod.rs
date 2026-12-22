@@ -265,13 +265,13 @@ impl nasaq_munassiq::CoordHost for AppExec {
         root: &'a Path,
         instruction: String,
         nodes: Vec<String>,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<nasaq_munassiq::Planned, String>> {
         Box::pin(async move {
             let model = crate::plan::RoleModel::new(&self.http);
             let record = crate::plan::recorder(root);
             nasaq_planner::propose::propose(root, &model, &instruction, &nodes, &record)
                 .await
-                .map(|p| p.id)
+                .map(|p| nasaq_munassiq::Planned { id: p.id, model: p.model, cost_usd: p.cost_usd })
                 .map_err(|e| e.to_string())
         })
     }

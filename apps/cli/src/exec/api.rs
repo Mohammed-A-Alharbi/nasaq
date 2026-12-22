@@ -1,8 +1,9 @@
 //! The engine protocol's execution commands (docs/plan/engine-protocol.md, "Execution"):
 //! `run_start`, `get_run`, `run_status`, `list_runs`, `run_stop`, `get_brick_run`,
 //! `decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick`, `approve_build_step`,
-//! `get_evidence` and `list_review_queue`. Reads work at any time; what builds takes the
-//! execution slot (one brick at a time per engine).
+//! `get_evidence` and `list_review_queue`; M10's `get_delivery`, `decide_delivery`,
+//! `get_run_report`, `get_review` and `list_reviews`. Reads work at any time; what builds takes
+//! the execution slot (one brick at a time per engine).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -147,9 +148,10 @@ fn decide(env: &Env, cmd: &Value, req: &Value) -> Result<Value> {
         return Ok(Value::Null);
     };
     let Some(gate) = GateKind::parse(gate) else {
-        error(env.emit, req, "failed", "`gate` is approve_before or review");
+        error(env.emit, req, "failed", "`gate` is approve_before, review or approve_after");
         return Ok(Value::Null);
     };
+    let minutes = cmd["minutes"].as_u64().map(|m| m.clamp(1, 600) as u32);
     let (exec, emit, req, cont) = (exec(env), env.emit, req.clone(), cmd["continue"].as_bool() != Some(false));
     let (brick, decision, comment, who, run) = (
         brick.to_string(),
@@ -168,6 +170,7 @@ fn decide(env: &Env, cmd: &Value, req: &Value) -> Result<Value> {
             by: &who,
             run: run.as_deref(),
             req: if req.is_null() { None } else { req.as_str() },
+            minutes,
         };
         match exec.decide_gate(&d).await {
             Ok((r, more)) if more && cont => {
@@ -210,6 +213,74 @@ fn person(env: &Env, kind: &str, cmd: &Value, req: &Value) -> Result<Value> {
                 }
             }
             Err(e) => exec_error(emit, &req, &e),
+        }
+    });
+    Ok(Value::Null)
+}
+
+fn pick_run(exec: &Exec, id: Option<&str>) -> Result<nasaq_banna::Run, ExecError> {
+    match id {
+        Some(id) => exec.store().load(id),
+        None => exec.store().latest()?.ok_or_else(|| ExecError::NoRun("(none)".into())),
+    }
+}
+
+/// `decide_delivery`: `hold` at once; `pr` and `merge` in the background, as `delivery` messages.
+fn deliver(env: &Env, cmd: &Value, req: &Value) -> Result<Value> {
+    let Some(decision) = str_of(cmd, "decision").map(String::from) else {
+        error(env.emit, req, "failed", "`decide_delivery` needs `decision` (pr, merge or hold)");
+        return Ok(Value::Null);
+    };
+    let exec = exec(env);
+    let run = match pick_run(&exec, str_of(cmd, "run")) {
+        Ok(r) => r.id,
+        Err(e) => {
+            exec_error(env.emit, req, &e);
+            return Ok(Value::Null);
+        }
+    };
+    let d = nasaq_banna::deliver::Decision {
+        run: Some(run.clone()),
+        decision,
+        by: by(cmd),
+        title: str_of(cmd, "title").map(String::from),
+        draft: cmd["draft"].as_bool(),
+        comment: cmd["comment"].as_str().unwrap_or("").to_string(),
+    };
+    let (emit, req) = (env.emit, req.clone());
+    tokio::spawn(async move {
+        // Checked first so the reply comes before the delivery's messages.
+        let check = exec.store().load(&run).map_err(|e| e.to_string());
+        let early = match &check {
+            Ok(r) => match &r.delivery {
+                None => Some(ExecError::Conflict(format!(
+                    "{} is {}: only a run that ended done is delivered",
+                    r.id,
+                    r.status.name()
+                ))),
+                Some(_) if !nasaq_banna::by_person(&d.by) => {
+                    Some(ExecError::NotAllowed(format!("only a person decides G4 (`user:<name>`), not `{}`", d.by)))
+                }
+                Some(x) if !matches!(x.status.as_str(), "awaiting" | "held" | "conflict" | "failed") => {
+                    Some(ExecError::Conflict(format!("{}'s delivery is {}", r.id, x.status)))
+                }
+                Some(x) if d.decision != "hold" && !x.options.iter().any(|o| o.available && o.method == d.decision) => {
+                    Some(ExecError::Failed(match x.options.iter().find(|o| o.method == d.decision) {
+                        Some(o) => format!("`{}` isn't available: {}", d.decision, o.reason),
+                        None => format!("unknown decision `{}` (pr, merge, hold)", d.decision),
+                    }))
+                }
+                Some(_) => None,
+            },
+            Err(e) => Some(ExecError::Failed(e.clone())),
+        };
+        if let Some(e) = early {
+            exec_error(emit, &req, &e);
+            return;
+        }
+        emit(tagged(json!({ "type": "ok", "run": run }), &req));
+        if let Err(e) = nasaq_banna::deliver::decide(&exec, &d).await {
+            error(emit, &Value::Null, e.code(), format!("{run}: {e}"));
         }
     });
     Ok(Value::Null)
@@ -307,7 +378,51 @@ pub fn handle(env: &Env, cmd: &Value) -> Option<Result<Value>> {
                 Ok(v)
             }
         },
-        "list_review_queue" => Ok(json!({ "type": "review_queue", "items": exec(env).review_queue() })),
+        "list_review_queue" => {
+            let exec = exec(env);
+            Ok(json!({ "type": "review_queue", "items": exec.review_queue(), "capacity": exec.capacity() }))
+        }
+        "get_delivery" => match pick_run(&exec(env), str_of(cmd, "run")) {
+            Ok(r) => Ok(json!({ "type": "delivery", "run": r.id, "delivery": r.delivery })),
+            Err(e) => {
+                exec_error(env.emit, req, &e);
+                Ok(Value::Null)
+            }
+        },
+        "decide_delivery" => deliver(env, cmd, req),
+        "get_run_report" => match pick_run(&exec(env), str_of(cmd, "run")) {
+            Ok(r) => Ok(json!({
+                "type": "run_report", "run": r.id, "metrics": nasaq_banna::report::load(env.root, &r.id),
+                "markdown": nasaq_banna::report::markdown_of(env.root, &r.id), "path": nasaq_banna::report::report_rel(&r.id),
+            })),
+            Err(e) => {
+                exec_error(env.emit, req, &e);
+                Ok(Value::Null)
+            }
+        },
+        "get_review" => match str_of(cmd, "brick") {
+            None => Err(anyhow::anyhow!("`get_review` needs `brick`")),
+            Some(b) => match exec(env).review_view(b, str_of(cmd, "run")) {
+                Ok(mut v) => {
+                    v["type"] = json!("review");
+                    Ok(v)
+                }
+                Err(e) => {
+                    exec_error(env.emit, req, &e);
+                    Ok(Value::Null)
+                }
+            },
+        },
+        "list_reviews" => {
+            let exec = exec(env);
+            let day = str_of(cmd, "day");
+            let limit = cmd["limit"].as_u64().unwrap_or(200) as usize;
+            let mut items = nasaq_banna::reviews::load(env.root).items;
+            items.retain(|r| day.is_none_or(|d| nasaq_banna::reviews::day(r.decided_unix) == d));
+            items.reverse();
+            items.truncate(limit);
+            Ok(json!({ "type": "reviews", "items": items, "capacity": exec.capacity() }))
+        }
         _ => return None,
     })
 }

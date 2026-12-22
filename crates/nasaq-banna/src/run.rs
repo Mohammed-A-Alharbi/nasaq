@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! .nasaq/runs/RUN-0001/run.yaml            the run: snapshot, status, every brick's state (committed)
-//! .nasaq/runs/bricks.yaml                  each brick's execution status, read by the plan (nasaq-mimar)
+//! .nasaq/local/bricks.yaml                 each brick's execution status, read by the plan (nasaq-mimar)
 //! .nasaq/local/runs/RUN-0001/journal.jsonl every activity before and after (not committed)
 //! .nasaq/local/runs/RUN-0001/stop          asks the run to stop, from any process
 //! .nasaq/local/runs/RUN-0001/lock          the process advancing the run (its pid)
@@ -153,6 +153,8 @@ pub struct Verifier {
 pub enum GateKind {
     ApproveBefore,
     Review,
+    /// After the merge into the run branch, before the brick is done (M10).
+    ApproveAfter,
 }
 
 impl GateKind {
@@ -161,16 +163,23 @@ impl GateKind {
         match self {
             Self::ApproveBefore => "approve_before",
             Self::Review => "review",
+            Self::ApproveAfter => "approve_after",
         }
     }
 
-    /// From `approve_before` or `review`.
+    /// From `approve_before`, `review` or `approve_after`.
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "approve_before" => Some(Self::ApproveBefore),
             "review" => Some(Self::Review),
+            "approve_after" => Some(Self::ApproveAfter),
             _ => None,
         }
+    }
+
+    /// A person looks at what was built (`review`, `approve_after`), so it takes review minutes.
+    pub fn reviews_work(self) -> bool {
+        matches!(self, Self::Review | Self::ApproveAfter)
     }
 }
 
@@ -208,6 +217,9 @@ pub struct GateDecision {
     #[serde(default)]
     pub comment: String,
     pub unix: u64,
+    /// The review minutes recorded for it (`.nasaq/runs/reviews.yaml`).
+    #[serde(default)]
+    pub minutes: Option<u32>,
 }
 
 /// A B-gate of a brick.
@@ -218,6 +230,9 @@ pub struct Gate {
     pub source: GateSource,
     #[serde(default)]
     pub reason: Option<String>,
+    /// When it began to wait for a person (last opened).
+    #[serde(default)]
+    pub opened_unix: Option<u64>,
     #[serde(default)]
     pub decisions: Vec<GateDecision>,
 }
@@ -321,6 +336,24 @@ pub struct BrickRun {
     /// Verification passed for the current head.
     #[serde(default)]
     pub verified: bool,
+
+    // Reflection (M10, ADR 0026).
+    /// The route of its first attempt.
+    #[serde(default)]
+    pub start_route: Option<String>,
+    /// Attempts that came back for their quality: a failed check or review, a limit, no changes, a
+    /// person's send-back (not a model outage, the budget or a conflict).
+    #[serde(default)]
+    pub reworks: u32,
+    /// Routes such an attempt ran on.
+    #[serde(default)]
+    pub failed_on: Vec<String>,
+    /// Attempts whose diff went outside the touch set.
+    #[serde(default)]
+    pub touch_violations: u32,
+    /// Sent back by a person after it was merged (at `approve_after`): a defect found after done.
+    #[serde(default)]
+    pub escaped: bool,
 }
 
 /// Whether a brick comes from the plan or was added by the coordinator.
@@ -491,6 +524,16 @@ pub struct CoordinatorUse {
     pub reason: String,
 }
 
+/// The planner's model calls in the run: send-backs (A30).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct PlannerUse {
+    pub calls: u32,
+    pub cost_usd: f64,
+    /// A call had no known price.
+    #[serde(default)]
+    pub unpriced: bool,
+}
+
 /// The process hosting a waves run.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct HostInfo {
@@ -562,6 +605,21 @@ impl BrickRun {
     pub fn awaiting(&self) -> Option<&Gate> {
         self.gates.iter().find(|g| g.status == GateStatus::Awaiting)
     }
+
+    /// Whether a person reviews what it built (a `review` or `approve_after` gate).
+    pub fn reviewed_by_person(&self) -> bool {
+        self.gates.iter().any(|g| g.gate.reviews_work())
+    }
+
+    /// An attempt came back for its quality: counted, with the route it ran on.
+    pub fn quality_failed(&mut self) {
+        self.reworks += 1;
+        if let Some(r) = self.builder.route.clone()
+            && !self.failed_on.contains(&r)
+        {
+            self.failed_on.push(r);
+        }
+    }
 }
 
 /// `run.yaml` (engine-protocol.md, "The run").
@@ -612,6 +670,13 @@ pub struct Run {
     pub send_backs: Vec<RunSendBack>,
     #[serde(default)]
     pub journal: JournalInfo,
+
+    // Delivery and Reflection (M10, ADR 0026).
+    #[serde(default)]
+    pub planner: PlannerUse,
+    /// G4: `None` until the run ends `done`.
+    #[serde(default)]
+    pub delivery: Option<crate::deliver::Delivery>,
 }
 
 impl Run {
@@ -645,10 +710,12 @@ impl Run {
         v
     }
 
-    /// Adds up the bricks' cost and the coordinator's.
+    /// Adds up the bricks' cost, the coordinator's and the planner's.
     pub fn total_cost(&mut self) {
-        self.cost_usd = self.bricks.iter().map(|b| b.used.cost_usd).sum::<f64>() + self.coordinator.cost_usd;
-        self.unpriced = self.bricks.iter().any(|b| b.used.unpriced);
+        self.cost_usd = self.bricks.iter().map(|b| b.used.cost_usd).sum::<f64>()
+            + self.coordinator.cost_usd
+            + self.planner.cost_usd;
+        self.unpriced = self.bricks.iter().any(|b| b.used.unpriced) || self.planner.unpriced;
     }
 }
 
@@ -679,9 +746,9 @@ impl RunStore {
         self.root.join(".nasaq").join("runs")
     }
 
-    /// `run.yaml` of run `id`.
+    /// `run.yaml` of run `id` (its live copy once a delivery committed it, ADR 0026).
     pub fn path(&self, id: &str) -> PathBuf {
-        self.dir().join(id).join("run.yaml")
+        nasaq_storage::record(&self.root, &format!(".nasaq/runs/{id}/run.yaml"))
     }
 
     /// `.nasaq/local/runs/<id>/` (created on first use).
@@ -691,15 +758,21 @@ impl RunStore {
 
     /// Run ids on disk, oldest first.
     pub fn ids(&self) -> Vec<String> {
-        let mut ids: Vec<String> = std::fs::read_dir(self.dir())
-            .map(|rd| {
-                rd.filter_map(Result::ok)
-                    .map(|e| e.file_name().to_string_lossy().to_string())
-                    .filter(|n| n.starts_with("RUN-") && n[4..].chars().all(|c| c.is_ascii_digit()))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let names = |dir: PathBuf| -> Vec<String> {
+            std::fs::read_dir(dir)
+                .map(|rd| {
+                    rd.filter_map(Result::ok)
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .filter(|n| n.starts_with("RUN-") && n[4..].chars().all(|c| c.is_ascii_digit()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        // A delivered run's live copy may be the only one until its records are pulled.
+        let mut ids = names(self.dir());
+        ids.extend(names(nasaq_storage::live_record(&self.root, ".nasaq/runs")));
         ids.sort();
+        ids.dedup();
         ids
     }
 

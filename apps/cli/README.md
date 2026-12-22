@@ -472,9 +472,9 @@ nasaq run 1.1.1.1 --dry-run              # the start rules, the models, limits, 
 nasaq run 1.1.1.1                        # build, verify, review; waits at a gate or merges into the run branch
 nasaq run status [RUN-0001] | list | stop [RUN-0001]
 nasaq brick show 1.1.1.1 | retry 1.1.1.1 [--note "…"] | skip 1.1.1.1 --reason "…"
-nasaq review                             # the bricks waiting for you
-nasaq review 1.1.1.1                     # its diff summary, checks, the review and cost
-nasaq review 1.1.1.1 --approve [--comment "…"]   # merged into the run branch
+nasaq review                             # the bricks waiting for you, with today's review minutes
+nasaq review 1.1.1.1                     # its diff summary, checks, the review and cost (--diff: the patch)
+nasaq review 1.1.1.1 --approve [--comment "…"] [--minutes 6]   # merged into the run branch, or done
 nasaq review 1.1.1.1 --send-back "Return 429, not 500"   # a new attempt with your note
 ```
 
@@ -541,6 +541,43 @@ max_parallel = 2     # builders at once (at most 16)
 
 [review]
 minutes_per_day = 90
+```
+
+### Delivering a run (G4) and its report
+
+When a run ends `done`, its report is written (`.nasaq/runs/RUN-NNNN/report.md` and `metrics.yaml`:
+first-pass yield, cost and review minutes against the estimates, attempts, escapes) and it waits at
+**G4** (execution.md §5, ADR 0026):
+
+```text
+nasaq run report [RUN-0003] [--json]     # the run report
+nasaq deliver [RUN-0003]                 # the report summary and the options
+nasaq deliver --pr [--title "…"] [--draft]   # push the run branch and open a pull request with the report
+nasaq deliver --merge                    # merge the run branch into its target here
+nasaq deliver --hold                     # keep it waiting
+```
+
+- **Options:** with a GitHub remote and `gh` signed in, a pull request first and a local merge
+  second; otherwise a local merge. NASAQ never force-pushes, never merges a pull request and never
+  changes branch protection.
+- **Steps:** the target is merged into the run branch if it moved (a conflict stops it with the
+  files), the project checks run, the run's records (report, evidence, reviews) are committed on the
+  run branch, then it is merged or pushed, and the run's worktrees and merged brick branches are
+  removed.
+- **`approve_after`** bricks merge into the run branch first and wait for you; sending one back is
+  counted as an escape. Your review minutes are kept in `.nasaq/local/reviews.yaml` and count
+  against `[review] minutes_per_day` per UTC day, across runs.
+- Bricks like ones that failed on their route before start one route up (Al-Muwazzi reads
+  `.nasaq/local/history.yaml`).
+- A delivered run leaves `git status` clean: its records are committed with the work, and NASAQ
+  keeps its live copies in `.nasaq/local/live/`, so pulling a merged NASAQ pull request just works.
+
+```toml
+[delivery]
+auto = false     # true: low-risk runs that passed every check and a different-model review deliver themselves
+method = "pr"    # for auto-delivery: pr or merge (default: the recommended option)
+remote = "origin"
+draft = false
 ```
 
 ## Pipeline stages

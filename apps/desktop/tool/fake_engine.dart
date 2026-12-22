@@ -60,6 +60,11 @@
 // bricks side by side and one conflicts (rebase-resolve), W2 falls back from a model that is gone,
 // the run pauses at 80 % of a $2 cap, the engine restarts in W3 and recovers the run, one brick is
 // escalated then sent back to the planner, the other waits for review (tool/fake_coordinator.dart).
+// M10 (`get_review`, `list_reviews`, `get_run_report`, `get_delivery`, `decide_delivery`): review
+// minutes against a 90-minute day, the run report, and G4 Delivery once a run ends done
+// (tool/fake_delivery.dart). FAKE_NASAQ_APPROVE_AFTER=1: 0.1.1.1 also waits at approve_after;
+// FAKE_NASAQ_NO_GH=1: gh is signed out, so only a local merge is offered;
+// FAKE_NASAQ_DELIVERY_CONFLICT=1: the first delivery conflicts with main in src/shared.rs.
 // All are kept in memory (tool/fake_execution.dart, tool/fake_existing.dart, tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
 // tool/fake_env.dart; the desktop tests use the same code).
 
@@ -244,7 +249,10 @@ class FakeServer {
   /// One brick at a time, built and verified (M8).
   late final execution = FakeExecution(emit: emit, record: record)
     ..stepDelay = const Duration(milliseconds: 700)
-    ..singleModel = Platform.environment['FAKE_NASAQ_ONE_MODEL'] == '1';
+    ..singleModel = Platform.environment['FAKE_NASAQ_ONE_MODEL'] == '1'
+    ..github = Platform.environment['FAKE_NASAQ_NO_GH'] != '1'
+    ..deliveryConflict = Platform.environment['FAKE_NASAQ_DELIVERY_CONFLICT'] == '1' ? 'src/shared.rs' : null
+    ..approveAfter.addAll([if (Platform.environment['FAKE_NASAQ_APPROVE_AFTER'] == '1') '0.1.1.1']);
 
   static String _newId() {
     final r = DateTime.now().microsecondsSinceEpoch.toRadixString(16);

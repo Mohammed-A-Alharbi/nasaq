@@ -1,6 +1,37 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-22
+    title: "M10: G4 delivery by pull request or local merge, approve_after and review minutes, the run report and routing by past results, with the desktop review queue and delivery card"
+    branch: feat/m10-delivery
+    areas: [L5, L7, L8, desktop, docs, status]
+    summary: >-
+      Protocol first (39bcadf), then ADR 0026. A run that ends done writes its report and metrics
+      (.nasaq/runs/RUN-NNNN/report.md, metrics.yaml: first-pass yield, cost and review minutes against
+      the estimates, attempts, escapes, touch-set violations, time waiting for a person) and opens G4.
+      With a GitHub remote and gh signed in, a pull request comes first and a local merge second;
+      otherwise only a local merge. Delivery merges a moved target into the run branch, runs the project
+      checks, commits the run's records on the run branch, then merges with a merge commit or pushes
+      (never forced) and runs `gh pr create` with the report as the body, then prunes the run's
+      worktrees and merged brick branches. [delivery] auto = true delivers low-risk runs that passed
+      everything without a person. approve_after bricks merge into the run branch first and wait in
+      in_review; sending one back counts as an escape. Every B-gate decision goes into a review ledger
+      (.nasaq/runs/reviews.yaml) with its minutes (reported, measured from the first get_review, else
+      the estimate), and review capacity counts the UTC day across runs. Al-Muwazzi reads
+      .nasaq/runs/history.yaml and starts a brick one route up when similar bricks failed on its route
+      more often than they passed first time. A30: the planner's send-back call is metered against the
+      run. New commands: get_delivery, decide_delivery, get_run_report, get_review, list_reviews;
+      CLI: nasaq deliver, nasaq run report, nasaq review --minutes/--diff, and metrics in nasaq brick
+      show. Tests: deliver.rs end to end covers approve_after with measured minutes, a moved target
+      merged in, records committed, branches pruned, and auto-delivery by a pull request to a local
+      bare remote through a fake gh. The waves e2e checks the planner's cost in the run. A delivered
+      run leaves git status clean: committed records' live copies move to .nasaq/local/live/ and the
+      project-wide ledgers (bricks.yaml, history.yaml, reviews.yaml) live in .nasaq/local/, so a merged
+      NASAQ pull request pulls cleanly (A33, tested end to end). No real model calls. Desktop: a review queue with
+      today's minutes against the allowance, the diff, evidence and verdict, and approve or send back;
+      approve_after actions in the brick panel; a G4 delivery card (pull request or local merge, step
+      progress from step_started, conflicts, the PR link or merge commit, a note, deciding again); and a
+      run report view with the metrics per run and per brick, in Arabic and English, Night and Day.
+  - date: 2026-12-22
     title: "M9: Al-Munassiq runs a whole plan in waves with parallel builders, integration, budget control and recovery, with the desktop run view"
     branch: feat/m9-coordinator
     areas: [L0, L7, L8, desktop, docs, status]

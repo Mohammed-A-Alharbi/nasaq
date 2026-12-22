@@ -1,5 +1,6 @@
-//! `nasaq run`, `nasaq brick` and `nasaq review`: build one brick with Al-Banna and verify it with
-//! Al-Mudaqqiq (M8), or the whole plan in waves with Al-Munassiq (M9, ADR 0025), and decide B-gates.
+//! `nasaq run`, `nasaq brick`, `nasaq review` and `nasaq deliver`: build one brick with Al-Banna
+//! and verify it with Al-Mudaqqiq (M8), or the whole plan in waves with Al-Munassiq (M9, ADR 0025),
+//! decide B-gates, and deliver a finished run at G4 (M10, ADR 0026).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,8 +89,30 @@ fn lines() -> Sink {
             let g = &m["gate"];
             println!("{} {} gate {} {}", paint(p().warning, "gate"), s(&m, "brick"), s(g, "gate"), s(g, "status"));
         }
+        "delivery" => delivery_line(&m),
         _ => {}
     })
+}
+
+fn delivery_line(m: &Value) {
+    match s(m, "change") {
+        "step" => {
+            let st = &m["step"];
+            let mark =
+                if st["ok"].as_bool() == Some(true) { paint(p().success, "·") } else { paint(p().warning, "!") };
+            println!("  {mark} {} {}", s(st, "step"), paint(p().muted, s(st, "note")));
+        }
+        "opened" => println!("{} {} waits at G4: `nasaq deliver`", paint(p().primary, "deliver"), s(m, "run")),
+        "decided" => println!(
+            "{} {} by {} ({})",
+            paint(p().primary, "deliver"),
+            s(m, "run"),
+            s(&m["delivery"], "method"),
+            s(&m["delivery"], "by")
+        ),
+        "delivered" | "conflict" | "failed" | "held" => {}
+        _ => {}
+    }
 }
 
 fn quiet() -> Sink {
@@ -165,6 +188,12 @@ pub enum RunCmd {
         #[arg(long)]
         stop: bool,
     },
+    /// A finished run's report: per-brick actuals against estimates, first-pass yield, escapes.
+    Report {
+        run: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// A waves run's journal: every step, as recorded before and after it ran.
     Journal {
         run: Option<String>,
@@ -198,6 +227,15 @@ fn print_run(r: &Run) {
     }
     for w in &r.warnings {
         println!("  {} {w}", paint(p().warning, "!"));
+    }
+    if let Some(d) = &r.delivery {
+        let how = match (d.status.as_str(), d.method.as_deref()) {
+            ("delivered", Some("pr")) => d.pr.as_ref().map(|x| format!("pull request {}", x.url)).unwrap_or_default(),
+            ("delivered", _) => format!("merged into {} {}", d.target, d.merge.as_deref().map(short).unwrap_or("")),
+            ("awaiting", _) => "waits for you: `nasaq deliver`".to_string(),
+            (_, _) => d.error.clone().unwrap_or_default(),
+        };
+        println!("  G4 {} {how}", d.status);
     }
 }
 
@@ -259,6 +297,27 @@ pub async fn run_cmd(http: &reqwest::Client, args: RunArgs) -> Result<()> {
                     Ok(())
                 }
             }
+        }
+        Some(RunCmd::Report { run, json }) => {
+            let e = exec(http, true)?;
+            let r = match run {
+                Some(id) => e.store().load(&id)?,
+                None => e.store().latest()?.ok_or_else(|| anyhow!("no runs yet"))?,
+            };
+            let root = root()?;
+            if json {
+                return print_json(&json!({
+                    "run": r.id, "metrics": nasaq_banna::report::load(&root, &r.id),
+                    "markdown": nasaq_banna::report::markdown_of(&root, &r.id), "path": nasaq_banna::report::report_rel(&r.id),
+                }));
+            }
+            let md = nasaq_banna::report::markdown_of(&root, &r.id);
+            if md.is_empty() {
+                println!("{} is {}: its report is written when it ends.", r.id, r.status.name());
+            } else {
+                println!("{md}");
+            }
+            Ok(())
         }
         Some(RunCmd::List { json }) => {
             let all = exec(http, true)?.store().all();
@@ -462,8 +521,12 @@ pub async fn brick_cmd(http: &reqwest::Client, cmd: BrickCmd) -> Result<()> {
     match cmd {
         BrickCmd::Show { brick, run, json } => {
             let e = exec(http, true)?;
-            let v = e.brick_view(&brick, run.as_deref())?;
+            let mut v = e.brick_view(&brick, run.as_deref())?;
             if json {
+                v["metrics"] = json!(
+                    nasaq_banna::report::load(&root()?, s(&v, "run"))
+                        .and_then(|m| m.bricks.into_iter().find(|x| x.brick == brick))
+                );
                 return print_json(&v);
             }
             let b: BrickRun = serde_json::from_value(v["brick"].clone())?;
@@ -475,6 +538,20 @@ pub async fn brick_cmd(http: &reqwest::Client, cmd: BrickCmd) -> Result<()> {
             for c in v["checks"].as_array().into_iter().flatten() {
                 let mark = if c["ok"].as_bool() == Some(true) { "pass" } else { "fail" };
                 println!("    check {mark} {} {}", s(c, "id"), paint(p().muted, s(c, "text")));
+            }
+            if let Some(m) = nasaq_banna::report::load(&root()?, s(&v, "run"))
+                .and_then(|m| m.bricks.into_iter().find(|x| x.brick == brick))
+            {
+                println!(
+                    "    metrics first pass {} · {} attempts · ${:.4} of {} · review {} of {} min{}",
+                    if m.first_pass { "yes" } else { "no" },
+                    m.attempts,
+                    m.cost_usd,
+                    m.estimate_usd.map(|x| format!("${x:.4}")).unwrap_or_else(|| "–".into()),
+                    m.review_min,
+                    m.estimate_review_min,
+                    if m.escaped { " · escaped" } else { "" }
+                );
             }
             Ok(())
         }
@@ -523,6 +600,12 @@ pub struct ReviewArgs {
     /// Send it back with a note: the next attempt starts with it.
     #[arg(long, value_name = "NOTE")]
     pub send_back: Option<String>,
+    /// The minutes the review took (else measured from when you opened it, else the estimate).
+    #[arg(long, value_name = "N")]
+    pub minutes: Option<u32>,
+    /// Print the whole patch.
+    #[arg(long)]
+    pub diff: bool,
     /// Decide, but don't go on building.
     #[arg(long)]
     pub no_continue: bool,
@@ -533,20 +616,32 @@ pub struct ReviewArgs {
 /// `nasaq review`.
 pub async fn review_cmd(http: &reqwest::Client, args: ReviewArgs) -> Result<()> {
     let Some(brick) = args.brick else {
-        let q = exec(http, true)?.review_queue();
+        let e = exec(http, true)?;
+        let (q, cap) = (e.review_queue(), e.capacity());
         if args.json {
-            return print_json(&json!(q));
+            return print_json(&json!({ "items": q, "capacity": cap }));
         }
+        println!(
+            "Today ({} UTC): {} of {} review minutes used, {} waiting{}.",
+            cap.day,
+            cap.reviewed_today_min,
+            cap.minutes_per_day,
+            cap.waiting_min,
+            if cap.over { " · over today's capacity" } else { "" }
+        );
         if q.is_empty() {
             println!("Nothing waits for your review.");
         }
         for i in &q {
+            let est = i["estimate_min"].as_u64().map(|m| format!(" · ~{m} min")).unwrap_or_default();
             println!(
-                "{} {} · {} · {}{}",
+                "{} {} · {} · {}{est} · waiting {} min{}{}",
                 paint(p().primary, s(i, "brick")),
                 s(i, "title"),
                 s(i, "gate"),
                 s(i, "run"),
+                i["waiting_secs"].as_u64().unwrap_or(0).div_ceil(60),
+                if i["fits_today"].as_bool() == Some(false) { " · past today's minutes" } else { "" },
                 if i["same_model"].as_bool() == Some(true) { " · reviewed on the builder's own model" } else { "" }
             );
         }
@@ -554,6 +649,26 @@ pub async fn review_cmd(http: &reqwest::Client, args: ReviewArgs) -> Result<()> 
     };
     let e = exec(http, args.json)?;
     if !args.approve && args.send_back.is_none() {
+        // Opening the review starts its clock (review minutes, ADR 0026).
+        if let Ok(rv) = e.review_view(&brick, None) {
+            if args.json {
+                return print_json(&rv);
+            }
+            if args.diff {
+                println!("{}", s(&rv, "diff"));
+                return Ok(());
+            }
+            if let Some(g) = rv["gate"].as_object() {
+                let est = rv["contract"]["estimate"]["review_min"].as_u64().unwrap_or(0);
+                println!(
+                    "{} waits at {} · ~{est} min · today {} of {} min used",
+                    paint(p().warning, &brick),
+                    g.get("gate").and_then(|x| x.as_str()).unwrap_or(""),
+                    rv["capacity"]["reviewed_today_min"],
+                    rv["capacity"]["minutes_per_day"]
+                );
+            }
+        }
         let v = e.evidence_view(&brick, false);
         if args.json {
             return print_json(&v);
@@ -588,7 +703,10 @@ pub async fn review_cmd(http: &reqwest::Client, args: ReviewArgs) -> Result<()> 
             }
         }
         println!("  cost ${:.4}", ev["cost"]["total_usd"].as_f64().unwrap_or(0.0));
-        println!("Approve: `nasaq review {brick} --approve`; send back: `nasaq review {brick} --send-back \"…\"`.");
+        println!(
+            "Whole patch: `nasaq review {brick} --diff`. Approve: `nasaq review {brick} --approve [--minutes N]`; \
+             send back: `nasaq review {brick} --send-back \"…\"`."
+        );
         return Ok(());
     }
     let (decision, comment) = match &args.send_back {
@@ -604,7 +722,7 @@ pub async fn review_cmd(http: &reqwest::Client, args: ReviewArgs) -> Result<()> 
     if run.waves_mode() {
         // The run's host applies it, in order with the run's other steps.
         let cmd = json!({ "cmd": "decide_brick_gate", "brick": brick, "gate": gate.name(), "decision": decision,
-                          "comment": comment, "by": "user:local", "run": run.id });
+                          "comment": comment, "by": "user:local", "run": run.id, "minutes": args.minutes });
         live::post(e.store(), &run.id, &cmd)?;
         println!("Decided ({decision}) brick {brick}'s {} gate in {}.", gate.name(), run.id);
         return if args.no_continue {
@@ -622,6 +740,7 @@ pub async fn review_cmd(http: &reqwest::Client, args: ReviewArgs) -> Result<()> 
             by: "user:local",
             run: Some(&run.id),
             req: None,
+            minutes: args.minutes,
         })
         .await?;
     let r = if more && !args.no_continue { e.advance(&r.id).await? } else { r };
@@ -630,10 +749,133 @@ pub async fn review_cmd(http: &reqwest::Client, args: ReviewArgs) -> Result<()> 
     }
     match (gate, decision) {
         (GateKind::Review, "approve") => println!("Approved: brick {brick} is merged into {}.", r.snapshot.branch),
+        (GateKind::ApproveAfter, "approve") => println!("Approved: brick {brick} is done."),
         (_, "send_back") => println!("Sent back: brick {brick} is in rework."),
         _ => println!("Approved the start of brick {brick}."),
     }
     print_run(&r);
+    Ok(())
+}
+
+// ---- G4 delivery (M10, ADR 0026) -------------------------------------------------------------
+
+/// `nasaq deliver`.
+#[derive(Args)]
+pub struct DeliverArgs {
+    /// The run (default: the newest).
+    pub run: Option<String>,
+    /// Push the run branch and open a pull request whose body is the run report.
+    #[arg(long, conflicts_with_all = ["merge", "hold"])]
+    pub pr: bool,
+    /// Merge the run branch into its target in this folder.
+    #[arg(long, conflicts_with = "hold")]
+    pub merge: bool,
+    /// Keep it waiting at G4.
+    #[arg(long)]
+    pub hold: bool,
+    /// The pull request's or merge commit's title.
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Open the pull request as a draft.
+    #[arg(long, requires = "pr")]
+    pub draft: bool,
+    /// A comment kept with the decision.
+    #[arg(long)]
+    pub comment: Option<String>,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// `nasaq deliver`.
+pub async fn deliver_cmd(http: &reqwest::Client, args: DeliverArgs) -> Result<()> {
+    let e = exec(http, args.json)?;
+    let r = match &args.run {
+        Some(id) => e.store().load(id)?,
+        None => e.store().latest()?.ok_or_else(|| anyhow!("no runs yet"))?,
+    };
+    let decision = match (args.pr, args.merge, args.hold) {
+        (true, _, _) => Some("pr"),
+        (_, true, _) => Some("merge"),
+        (_, _, true) => Some("hold"),
+        _ => None,
+    };
+    let Some(decision) = decision else {
+        if args.json {
+            return print_json(&json!({ "run": r.id, "delivery": r.delivery }));
+        }
+        let Some(d) = &r.delivery else {
+            println!(
+                "{} is {}: only a run that ended done is delivered{}.",
+                r.id,
+                r.status.name(),
+                if matches!(r.status, RunStatus::Blocked | RunStatus::Stopped) {
+                    " (retry or skip its bricks first)"
+                } else {
+                    ""
+                }
+            );
+            return Ok(());
+        };
+        println!("{} · G4 {} · {} → {}", paint(p().primary, &r.id), d.status, d.branch, d.target);
+        if let Some(m) = nasaq_banna::report::load(&root()?, &r.id) {
+            let t = &m.totals;
+            println!(
+                "  {} of {} bricks done · first pass {} · ${:.4} of ${:.4} estimated · review {} of {} min",
+                t.done,
+                t.bricks,
+                t.first_pass_yield.map(|x| format!("{:.0} %", x * 100.0)).unwrap_or_else(|| "–".into()),
+                t.cost_usd,
+                t.estimate_usd,
+                t.review_min,
+                t.estimate_review_min
+            );
+            println!("  report {}", nasaq_banna::report::report_rel(&r.id));
+        }
+        for s in &d.steps {
+            println!("  {} {} {}", if s.ok { "·" } else { "!" }, s.step, paint(p().muted, &s.note));
+        }
+        if let Some(err) = &d.error {
+            println!("  {} {err}", paint(p().warning, "!"));
+        }
+        if let Some(x) = &d.pr {
+            println!("  pull request {}", x.url);
+        }
+        if d.status != "delivered" && d.status != "delivering" {
+            for o in &d.options {
+                let tag = if o.recommended { " (recommended)" } else { "" };
+                if o.available {
+                    println!("  `nasaq deliver --{}`{tag}: {}", o.method, o.reason);
+                } else {
+                    println!("  {} {}: {}", paint(p().muted, "no"), o.method, paint(p().muted, &o.reason));
+                }
+            }
+            println!("  `nasaq deliver --hold` keeps it waiting.");
+        }
+        return Ok(());
+    };
+    let d = nasaq_banna::deliver::Decision {
+        run: Some(r.id.clone()),
+        decision: decision.into(),
+        by: "user:local".into(),
+        title: args.title.clone(),
+        draft: args.draft.then_some(true),
+        comment: args.comment.clone().unwrap_or_default(),
+    };
+    let r = nasaq_banna::deliver::decide(&e, &d).await?;
+    if args.json {
+        return print_json(&json!({ "run": r.id, "delivery": r.delivery }));
+    }
+    let x = r.delivery.clone().unwrap_or_default();
+    match x.status.as_str() {
+        "delivered" => match &x.pr {
+            Some(pr) => println!("Opened a pull request for {}: {}", r.id, pr.url),
+            None => {
+                println!("Merged {} into {} ({}).", x.branch, x.target, x.merge.as_deref().map(short).unwrap_or(""))
+            }
+        },
+        "held" => println!("{} waits at G4: `nasaq deliver` when you are ready.", r.id),
+        st => return Err(anyhow!("{} delivery {st}: {}", r.id, x.error.unwrap_or_default())),
+    }
     Ok(())
 }
 

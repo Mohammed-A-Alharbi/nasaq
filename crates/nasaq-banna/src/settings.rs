@@ -11,6 +11,9 @@
 //! [verify]
 //! checks = ["cargo test"]   # the project's checks (default: what adoption discovered)
 //! timeout_secs = 600
+//!
+//! [review]
+//! minutes_per_day = 90      # a person's review capacity, UTC day
 //! ```
 
 use std::path::Path;
@@ -20,7 +23,10 @@ use nasaq_policy::Mode;
 
 use crate::run::{Gate, GateKind, GateSource, GateStatus, Limits};
 
-/// The `[run]` and `[verify]` settings.
+/// Review minutes a day by default (execution.md §14, owner decision A22).
+pub const MINUTES_PER_DAY: u32 = 90;
+
+/// The `[run]`, `[verify]` and `[review]` settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub max_attempts: u32,
@@ -29,6 +35,8 @@ pub struct Settings {
     pub context_chars: usize,
     pub checks: Vec<String>,
     pub timeout_secs: u64,
+    /// `[review] minutes_per_day`: a person's review capacity (execution.md §14).
+    pub minutes_per_day: u32,
 }
 
 impl Default for Settings {
@@ -40,6 +48,7 @@ impl Default for Settings {
             context_chars: 120_000,
             checks: Vec::new(),
             timeout_secs: nasaq_mudaqqiq::command::DEFAULT_TIMEOUT_SECS,
+            minutes_per_day: MINUTES_PER_DAY,
         }
     }
 }
@@ -64,6 +73,9 @@ pub fn load(root: &Path) -> Settings {
     }
     if let Some(v) = int("verify", "timeout_secs") {
         s.timeout_secs = v.clamp(5, 7200) as u64;
+    }
+    if let Some(v) = int("review", "minutes_per_day") {
+        s.minutes_per_day = v.clamp(0, 24 * 60) as u32;
     }
     match table.get("verify").and_then(|t| t.get("checks")).and_then(|v| v.as_array()) {
         Some(list) => s.checks = list.iter().filter_map(|v| v.as_str().map(String::from)).collect(),
@@ -105,13 +117,20 @@ pub fn mode(autonomy: u8) -> Option<Mode> {
     }
 }
 
-/// A brick's B-gates: its `human_gate`, raised to its risk's minimum. `approve_after` (M10) is
-/// opened as `review` for now.
+/// A brick's B-gates: its `human_gate`, raised to its risk's minimum (mimar.md §4), in the order
+/// they open: `approve_before`, `review`, `approve_after`.
 pub fn gates(brick: &Node) -> Vec<Gate> {
     let mut out: Vec<Gate> = Vec::new();
     let mut add = |kind: GateKind, source: GateSource, reason: Option<String>| {
         if !out.iter().any(|g| g.gate == kind) {
-            out.push(Gate { gate: kind, status: GateStatus::Pending, source, reason, decisions: Vec::new() });
+            out.push(Gate {
+                gate: kind,
+                status: GateStatus::Pending,
+                source,
+                reason,
+                opened_unix: None,
+                decisions: Vec::new(),
+            });
         }
     };
     if let Some(g) = &brick.human_gate {
@@ -122,11 +141,7 @@ pub fn gates(brick: &Node) -> Vec<Gate> {
             add(GateKind::Review, GateSource::Plan, None);
         }
         if g.has(PlanGate::ApproveAfter) {
-            add(
-                GateKind::Review,
-                GateSource::Plan,
-                Some("approve_after comes with delivery (M10); reviewed before merge for now".into()),
-            );
+            add(GateKind::ApproveAfter, GateSource::Plan, Some(AFTER.into()));
         }
     }
     match brick.risk {
@@ -137,13 +152,24 @@ pub fn gates(brick: &Node) -> Vec<Gate> {
         }
         Some(Risk::Critical) => {
             add(GateKind::ApproveBefore, GateSource::Risk, Some("critical risk: a person approves the start".into()));
-            add(GateKind::Review, GateSource::Risk, Some("critical risk: a person reviews it before merge".into()));
+            add(
+                GateKind::ApproveAfter,
+                GateSource::Risk,
+                Some("critical risk: a person approves the outcome after it is merged into the run branch".into()),
+            );
         }
         _ => {}
     }
-    out.sort_by_key(|g| g.gate == GateKind::Review);
+    out.sort_by_key(|g| match g.gate {
+        GateKind::ApproveBefore => 0,
+        GateKind::Review => 1,
+        GateKind::ApproveAfter => 2,
+    });
     out
 }
+
+/// Why a plan's `approve_after` gate waits.
+const AFTER: &str = "a person approves the outcome after it is merged into the run branch";
 
 #[cfg(test)]
 mod tests {
@@ -168,6 +194,11 @@ mod tests {
         assert_eq!((g[0].gate, g[0].source), (GateKind::Review, GateSource::Risk));
         let g: Vec<_> = gates(&brick(Risk::High, vec![PlanGate::None])).iter().map(|g| g.gate).collect();
         assert_eq!(g, [GateKind::ApproveBefore, GateKind::Review]);
+        let g: Vec<_> = gates(&brick(Risk::Critical, vec![PlanGate::None])).iter().map(|g| g.gate).collect();
+        assert_eq!(g, [GateKind::ApproveBefore, GateKind::ApproveAfter]);
+        let g: Vec<_> =
+            gates(&brick(Risk::Medium, vec![PlanGate::ApproveAfter])).iter().map(|g| (g.gate, g.source)).collect();
+        assert_eq!(g, [(GateKind::Review, GateSource::Risk), (GateKind::ApproveAfter, GateSource::Plan)]);
     }
 
     #[test]

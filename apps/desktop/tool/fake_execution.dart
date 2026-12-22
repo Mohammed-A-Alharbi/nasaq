@@ -18,13 +18,15 @@
 // - 1.1.1.2 depends on 1.1.1.1, so it can't start until that is done.
 //
 // With [FakeExecution.singleModel] only one model is connected: every review runs on the
-// builder's model and each brick's `review` gate is raised (`source: same_model`).
+// builder's model and each brick's `review` gate is raised (`source: same_model`). The end of a
+// run (M10: `approve_after`, review minutes, the report and G4 Delivery) is tool/fake_delivery.dart.
 
 import 'dart:async';
 
 import 'fake_planning.dart';
 
 part 'fake_coordinator.dart';
+part 'fake_delivery.dart';
 
 Map<String, dynamic> _error(Object? req, String message, [String code = 'failed']) => {
   'type': 'error',
@@ -75,6 +77,21 @@ class FakeExecution {
 
   /// Waves runs of the whole plan, by Al-Munassiq (M9).
   late final coordinator = FakeCoordinator(this);
+
+  /// Review minutes, run reports and G4 Delivery (M10).
+  late final delivery = FakeDelivery(this);
+
+  /// Bricks that wait at `approve_after` once merged into the run branch (M10).
+  final approveAfter = <String>{};
+
+  /// `origin` is on GitHub and `gh` is signed in: G4 offers a pull request first.
+  bool github = true;
+
+  /// A file that conflicts with the target the first time a run is delivered (null: none).
+  String? deliveryConflict;
+
+  /// `[review] minutes_per_day`.
+  int minutesPerDay = 90;
 
   /// The runs, newest first, as `run.yaml` has them.
   final runs = <Map<String, dynamic>>[];
@@ -127,13 +144,14 @@ class FakeExecution {
     return [
       if (gates.contains('approve_before') || risk == 'high' || risk == 'critical') 'approve_before',
       if (gates.contains('review') || risk != 'low' || singleModel) 'review',
+      if (gates.contains('approve_after') || risk == 'critical' || approveAfter.contains('${b['id']}')) 'approve_after',
     ];
   }
 
   String _gateSource(Map<String, dynamic> b, String gate) {
     final hg = b['human_gate'];
     final planned = hg is List ? hg.contains(gate) : hg == gate;
-    if (planned) return 'plan';
+    if (planned || (gate == 'approve_after' && approveAfter.contains('${b['id']}'))) return 'plan';
     final risk = '${b['risk']}';
     if (risk != 'low') return 'risk';
     return 'same_model';
@@ -199,6 +217,8 @@ class FakeExecution {
   Map<String, dynamic>? answer(String cmd, Map<String, Object?> f, Object? req) {
     final waves = coordinator.answer(cmd, f, req);
     if (waves != null) return waves;
+    final end = delivery.answer(cmd, f, req);
+    if (end != null) return end;
     switch (cmd) {
       case 'run_start':
         last[cmd] = f;
@@ -312,6 +332,9 @@ class FakeExecution {
         if (!{'ready', 'rework', 'blocked', 'in_review'}.contains(b['state'])) {
           return _error(req, '$brick is ${b['state']}: it can\'t be skipped now', 'conflict');
         }
+        if (_gate(b, 'approve_after')?['status'] == 'awaiting') {
+          return _error(req, '$brick is in the run branch already: approve it or send it back', 'conflict');
+        }
         for (final g in (b['gates'] as List).cast<Map<String, dynamic>>()) {
           if (g['status'] == 'awaiting' || g['status'] == 'pending') g['status'] = 'cancelled';
         }
@@ -337,7 +360,7 @@ class FakeExecution {
           if (f['diff'] == true) 'diff': patches[brick] ?? '',
         };
       case 'list_review_queue':
-        return {'type': 'review_queue', 'req': req, 'items': _queue()};
+        return {'type': 'review_queue', 'req': req, 'items': _queue(), 'capacity': delivery.capacity()};
       default:
         return null;
     }
@@ -373,19 +396,36 @@ class FakeExecution {
         for (final g in (b['gates'] as List).cast<Map<String, dynamic>>()) {
           if (g['status'] != 'awaiting') continue;
           final plan = _bricks[b['brick']]!;
+          final opened = (g['opened_unix'] ?? g['since_unix'] ?? r['updated_unix']) as int;
+          final est = g['gate'] == 'approve_before' ? 0 : ((plan['estimate'] as Map)['review_min'] as num).toInt();
           items.add({
             'run': r['id'],
             'brick': b['brick'],
             'title': b['title'],
             'gate': g['gate'],
-            'since_unix': g['since_unix'] ?? r['updated_unix'],
+            'since_unix': opened,
             'same_model': (b['verifier'] as Map)['same_model'] == true,
             'risk': plan['risk'],
-            'review_min': (plan['estimate'] as Map)['review_min'],
+            'review_min': est,
             'evidence': b['evidence'],
+            'opened_unix': opened,
+            'waiting_secs': _now() - opened,
+            'merge': g['gate'] == 'approve_after' ? b['merge'] : null,
+            'estimate_min': est,
+            'builder': b['builder'],
+            'verifier': b['verifier'],
+            'attempt': b['attempt'],
+            'cost_usd': (b['used'] as Map)['cost_usd'],
           });
         }
       }
+    }
+    // Each fits what is left of today after the items before it.
+    var left = (minutesPerDay - delivery.capacity0()).clamp(0, minutesPerDay);
+    for (final i in items) {
+      final m = i['estimate_min'] as int;
+      i['fits_today'] = m <= left;
+      if (m <= left) left -= m;
     }
     return items;
   }
@@ -410,11 +450,20 @@ class FakeExecution {
     final comment = '${f['comment'] ?? ''}'.trim();
     if (decision == 'send_back' && comment.isEmpty) return _error(req, 'sending back needs a comment');
     final carryOn = f['continue'] != false;
-    if (carryOn && decision != 'cancel' && _running) {
+    if (gateKind == 'approve_after' && decision == 'cancel') {
+      return _error(req, '$brick is in the run branch already: approve it or send it back', 'conflict');
+    }
+    if (carryOn && decision != 'cancel' && !(gateKind == 'approve_after' && decision == 'approve') && _running) {
       return _error(req, 'a brick is already running in this engine', 'busy');
     }
-    final reply = _decideGate(r, brick, g, decision, comment, by, req: req);
+    final reply = _decideGate(r, brick, g, decision, comment, by, req: req, minutes: f['minutes']);
     switch (decision) {
+      case 'approve' when gateKind == 'approve_after':
+        scheduleMicrotask(() async {
+          await _pause();
+          _move(r, brick, 'done');
+          _finishRun(r, 'done');
+        });
       case 'approve' when gateKind == 'approve_before':
         if (carryOn) scheduleMicrotask(() => _attempt(r, brick, note: null));
       case 'approve':
@@ -438,13 +487,22 @@ class FakeExecution {
     String comment,
     String by, {
     Object? req,
+    Object? minutes,
   }) {
     g['status'] = switch (decision) {
       'approve' => 'approved',
       'send_back' => 'sent_back',
       _ => 'cancelled',
     };
-    (g['decisions'] as List).add({'decision': decision, 'by': by, 'comment': comment, 'unix': _now()});
+    final review = delivery.minutesOf('${r['id']}', brick, '${g['gate']}', minutes);
+    (g['decisions'] as List).add({
+      'decision': decision,
+      'by': by,
+      'comment': comment,
+      'unix': _now(),
+      'minutes': review['minutes'],
+    });
+    delivery.record(r, brick, g, decision, by, review);
     r['waiting'] = <Map<String, dynamic>>[
       for (final w in (r['waiting'] as List).cast<Map<String, dynamic>>())
         if (w['brick'] != brick || w['gate'] != g['gate']) w,
@@ -458,7 +516,14 @@ class FakeExecution {
       'by': by,
       'comment': comment,
     });
-    final msg = {'type': 'brick_gate', 'req': req, 'run': r['id'], 'brick': brick, 'gate': _gateJson(g)};
+    final msg = {
+      'type': 'brick_gate',
+      'req': req,
+      'run': r['id'],
+      'brick': brick,
+      'gate': _gateJson(g),
+      'review': review,
+    };
     if (req == null) emit(msg);
     return msg;
   }
@@ -583,6 +648,9 @@ class FakeExecution {
     r['status'] = status;
     r['finished_unix'] = _now();
     record('run.finished', {'run': r['id'], 'status': status, 'cost_usd': r['cost_usd']});
+    delivery.finished(r);
+    // A single run's G4 opens before its `finished` message, which then carries the delivery.
+    delivery.announce(r);
     _pushRun(r, 'finished');
   }
 
@@ -606,6 +674,7 @@ class FakeExecution {
   void _openGate(Map<String, dynamic> r, String brick, Map<String, dynamic> g) {
     g['status'] = 'awaiting';
     g['since_unix'] = _now();
+    g['opened_unix'] = _now();
     (r['waiting'] as List).add({'brick': brick, 'gate': g['gate']});
     r['status'] = 'waiting';
     record('gate.opened', {'gate': 'B', 'kind': g['gate'], 'run': r['id'], 'brick': brick});
@@ -1104,6 +1173,13 @@ class FakeExecution {
     final b = _brickRun(r, brick);
     b['merge'] = _nextSha();
     record('brick.merged', {'run': r['id'], 'brick': brick, 'merge': b['merge'], 'branch': r['snapshot']['branch']});
+    // M10: a person approves the outcome after the merge, before the run can be delivered.
+    final after = _gate(b, 'approve_after');
+    if (after != null && after['status'] != 'approved') {
+      _move(r, brick, 'in_review');
+      _openGate(r, brick, after);
+      return;
+    }
     _move(r, brick, 'done');
     _finishRun(r, 'done');
   }
