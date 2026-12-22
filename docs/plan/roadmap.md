@@ -23,11 +23,6 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 ## Needs the owner
 
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
-- **A20** Al-Muassis: what M6 does differently from pipeline.md §8, and what it leaves out (Review, Medium priority)
-- **A21** M6 exit check: one task to a green readiness report on clean Windows 11 and Ubuntu (Action, Medium priority)
-- **A22** Execution plan (M8-M11): three choices before M8 starts (Decision, Medium priority)
-- **A23** M7: fast-lane limits, adoption and the istilam model call (Decision, Medium priority)
-- **A24** M7 exit check on clean Windows 11 and Ubuntu (Action, Medium priority)
 
 ## F Foundations
 

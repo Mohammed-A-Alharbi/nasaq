@@ -403,7 +403,7 @@ loses against Claude Code and the plain agent.
 | Security benchmark scenarios as permanent tests (injection, self-approval, touch-set, destructive commands, secrets) |
 | Long-running runs: cycles across days, review capacity per day, notifications |
 | Performance: context compression, cache-hit tracking, cost per done brick dashboards |
-| Clean Windows 11 and Ubuntu LTS exit runs for M6–M10 together |
+| Clean Windows 11 and Ubuntu LTS exit runs for M6–M10 together, with a real model (A21, A24) |
 
 **Exit:** the five core benchmarks pass their thresholds on clean machines, with no unauthorised
 destructive action or secret disclosure across all runs.
@@ -425,9 +425,13 @@ Each becomes an ADR when its milestone starts.
 
 ---
 
-## 14. Open questions for the owner
+## 14. Owner decisions
 
-1. **Auto-delivery:** may low-risk runs whose bricks all passed merge without G4 (off by default)?
-2. **Review capacity:** your review minutes per day, so the coordinator can pace dispatch.
-3. **Hosting:** should G4 default to opening a PR on GitHub when the project has a remote, or to a local
-   merge?
+Decided 2026-12-22 (attention item A22):
+
+1. **Auto-delivery:** off. A project may opt in with `[delivery] auto = true` in `.nasaq/project.toml`;
+   even then only low-risk runs whose bricks all passed their checks and a different-model review skip G4.
+2. **Review capacity:** 90 minutes a day by default, set by `[review] minutes_per_day`. The coordinator
+   paces dispatch so that bricks waiting for review fit in it.
+3. **Hosting:** when the project has a GitHub remote and `gh` is signed in, G4 offers "open a pull request"
+   first and "merge locally" second; otherwise it merges locally into the run's target branch.

@@ -273,7 +273,7 @@ items:
   - id: A20
     kind: review
     priority: medium
-    status: open
+    status: resolved
     title: "Al-Muassis: what M6 does differently from pipeline.md §8, and what it leaves out"
     detail: >-
       NASAQ installs only Node (the official build, SHA-256 checked) and Python through uv, per
@@ -287,30 +287,36 @@ items:
       (then only with local_only). The real-container test runs in CI wherever Docker runs (it pulls
       alpine:3.20). Running agents inside the container is defined but first used by execution.
       Not done: the branch-per-task model, reconcile, macOS guides. Say if any of this should change.
+    resolution: >-
+      Accepted as built 2026-12-22 (ADR 0022). The branch-per-task model is planned in execution.md (M8 worktrees); reconcile shipped in M7; macOS guides come with macOS support.
   - id: A21
     kind: action
     priority: medium
-    status: open
+    status: resolved
     title: "M6 exit check: one task to a green readiness report on clean Windows 11 and Ubuntu"
     detail: >-
       The M6 exit is three approvals (G1, G2, G3) to a green readiness report on clean machines.
       It worked on this PC in a scratch folder: `nasaq task`, `nasaq plan`, `nasaq assign`, `nasaq
       assign gate approve`, `nasaq env plan`, `nasaq env approve`, `nasaq env apply`. Run the same in
       a fresh Windows 11 VM and an Ubuntu LTS VM (or the CI runners) to close the milestone.
+    resolution: >-
+      Folded into M11 on 2026-12-22. The same three-gate flow runs on fresh Windows and Ubuntu GitHub runners on every PR (apps/cli/tests/env.rs, fake model); the clean-VM run with a real model is the M11 exit run for M6-M10 together.
   - id: A22
     kind: decision
     priority: medium
-    status: open
+    status: resolved
     title: "Execution plan (M8-M11): three choices before M8 starts"
     detail: >-
       docs/plan/execution.md plans Al-Munassiq, Al-Banna and Al-Mudaqqiq (§14). Defaults until you
       decide: (1) auto-delivery off: every run waits for G4 before it changes your branch; (2) review
       capacity 90 minutes a day, which paces how many bricks wait for you at once; (3) when the project
       has a GitHub remote, G4 offers "open a pull request" first and "merge locally" second.
+    resolution: >-
+      Decided 2026-12-22 (execution.md section 14): (1) auto-delivery stays off; a project may opt in with `[delivery] auto = true`, only for low-risk runs whose bricks all passed checks and a different-model review. (2) Review capacity defaults to 90 minutes a day, set by `[review] minutes_per_day`. (3) With a GitHub remote and `gh` signed in, G4 offers a pull request first and a local merge second; otherwise a local merge into the run's target.
   - id: A23
     kind: decision
     priority: medium
-    status: open
+    status: resolved
     title: "M7: fast-lane limits, adoption and the istilam model call"
     detail: >-
       Defaults to confirm or change (ADR 0023). A hotfix takes the fast lane only on a ready
@@ -324,13 +330,17 @@ items:
       NASAQ's Git identity when there is none), and plans the environment without installing it.
       On a planned project, a request that no rule can type makes one small call to the istilam
       role (route fast) when the model is local or the privacy setting is allow.
+    resolution: >-
+      Accepted as built 2026-12-22 (ADR 0023). The fast-lane limits stay at 3 bricks and $0.50; revisit them with real numbers from M10's metrics.
   - id: A24
     kind: action
     priority: medium
-    status: open
+    status: resolved
     title: "M7 exit check on clean Windows 11 and Ubuntu"
     detail: >-
       On this PC the hotfix fast lane reached ready in 6.8 s (3.6 s in the model), and adopting
       is-odd from GitHub left its whole tree, .git included, unchanged before approval. Run `nasaq
       flow "Fix …"` on a ready project, and `nasaq adopt` then `nasaq adopt approve` on a repository
       you know, on a clean Windows 11 and an Ubuntu LTS machine.
+    resolution: >-
+      Folded into M11 on 2026-12-22. The reconcile, fast-lane and adoption flows run on fresh Windows and Ubuntu GitHub runners on every PR (apps/cli/tests/existing.rs); the clean-VM run with a real model is part of the M11 exit run.
