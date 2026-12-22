@@ -88,6 +88,21 @@ impl ExecHost for LiveHost {
     fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
         self.inner.broker()
     }
+    fn container_runtime<'a>(&'a self) -> BoxFuture<'a, Option<(String, Arc<dyn nasaq_tools::sandbox::Runtime>)>> {
+        self.inner.container_runtime()
+    }
+    fn notify(&self, root: &Path, notice: &nasaq_banna::notice::Notice) -> String {
+        self.inner.notify(root, notice)
+    }
+    fn connection(&self, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
+        self.inner.connection(id)
+    }
+}
+
+/// Makes `log` send a `run_notice` (and an OS notification through `host`) after each message
+/// that needs a person, recorded as `run.notice`.
+fn listen_for_notices(log: &LiveLog, host: Arc<dyn CoordHost>, root: PathBuf) {
+    log.listen(Box::new(move |msg: &Value| nasaq_banna::notice::handle(host.as_ref(), &root, msg)));
 }
 
 /// Hosts waves run `id` of the project at `root` in this process until it waits for a person,
@@ -111,6 +126,7 @@ pub async fn host_run(
             .into());
         }
         let log = Arc::new(LiveLog::open(&store, id)?);
+        listen_for_notices(&log, host.clone(), root.to_path_buf());
         let mut c = Coord::new(root, host.clone(), run, log)?;
         let out = c.run(claim).await?;
         // A command that came in as the host let go is applied by a new host.
@@ -248,6 +264,7 @@ impl Coord {
         } else if !recovered {
             self.emit_run("resumed");
         }
+        self.turn_day()?;
         let mut tasks: JoinSet<(String, Result<(), ExecError>)> = JoinSet::new();
         let mut beat = Instant::now();
         loop {
@@ -259,6 +276,7 @@ impl Coord {
                 self.command(cmd).await;
                 live::done(&file);
             }
+            self.turn_day()?;
             while let Some(done) = tasks.try_join_next() {
                 self.ended(done).await?;
             }
@@ -405,6 +423,17 @@ impl Coord {
             return Ok(());
         }
         let now = run::now();
+        if r.cycle.as_ref().is_some_and(|c| c.state == "next_day") {
+            // A person's decision freed review time today: the run works again.
+            self.change(|r| {
+                if let Some(c) = r.cycle.as_mut() {
+                    c.state = "active".into();
+                    c.resume_unix = None;
+                    c.held.clear();
+                    c.since_unix = now;
+                }
+            })?;
+        }
         let pairs: Vec<(String, u32)> = go.into_iter().zip(free).collect();
         self.change(|r| {
             for (code, lane) in &pairs {
@@ -895,6 +924,15 @@ impl Coord {
             files: files.clone(),
         };
         let key = format!("conflict:{code}:{}", before + 1);
+        if choice == OnConflict::Rebase {
+            // Sent before the step is journaled as done: a host killed after this replays the
+            // step and sends them again (a front end drops the repeat), never loses them.
+            self.emit(
+                json!({ "type": "run_integration", "brick": code, "step": "conflict", "into": into, "files": files,
+                              "by": "code", "reason": "first conflict: rebase and resolve" }),
+            );
+            self.emit(json!({ "type": "run_integration", "brick": code, "step": "rebase", "into": into, "files": files, "by": "code" }));
+        }
         self.journal(
             "conflict",
             "end",
@@ -905,19 +943,13 @@ impl Coord {
         match choice {
             OnConflict::Rebase => {
                 let why = format!("merge conflict in {}: rebase onto the run branch and resolve", files.join(", "));
-                self.emit(
-                    json!({ "type": "run_integration", "brick": code, "step": "conflict", "into": into, "files": files,
-                                  "by": "code", "reason": "first conflict: rebase and resolve" }),
-                );
                 let why2 = why.clone();
                 let m = mark.clone();
-                self.change(|r| {
-                    r.integration.conflicts += 1;
-                    if let Some(x) = r.brick_mut(code) {
-                        x.integration = Some(m);
-                    }
-                })?;
-                self.exec.update_brick(code, |x| {
+                // The mark, the rebase and the move to rework are one save: a host killed in
+                // between used to leave the conflict counted but the brick not reworked, so the
+                // retried merge conflicted "again" and made an integration brick.
+                self.exec.move_brick_with(code, BrickState::Rework, Some(why), |x| {
+                    x.integration = Some(m);
                     x.rebase = Some(rebase);
                     x.verified = false;
                     x.max_attempts += 1;
@@ -931,8 +963,7 @@ impl Coord {
                         g.status = GateStatus::Pending;
                     }
                 })?;
-                self.exec.move_brick(code, BrickState::Rework, Some(why))?;
-                self.emit(json!({ "type": "run_integration", "brick": code, "step": "rebase", "into": into, "files": files, "by": "code" }));
+                self.change(|r| r.integration.conflicts += 1)?;
             }
             OnConflict::IntegrationBrick => {
                 let Some(orig) = self.node(code) else {
@@ -1166,6 +1197,9 @@ impl Coord {
                 self.change(|r| r.status = RunStatus::Waiting)?;
                 self.emit_run("waiting");
             }
+            if !held.is_empty() {
+                self.wait_for_next_day(held)?;
+            }
             return Ok(Some(self.run_now()));
         }
         // Nothing waits for a person and nothing can start: what is left is stuck behind a
@@ -1181,6 +1215,56 @@ impl Coord {
             return self.finish(RunStatus::Blocked).map(Some);
         }
         Ok(Some(self.run_now()))
+    }
+
+    // ---- days ----------------------------------------------------------------------------------
+
+    /// Brings the run's cycle to today: a new UTC day, or the end of a wait for it, is sent as
+    /// `run` with `change: "new_day"`.
+    fn turn_day(&self) -> Result<(), MunassiqError> {
+        let now = run::now();
+        let r = self.run_now();
+        let Some(mut c) = r.cycle.clone() else {
+            return self.change(|r| r.cycle = Some(crate::cycle::fresh(now)));
+        };
+        let was_waiting = c.state == "next_day" && c.resume_unix.is_none_or(|t| t <= now);
+        let new_day = crate::cycle::turn(&mut c, now);
+        if !new_day && !was_waiting {
+            return Ok(());
+        }
+        let (day, days) = (c.day.clone(), c.days);
+        self.change(|r| {
+            r.cycle = Some(c);
+            if was_waiting && r.status == RunStatus::Waiting {
+                r.status = RunStatus::Running;
+            }
+        })?;
+        self.journal("cycle", "end", None, None, json!({ "ok": true, "state": "active", "day": day, "days": days }));
+        self.event("run.new_day", None, json!({ "day": day, "days": days }));
+        self.emit_run("new_day");
+        Ok(())
+    }
+
+    /// Nothing can start today: `held` wait for review time, the run for the next UTC day.
+    fn wait_for_next_day(&self, held: Vec<String>) -> Result<(), MunassiqError> {
+        let now = run::now();
+        let mut c = self.run_now().cycle.unwrap_or_else(|| crate::cycle::fresh(now));
+        let resume = crate::cycle::next_day_start(now);
+        if c.state == "next_day" && c.resume_unix == Some(resume) && c.held == held {
+            return Ok(());
+        }
+        crate::cycle::wait_for_next_day(&mut c, now, held.clone());
+        self.change(|r| r.cycle = Some(c))?;
+        self.journal(
+            "cycle",
+            "end",
+            None,
+            None,
+            json!({ "ok": true, "state": "next_day", "resume_unix": resume, "held": held }),
+        );
+        self.event("run.next_day", None, json!({ "resume_unix": resume, "held": held }));
+        self.emit_run("next_day");
+        Ok(())
     }
 
     fn finish(&mut self, status: RunStatus) -> Result<Run, MunassiqError> {

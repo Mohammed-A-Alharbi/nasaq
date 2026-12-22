@@ -697,6 +697,17 @@ or sets its own. The desktop app edits the same files (Settings and Rules).
 | Provider, model | `nasaq provider default` | `.nasaq/project.toml` `[defaults]` | The project's wins |
 | Role models | `nasaq role set …` | `nasaq role set … --project` | The narrowest wins |
 | AI cost cap per request | `nasaq settings set budget_cap 20` | `nasaq settings set budget_cap 5 --project` | The request's, then the project's, then yours; none means G2 waits for you |
+| OS notifications when a run needs you | `nasaq settings set notify off` | `nasaq settings set notify review,delivery --project` | The project's wins; `on` when unset; `NASAQ_NOTIFY=off` turns them off for one process |
+
+When the project's environment is on the container tier (`nasaq env`), a brick's commands and checks
+run in a container with only its worktree mounted; `[container] egress`, `allow` and `fallback` in
+`.nasaq/project.toml` set its network and what happens without Docker or Podman (ADR 0028), and
+`nasaq run status` says where each attempt ran. A waves run whose review minutes are used for the day
+waits for the next UTC day; the engine service (`nasaq serve --socket`) resumes it then.
+`egress = "allow"` means no network until a filtering proxy exists (Docker and Podman can't allow
+single hosts). On the host tier, where nothing stops a script that deletes outside the worktree
+(Windows, or Linux without Landlock), a brick in `auto` mode asks before each command no allow rule
+covers, as in `ask` mode.
 
 ```bash
 nasaq settings show                     # each setting: default, this project, in force

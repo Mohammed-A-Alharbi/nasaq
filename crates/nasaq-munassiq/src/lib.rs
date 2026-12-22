@@ -11,11 +11,16 @@
 //! the run's live log and commands come in through its inbox ([`live`]), so any engine can attach
 //! to a run hosted elsewhere. A model is consulted only for judgement calls, on plans above S.
 //!
+//! A run goes on across UTC days ([`cycle`]): when only review time it doesn't have today holds
+//! its bricks it waits for the next day, and the engine service hosts it again then; whatever
+//! needs a person becomes a `run_notice` in its live log and an OS notification (M11, ADR 0028).
+//!
 //! Each brick's pulse (worktree, builder, verification, B-gates) is Al-Banna's and Al-Mudaqqiq's
 //! (`nasaq-banna`), run on the shared run ([`nasaq_banna::Shared`]).
 
 pub mod budget;
 pub mod coordinator;
+pub mod cycle;
 pub mod journal;
 pub mod live;
 pub mod policy;

@@ -150,6 +150,13 @@ impl Exec {
         Self { root: root.to_path_buf(), host, store: RunStore::new(root), shared: None, meter: None }
     }
 
+    /// Every message that needs a person is followed by its `run_notice` and OS notification
+    /// (single runs and deliveries advanced in this process; ADR 0028).
+    pub fn with_notices(mut self) -> Self {
+        self.host = crate::notice::noticing(&self.root, self.host);
+        self
+    }
+
     /// Execution of a waves run the coordinator holds in `shared`, metering spend in `meter`.
     pub fn with_shared(mut self, shared: Shared, meter: Arc<crate::meter::Meter>) -> Self {
         self.shared = Some(shared);
@@ -802,7 +809,30 @@ impl Exec {
         r.bricks[i].base = Some(base.clone());
         self.transition(r, i, BrickState::Dispatched, None)?;
 
-        let result = self.build_and_verify(r, i, &node, &wt, &checkout, &base, &settings, started).await;
+        // Where its commands run: the host, or the project's container (ADR 0028).
+        let mut place = crate::tier::place(&self.root, self.host.as_ref(), &r.id, &code, attempt, &wt).await;
+        if let Some(mode) = settings::mode(r.bricks[i].builder.autonomy) {
+            place.record.commands_ask = crate::tier::commands_ask(&place.record, mode, crate::tier::host_write_guard());
+        }
+        r.bricks[i].isolation = Some(place.record.clone());
+        self.persist(r, Some(i))?;
+        self.host.emit(json!({ "type": "brick_isolation", "run": r.id, "brick": code, "attempt": attempt,
+                               "isolation": place.record }));
+        self.event(
+            r,
+            "brick.isolation",
+            &code,
+            json!({ "attempt": attempt, "tier": place.record.tier, "wanted": place.record.wanted,
+                    "egress": place.record.egress.applied, "fallback": place.record.fallback,
+                    "commands_ask": place.record.commands_ask }),
+        );
+        let result = match &place.blocked {
+            Some(why) => self.transition(r, i, BrickState::Blocked, Some(why.clone())),
+            None => {
+                self.build_and_verify(r, i, &node, &wt, &checkout, &base, &settings, started, place.sandbox.as_ref())
+                    .await
+            }
+        };
         git.worktree_remove(&wt).await;
         git.worktree_remove(&checkout).await;
         let state = r.brick(&code).map(|b| b.state.name()).unwrap_or("");
@@ -848,6 +878,7 @@ impl Exec {
         base: &str,
         settings: &Settings,
         started: u64,
+        sandbox: Option<&nasaq_tools::sandbox::Sandbox>,
     ) -> Result<(), ExecError> {
         let code = node.id.clone();
         let attempt = r.bricks[i].attempt;
@@ -897,6 +928,8 @@ impl Exec {
             check_timeout: settings.timeout_secs,
             meter: self.meter.clone(),
             compact_at_tokens: settings.compact_at_tokens,
+            sandbox: sandbox.cloned(),
+            commands_ask: r.bricks[i].isolation.as_ref().and_then(|x| x.commands_ask.clone()),
         })
         .await;
         if let Some(m) = &self.meter {
@@ -934,6 +967,7 @@ impl Exec {
             models: Models { builder: binding.clone(), verifier: None, same_model: false },
             timings: Timings { build_secs: res.secs, started_unix: started, ..Timings::default() },
             guard: res.guard.clone(),
+            isolation: r.bricks[i].isolation.as_ref().and_then(|x| serde_json::to_value(x).ok()),
             ..Evidence::default()
         };
 
@@ -1014,6 +1048,7 @@ impl Exec {
             settings,
             reviewer: &choice,
             builder: &binding,
+            sandbox,
         })
         .await?;
         let choice = v.reviewer.clone();
@@ -1128,6 +1163,18 @@ impl Exec {
 
     /// Moves brick `code` of the shared waves run to `to`, recording and telling.
     pub fn move_brick(&self, code: &str, to: BrickState, reason: Option<String>) -> Result<(), ExecError> {
+        self.move_brick_with(code, to, reason, |_| {})
+    }
+
+    /// Changes brick `code` with `f` and moves it to `to` in one save of the shared waves run, so a
+    /// crash leaves it either as it was or both changed and moved, never changed but not moved.
+    pub fn move_brick_with(
+        &self,
+        code: &str,
+        to: BrickState,
+        reason: Option<String>,
+        f: impl FnOnce(&mut BrickRun),
+    ) -> Result<(), ExecError> {
         let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
         let mut r = shared.get();
         let i = r
@@ -1135,6 +1182,7 @@ impl Exec {
             .iter()
             .position(|b| b.brick == code)
             .ok_or_else(|| ExecError::Conflict(format!("brick {code} isn't in {}", r.id)))?;
+        f(&mut r.bricks[i]);
         if to == BrickState::Rework || to == BrickState::Blocked {
             r.bricks[i].rework_input = reason.clone().or(r.bricks[i].rework_input.take());
         }
@@ -1770,6 +1818,29 @@ mod tests {
         raise_for_same_model(&mut g, &c);
         assert_eq!(g.len(), 1);
         assert!(by_person("user:local") && !by_person("agent:banna") && !by_person("user:"));
+    }
+
+    #[test]
+    fn a_change_and_its_move_are_saved_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(crate::builder::guard_tests::Host::default());
+        let mut run = Run { id: "RUN-0001".into(), mode: "waves".into(), ..Run::default() };
+        run.bricks.push(BrickRun { brick: "1.1.1.1".into(), state: BrickState::Integrating, ..BrickRun::default() });
+        RunStore::new(dir.path()).save(&mut run).unwrap();
+        let exec =
+            Exec::new(dir.path(), host.clone()).with_shared(Shared::new(run), Arc::new(crate::meter::Meter::new()));
+        exec.move_brick_with("1.1.1.1", BrickState::Rework, Some("merge conflict".into()), |x| {
+            x.rebase = Some(crate::run::Rebase { onto: "abc".into(), ..Default::default() });
+            x.verified = false;
+        })
+        .unwrap();
+        // What is on disk once the move is: the change came with it, in the same save.
+        let saved = RunStore::new(dir.path()).load("RUN-0001").unwrap();
+        let b = saved.brick("1.1.1.1").unwrap();
+        assert_eq!((b.state, b.rebase.as_ref().map(|r| r.onto.as_str())), (BrickState::Rework, Some("abc")));
+        assert_eq!(b.rework_input.as_deref(), Some("merge conflict"));
+        let moved = host.emitted.lock().unwrap().iter().filter(|m| m["type"] == "brick_state").count();
+        assert_eq!(moved, 1);
     }
 
     #[tokio::test]

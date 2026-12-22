@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../brand/nasaq_theme.dart';
+import '../../engine/protocol.dart' show RunNotice;
 import '../../state/workspace_session.dart';
 import '../context.dart';
 import '../widgets/mark.dart';
 import '../widgets/nasaq_icon.dart';
 import 'mode.dart';
+import 'notifications_view.dart';
 
-/// Logo · project ▾ · mode badge · model ▾ · state dot · chat toggle.
+/// Logo · project ▾ · mode badge · model ▾ · notifications · state dot · chat toggle.
 class TopBar extends StatelessWidget {
   const TopBar({
     super.key,
@@ -15,10 +17,14 @@ class TopBar extends StatelessWidget {
     required this.chatOpen,
     required this.onToggleChat,
     required this.onOpenSettings,
+    this.onOpenNotice,
   });
   final WorkspaceSession session;
   final bool chatOpen;
   final VoidCallback onToggleChat, onOpenSettings;
+
+  /// Goes to what a run's notice is about (M11).
+  final ValueChanged<RunNotice>? onOpenNotice;
 
   @override
   Widget build(BuildContext context) {
@@ -72,6 +78,10 @@ class TopBar extends StatelessWidget {
               ],
             ),
           ),
+          if (onOpenNotice != null) ...[
+            NotificationsButton(model: session.notifications, onOpen: onOpenNotice!, onOpenSettings: onOpenSettings),
+            const SizedBox(width: NasaqSpace.s1),
+          ],
           StateIndicator(state: session.workState),
           const SizedBox(width: NasaqSpace.s2),
           IconButton(

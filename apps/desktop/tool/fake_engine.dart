@@ -65,6 +65,10 @@
 // (tool/fake_delivery.dart). FAKE_NASAQ_APPROVE_AFTER=1: 0.1.1.1 also waits at approve_after;
 // FAKE_NASAQ_NO_GH=1: gh is signed out, so only a local merge is offered;
 // FAKE_NASAQ_DELIVERY_CONFLICT=1: the first delivery conflicts with main in src/shared.rs.
+// M11: FAKE_NASAQ_TIER=container (or fallback: no container runtime answers) picks the tier each
+// attempt runs in (host by default); FAKE_NASAQ_REVIEW_DAY=1 makes the waves run wait for the next
+// UTC day for 1.1.2.1's review (the next day starts 8 seconds later); runs send `run_notice`, and
+// the `notify` setting says whether the OS would have shown them (the fake never shows one).
 // All are kept in memory (tool/fake_execution.dart, tool/fake_existing.dart, tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
 // tool/fake_env.dart; the desktop tests use the same code).
 
@@ -252,6 +256,11 @@ class FakeServer {
     ..singleModel = Platform.environment['FAKE_NASAQ_ONE_MODEL'] == '1'
     ..github = Platform.environment['FAKE_NASAQ_NO_GH'] != '1'
     ..deliveryConflict = Platform.environment['FAKE_NASAQ_DELIVERY_CONFLICT'] == '1' ? 'src/shared.rs' : null
+    ..tier = Platform.environment['FAKE_NASAQ_TIER'] ?? 'host'
+    ..reviewDay = Platform.environment['FAKE_NASAQ_REVIEW_DAY'] == '1'
+    ..notify = _defaults['notify'] ?? 'on'
+    ..os = Platform.environment['NASAQ_NOTIFY'] == 'off' ? 'off' : 'available'
+    ..coordinator.dayAfter = const Duration(seconds: 8)
     ..approveAfter.addAll([if (Platform.environment['FAKE_NASAQ_APPROVE_AFTER'] == '1') '0.1.1.1']);
 
   static String _newId() {
@@ -948,6 +957,15 @@ class FakeServer {
           'effective': _cloud,
           'choices': ['never', 'ask', 'allow'],
         },
+        {
+          'key': 'notify',
+          'default': d['notify'],
+          'project': _project['notify'],
+          'effective': _project['notify'] ?? d['notify'] ?? 'on',
+          'choices': ['on', 'off', ...fakeNoticeKinds],
+          'os': execution.os,
+          'os_reason': execution.osReason,
+        },
         for (final k in {..._capDefault.keys, ..._capProject.keys}.where((k) => k != 'cloud').toList()..sort())
           {
             'key': k,
@@ -1001,6 +1019,15 @@ class FakeServer {
         } else {
           _project['model'] = v;
         }
+      case ('notify', _):
+        final problem = fakeNotifyProblem(v);
+        if (problem != null) return problem;
+        if (scope == 'default') {
+          _saveDefaults({...d, 'notify': v});
+        } else {
+          _project['notify'] = v;
+        }
+        execution.notify = _project['notify'] ?? _defaults['notify'] ?? 'on';
       case _ when key == 'cloud' || key.startsWith('pin.') || key.startsWith('model.'):
         if (v != null) {
           if (key == 'cloud' && !['never', 'ask', 'allow'].contains(v)) {
@@ -1028,7 +1055,7 @@ class FakeServer {
           m[key] = v;
         }
       default:
-        return 'unknown setting `$key` (mode, inherit_rules, provider, model, cloud, pin.<capability> or model.<ability>)';
+        return 'unknown setting `$key` (mode, inherit_rules, provider, model, cloud, notify, pin.<capability> or model.<ability>)';
     }
     record('setting.changed', {'key': key, 'scope': scope, 'to': v});
     return null;

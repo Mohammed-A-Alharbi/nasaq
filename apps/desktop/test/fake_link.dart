@@ -359,6 +359,9 @@ class FakeLink implements EngineLink {
   final projectSettings = <String, String?>{'mode': null, 'provider': null, 'model': null};
   bool inheritRules = true;
 
+  /// Whether `get_settings` lists `notify` (M11); an older engine doesn't.
+  bool notifySetting = true;
+
   /// Each provider's default model; the last listed one otherwise.
   final providerDefaults = <String, String>{};
 
@@ -1353,6 +1356,16 @@ class FakeLink implements EngineLink {
           'effective': cloud,
           'choices': ['never', 'ask', 'allow'],
         },
+        if (notifySetting)
+          {
+            'key': 'notify',
+            'default': defaultSettings['notify'],
+            'project': projectSettings['notify'],
+            'effective': projectSettings['notify'] ?? defaultSettings['notify'] ?? 'on',
+            'choices': ['on', 'off', ...fakeNoticeKinds],
+            'os': execution.os,
+            'os_reason': execution.osReason,
+          },
         for (final k in ({
           ...capabilityDefaults.keys,
           ...capabilityProject.keys,
@@ -1396,6 +1409,13 @@ class FakeLink implements EngineLink {
         inheritRules = v != 'false';
       case ('inherit_rules', _):
         return ErrorMessage(req: req, message: '`inherit_rules` is a project setting');
+      case ('notify', _) when notifySetting:
+        final problem = fakeNotifyProblem(v);
+        if (problem != null) return ErrorMessage(req: req, message: problem);
+        final m = scope == 'default' ? defaultSettings : projectSettings;
+        from = m['notify'];
+        m['notify'] = v;
+        execution.notify = projectSettings['notify'] ?? defaultSettings['notify'] ?? 'on';
       case ('budget_cap', _):
         final n = v == null ? null : double.tryParse(v.replaceFirst(r'$', ''));
         if (v != null && (n == null || n < 0)) {

@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | M8–M10 built (one brick, waves, delivery); M11 hardening next ([roadmap.md](roadmap.md)). Builds on M0–M7 of [pipeline.md](pipeline.md). |
+| Status | M8–M10 built (one brick, waves, delivery); M11 hardening built except the clean-machine exit runs ([roadmap.md](roadmap.md)). Builds on M0–M7 of [pipeline.md](pipeline.md). |
 | Roles | Al-Munassiq (المنسِّق, the coordinator), Al-Banna (البنّاء, the builder), Al-Mudaqqiq (المدقِّق, the auditor) |
 | Layer | L7 execution ([layers.toml](../../layers.toml)) |
 | Method | MIMAR pulses and per-brick gates ([mimar.md](mimar.md) §4, §6) |
@@ -244,6 +244,11 @@ rule E09 since M7). Changes become new bricks that `follow` them.
   before it is repeated, so a finished build step is never redone and a half-written commit is cleaned.
 - A provider outage moves the brick to its fallback model; repeated outages pause dispatch, not the run.
 - The engine service restarts runs on start-up; the desktop app reconnects and replays from events.
+- **Runs across days** (M11, ADR 0028): when only review time it doesn't have today holds a run's
+  bricks, the run waits for the next 00:00 UTC (`cycle.state: next_day`); the service looks once a
+  minute and hosts it again when that day begins, with nobody restarting it. Whatever needs a person
+  is sent as `run_notice` and, where the platform has it without installs, an OS notification
+  (`notify` setting, off with `nasaq settings set notify off`).
 
 ---
 
@@ -266,6 +271,14 @@ instructions before the model reads it; every denial, decision, injection and hi
 event log (`tool.guard`, `brick.guard`, `gate.refused`) and the brick's evidence pack (`guard`). Each
 scenario of benchmark b04 is a permanent test (`crates/nasaq-agent-runtime/tests/security.rs`,
 `apps/cli/tests/security.rs`).
+
+The container tier (M11, ADR 0028): when the project's effective tier is `container` and docker or
+podman answers, builders' commands and self-checks, the verifier's checks and G4's checks run in a
+`--rm` container per command with only the brick's worktree (or checkout) mounted at `/workspace`,
+the network from `[container] egress` (none for `local_only`), and secrets only for bricks whose
+MIMAR+ lists the connection. With no runtime the attempt falls back to the host tier and says so
+(`[container] fallback = block` blocks it instead). Each attempt's placement is on its run record and
+evidence (`isolation`).
 
 ---
 

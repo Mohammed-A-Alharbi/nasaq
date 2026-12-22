@@ -126,7 +126,7 @@ pub fn build_stage(http: &reqwest::Client) -> nasaq_banna::stage::Banna {
 
 fn exec(http: &reqwest::Client, json: bool) -> Result<Exec> {
     let sink = if json { quiet() } else { lines() };
-    Ok(Exec::new(&root()?, AppExec::terminal(http, sink)))
+    Ok(Exec::new(&root()?, AppExec::terminal(http, sink)).with_notices())
 }
 
 /// `nasaq run`.
@@ -228,6 +228,17 @@ fn print_run(r: &Run) {
     if r.waves_mode() {
         print_waves(r);
     }
+    if let Some(c) = &r.cycle {
+        let when = match (c.state.as_str(), c.resume_unix) {
+            ("next_day", Some(t)) => format!(
+                " · waits for {} 00:00 UTC: today's review minutes are used ({} held)",
+                nasaq_banna::reviews::day(t),
+                c.held.join(", ")
+            ),
+            _ => String::new(),
+        };
+        println!("  day {} of the run ({} UTC){when}", c.days, c.day);
+    }
     for b in &r.bricks {
         print_brick(b);
     }
@@ -274,6 +285,19 @@ fn print_brick(b: &BrickRun) {
     if let Some(r) = &b.reason {
         for (i, l) in r.lines().take(12).enumerate() {
             println!("    {}{l}", if i == 0 { "why: " } else { "     " });
+        }
+    }
+    if let Some(i) = &b.isolation {
+        let tier = match (&i.engine, &i.image) {
+            (Some(e), Some(img)) => format!("container ({e}, {img}) · network {}", i.egress.applied),
+            _ => "host".to_string(),
+        };
+        let fallback = i.fallback.as_deref().map(|f| format!(" · {f}")).unwrap_or_default();
+        let secrets =
+            if i.secrets.is_empty() { String::new() } else { format!(" · secrets {}", i.secrets.join(", ")) };
+        println!("    runs on {tier}{secrets}{fallback}");
+        if let Some(why) = &i.commands_ask {
+            println!("    commands ask: {why}");
         }
     }
     if let Some(m) = &b.merge {

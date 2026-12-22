@@ -18,6 +18,7 @@ struct Engine {
 
 fn home_env(cmd: &mut Command, home: &Path) {
     cmd.env("NASAQ_DATA", home.join("data"))
+        .env("NASAQ_NOTIFY", "off")
         .env("NASAQ_CONFIG", home.join("config.json"))
         .env("NASAQ_HIRAF", home.join("hiraf"));
 }

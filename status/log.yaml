@@ -1,6 +1,45 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-22
+    title: "M11: the container tier for builders and verifiers, runs across days, and notifications, with the desktop views"
+    branch: feat/m11-hardening
+    areas: [L0, L7, L8, desktop, docs, status]
+    summary: >-
+      Desktop: each brick shows its execution tier (container or host, with the reason and the A40
+      note), network policy asked and applied, and secrets by name; a run waiting for the next UTC day
+      shows when it goes on, its held bricks and the days so far, in the run view and the review queue;
+      run notices go into a bell list (deduped on their id) with one toast when a run ends and a notify
+      setting that says whether this computer can show OS notifications; guard and compaction steps,
+      the evidence's guard section and the costs block (cost per done brick, cache hit ratio).
+      Protocol first (docs(protocol) commit), then ADR 0028. On the container tier every builder
+      command and self-check, the verifier's checks and G4's checks run in a `--rm` docker or podman
+      container per command with only the brick's worktree (or checkout) bind-mounted at /workspace,
+      the project's cache volume, the caller's uid on Linux, no-new-privileges and a pids limit;
+      egress from `[container] egress` (none for local_only; allow-lists become none, with a reason);
+      secrets only for connections the brick's MIMAR+ lists, by name, redacted from output. No
+      runtime: the host tier with a stated fallback, or `[container] fallback = "block"`. Each
+      attempt's placement is a `brick_isolation` message, a `brick.isolation` event and `isolation` on
+      the brick run and evidence; `nasaq run status` shows it. Waves runs carry a `cycle`: when only
+      review time holds bricks they wait for the next 00:00 UTC (`next_day`), and the engine service
+      looks once a minute and hosts them again (`new_day`). Messages that need a person are followed
+      by `run_notice` and an OS notification (Windows toast by PowerShell, Linux notify-send; skipped
+      otherwise; `notify` setting and NASAQ_NOTIFY=off). A40 resolved (CI's Linux job runs a deleting
+      script in a real container); A43-A46 added. Real-container tests run only with CI=true or
+      NASAQ_CONTAINER_TESTS=1 (never `docker info` on a desktop); scripts/container-tests.ps1 and .sh
+      run them after checking Docker and 20 GB free disk. None was run on this machine (A46).
+      A43 decided: an auto attempt on an unguarded host (Windows, or Linux without Landlock) asks
+      before commands no allow rule covers; A44 accepted. The service's minute check hosts only runs
+      whose day began or whose host died (a paused run isn't hosted again every minute), and the
+      end-to-end waves tests run one at a time (they flaked when run in parallel). A real race
+      the flake also exposed: a host killed right after a merge conflict was journaled lost the
+      `run_integration` conflict and rebase messages; they are now sent before the step is journaled.
+      A second one: the rebase after a conflict was three saves (mark, rebase, move to rework); a host
+      killed between them left the conflict counted but the brick not reworked, so the retried merge
+      conflicted "again", made an integration brick the test hadn't scripted, and the run paused on
+      provider errors. It is one save now (`Exec::move_brick_with`), and the test fails at once on an
+      unexpected pause. Fixed two tests on the base branch that didn't
+      compile (a missing `minutes` field, a temporary borrowed past its statement).
+  - date: 2026-12-22
     title: "Hub, landing page and docs: all six roles available"
     branch: docs/six-roles
     areas: [hub, site, docs, status]

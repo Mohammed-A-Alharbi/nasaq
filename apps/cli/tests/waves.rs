@@ -4,7 +4,9 @@
 //! a merge conflict resolved by rebasing, a provider failure moved to another model, the budget's
 //! 80 % pause and resume, the engine killed mid-run and resumed from the journal without redoing
 //! finished bricks or merging twice, and a brick sent back to the planner. Then a scale run: 18
-//! bricks, sequential against parallel. No real model, no keys.
+//! bricks, sequential against parallel. And M11: a run that waits for the next UTC day when the
+//! day's review minutes are used and is resumed by the engine service then, with its notices. No
+//! real model, no keys, no OS notification (`NASAQ_NOTIFY=off`).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -205,6 +207,7 @@ impl Engine {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_nasaq"));
         cmd.args(["serve", "--stdio", "-C"]).arg(project);
         cmd.env("NASAQ_DATA", home.join("data"))
+            .env("NASAQ_NOTIFY", "off")
             .env("NASAQ_CONFIG", home.join("config.json"))
             .env("NASAQ_HIRAF", home.join("hiraf"))
             .env("NASAQ_SOCKET", socket)
@@ -377,8 +380,17 @@ fn assign_toml(root: &Path, cap: Option<f64>, parallel: u32) {
     std::fs::write(root.join(".nasaq/project.toml"), t).unwrap();
 }
 
+/// The end-to-end runs here start engines, a service and git in many processes and wait on
+/// timeouts; one at a time, so one test's load never starves the other's (they flaked in parallel).
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[test]
 fn a_plan_runs_in_waves_with_parallel_builders_conflicts_fallback_budget_and_recovery_over_stdio() {
+    let _one = one_at_a_time();
     let answers: Vec<Answer> = vec![
         (
             None,
@@ -542,7 +554,9 @@ fn a_plan_runs_in_waves_with_parallel_builders_conflicts_fallback_budget_and_rec
                         json!({ "cmd": "decide_run_budget", "option": "raise_cap", "cap_usd": cap * 3.0 }),
                     );
                 }
-                _ => {}
+                // Nothing in this script pauses for another reason: say what happened instead of
+                // waiting a minute for a message that can't come.
+                other => panic!("the run paused unexpectedly ({other:?}): {:#}", m["run"]["pause"]),
             }
         }
         if ty == "run" && m["run"]["id"] == run.as_str() && matches!(m["change"].as_str(), Some("finished" | "stopped"))
@@ -693,6 +707,7 @@ fn a_plan_runs_in_waves_with_parallel_builders_conflicts_fallback_budget_and_rec
 #[test]
 #[ignore = "a scale run of several minutes; run with --ignored"]
 fn eighteen_bricks_run_faster_in_parallel() {
+    let _one = one_at_a_time();
     let run_once = |parallel: u32| -> (f64, f64, usize) {
         let n = 18;
         let bricks: Vec<Value> = (1..=n)
@@ -743,4 +758,116 @@ fn eighteen_bricks_run_faster_in_parallel() {
     );
     assert!(seq / par > 1.5, "parallel builders are faster: {seq:.1} s against {par:.1} s");
     assert!((seq_cost - par_cost).abs() < 1e-6, "the same work costs the same");
+}
+
+/// Runs across days (ADR 0028): today's review minutes are used, so a run whose bricks wait for a
+/// review waits for the next UTC day, says so (`next_day`, a `review_day` notice), and the engine
+/// service hosts it again once that day has begun, with nobody restarting it.
+#[test]
+fn a_run_waits_for_the_next_day_and_the_service_resumes_it() {
+    let _one = one_at_a_time();
+    let answers: Vec<Answer> = vec![
+        (
+            None,
+            "mimar_plan",
+            plan(vec![
+                brick("b1", "The limiter", "src/a.rs", "fn limit", "review", &[]),
+                brick("b2", "The counter", "src/b.rs", "fn count", "review", &[]),
+            ]),
+        ),
+        (None, "difficulty_review", json!({ "reviews": [] })),
+    ];
+    let smart = vec![
+        ("1.1.1.1", simple("src/a.rs", "// shared\npub fn limit() {}\n")),
+        ("1.1.1.2", simple("src/b.rs", "pub fn count() {}\n")),
+    ];
+    let (url, script) = fake(answers, smart, &[], 50);
+    let home = home(&url);
+    let socket = socket_name();
+    let project = new_project();
+    let root = project.path();
+    assign_toml(root, None, 2);
+    let mut e = Engine::start(root, home.path(), &socket);
+    ready_project(
+        &mut e,
+        root,
+        "\n[review]\nminutes_per_day = 10\n\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n",
+    );
+    // Another run's reviews used today's ten minutes.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let ledger = |decided: u64| {
+        format!(
+            "reviews: 1\nitems:\n- run: RUN-0099\n  brick: 9.9.9.9\n  gate: review\n  decision: approve\n  by: user:local\n  \
+             minutes: 10\n  source: reported\n  estimate_min: 10\n  decided_unix: {decided}\n"
+        )
+    };
+    std::fs::create_dir_all(root.join(".nasaq/local")).unwrap();
+    std::fs::write(root.join(".nasaq/local/reviews.yaml"), ledger(now)).unwrap();
+
+    let ok = e.ask("go", json!({ "cmd": "run_start", "plan": true }));
+    assert_eq!(ok["type"], "ok", "{ok:#}");
+    let run = ok["run"].as_str().unwrap().to_string();
+    let mut seen = Vec::new();
+    let waiting = e.wait(&mut seen, |m| m["type"] == "run" && m["change"] == "next_day");
+    let cycle = &waiting["run"]["cycle"];
+    assert_eq!(
+        (waiting["run"]["status"].as_str(), cycle["state"].as_str()),
+        (Some("waiting"), Some("next_day")),
+        "{waiting:#}"
+    );
+    assert_eq!(waiting["run"]["wait"], "next_day", "not a person's gate");
+    let resume = cycle["resume_unix"].as_u64().unwrap();
+    assert!(resume > now && resume.is_multiple_of(86_400), "the next 00:00 UTC: {cycle:#}");
+    assert_eq!(cycle["held"], json!(["1.1.1.1", "1.1.1.2"]));
+    let notice = e.wait(&mut seen, |m| m["type"] == "run_notice");
+    assert_eq!((notice["kind"].as_str(), notice["os"].as_str()), (Some("review_day"), Some("off")), "{notice:#}");
+    assert!(notice["live_seq"].as_u64().is_some(), "in the live log");
+    assert!(!script.calls.lock().unwrap().iter().any(|(b, _, _)| b.is_some()), "no builder started today");
+
+    // The next day: yesterday's reviews, and the wait is over.
+    std::fs::write(root.join(".nasaq/local/reviews.yaml"), ledger(now - 2 * 86_400)).unwrap();
+    let path = root.join(format!(".nasaq/runs/{run}/run.yaml"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let text = text.replace(&format!("resume_unix: {resume}"), &format!("resume_unix: {}", now - 5));
+    std::fs::write(&path, text).unwrap();
+
+    // The engine service, looking every 300 ms instead of every minute.
+    let svc_env = |c: &mut Command| {
+        c.env("NASAQ_DATA", home.path().join("data"))
+            .env("NASAQ_NOTIFY", "off")
+            .env("NASAQ_CONFIG", home.path().join("config.json"))
+            .env("NASAQ_HIRAF", home.path().join("hiraf"))
+            .env("NASAQ_SOCKET", &socket)
+            .env("NO_COLOR", "1");
+    };
+    let mut add = Command::new(env!("CARGO_BIN_EXE_nasaq"));
+    add.args(["project", "add"]).arg(root).arg("--json").stdout(Stdio::null()).stderr(Stdio::null());
+    svc_env(&mut add);
+    let _ = add.status();
+    let attach = e.ask("at", json!({ "cmd": "attach_run", "run": run }));
+    assert_eq!(attach["type"], "run_attached", "{attach:#}");
+    let mut svc = Command::new(env!("CARGO_BIN_EXE_nasaq"));
+    svc.args(["serve", "--socket"]).env("NASAQ_CYCLE_TICK_MS", "300").stdout(Stdio::null()).stderr(Stdio::null());
+    svc_env(&mut svc);
+    struct Kill(Child);
+    impl Drop for Kill {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let _svc = Kill(svc.spawn().expect("start the service"));
+
+    let mut seen = Vec::new();
+    let day = e.wait(&mut seen, |m| m["type"] == "run" && m["change"] == "new_day");
+    assert_eq!(day["run"]["cycle"]["state"], "active", "{day:#}");
+    assert_eq!(day["run"]["host"]["kind"], "service", "the service hosts it: {day:#}");
+    let review = e.wait(&mut seen, |m| m["type"] == "run_notice" && m["kind"] == "review");
+    assert_eq!(review["os"], "off");
+    assert!(review["id"].as_str().is_some_and(|i| i.starts_with(&format!("{run}:review:"))), "{review:#}");
+    assert!(review["brick"].as_str().is_some_and(|b| b.starts_with("1.1.1.")), "{review:#}");
+    assert!(seen.iter().any(|m| m["type"] == "brick_isolation" && m["isolation"]["tier"] == "host"), "{seen:#?}");
+    let events =
+        std::fs::read_to_string(root.join(".nasaq/local/runs").join(&run).join("journal.jsonl")).unwrap_or_default();
+    assert!(events.contains("\"cycle\""), "the journal has the cycle");
 }

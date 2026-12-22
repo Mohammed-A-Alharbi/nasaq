@@ -17,6 +17,7 @@ import '../../state/file_tree.dart';
 import '../../state/assign_model.dart' show assignStageId;
 import '../../state/env_model.dart' show envStageId;
 import '../../state/execution_model.dart' show runReportKey;
+import '../../state/notifications_model.dart' show noticeTarget;
 import '../../state/plan_model.dart' show planStageId;
 import '../../state/settings.dart';
 import '../../state/workspace_session.dart';
@@ -36,6 +37,7 @@ import 'engine_down.dart';
 import 'adopt_view.dart';
 import 'env_view.dart';
 import 'file_explorer.dart';
+import 'notifications_view.dart' show noticeHeadline, noticeTone;
 import 'onboarding.dart';
 import 'plan_view.dart';
 import 'request_detail.dart';
@@ -426,11 +428,18 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         t.warning,
       ),
       DeliveryAlert(:final run) => (_AlertTarget.run, s.alertDelivery(run), true, t.warning),
+      NoticeAlert(:final notice) => (
+        _AlertTarget.run,
+        noticeHeadline(s, notice),
+        notice.kind != 'finished',
+        noticeTone(context, notice.kind),
+      ),
     };
     final gate = a is GateAlert ? a.gate : null;
     final brick = switch (a) {
       BrickGateAlert(:final brick) => brick,
       DeliveryAlert() => runReportKey,
+      NoticeAlert(:final notice) => noticeTarget(notice).select,
       _ => null,
     };
     final active = tabs.active;
@@ -471,7 +480,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.plan => s.reviewPlan,
             _AlertTarget.assign => s.reviewAssignment,
             _AlertTarget.env => s.reviewEnvironment,
-            _AlertTarget.run => a is DeliveryAlert ? s.openDelivery : s.reviewBrick,
+            _AlertTarget.run =>
+              a is DeliveryAlert
+                  ? s.openDelivery
+                  : a is NoticeAlert
+                  ? s.openInRun
+                  : s.reviewBrick,
           },
           onPressed: () => switch (target) {
             _AlertTarget.board => tabs.openView(WorkspaceView.board),
@@ -480,7 +494,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
             _AlertTarget.plan => _openPlan(),
             _AlertTarget.assign => _openAssign(),
             _AlertTarget.env => _openEnv(),
-            _AlertTarget.run => _openRun(brick),
+            _AlertTarget.run => a is NoticeAlert ? _openNotice(a.notice) : _openRun(brick),
           },
         ),
       ),
@@ -537,6 +551,20 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void _openRun([String? brick]) {
     if (brick != null) session.execution.select(brick.isEmpty ? null : brick);
     tabs.openView(WorkspaceView.run);
+    if (_alertTarget == _AlertTarget.run) _closeAlertToast();
+  }
+
+  /// Goes to what notice [n] is about in the Run view: its run (read first when another is on
+  /// screen), then the brick, the review in the queue, the report, or the run's overview.
+  Future<void> _openNotice(RunNotice n) async {
+    session.notifications.markRead(n);
+    final target = noticeTarget(n);
+    final ex = session.execution;
+    if (target.run.isNotEmpty && ex.run?.id != target.run) await ex.load(runId: target.run);
+    if (!mounted) return;
+    tabs.openView(WorkspaceView.run);
+    ex.select(target.select);
+    if (target.review != null) ex.openReview(target.review!);
     if (_alertTarget == _AlertTarget.run) _closeAlertToast();
   }
 
@@ -647,6 +675,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   chatOpen: _layout.chatOpen,
                   onToggleChat: _toggleChat,
                   onOpenSettings: () => tabs.openView(WorkspaceView.settings),
+                  onOpenNotice: _openNotice,
                 ),
                 Expanded(child: _body(context)),
               ],

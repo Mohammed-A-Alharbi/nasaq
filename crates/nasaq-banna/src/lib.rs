@@ -12,6 +12,10 @@
 //! When a run ends, [`report`] writes its metrics and report (Reflection) and [`deliver`] opens G4:
 //! merge into the target or a pull request. [`reviews`] records the minutes of every B-gate a
 //! person decides, against the day's review capacity (M10, ADR 0026).
+//!
+//! On the container tier [`tier`] runs each attempt's commands and checks in the project's
+//! container, and [`notice`] turns what needs a person into `run_notice` and an OS notification
+//! (M11, ADR 0028).
 
 pub mod builder;
 pub mod context;
@@ -20,11 +24,13 @@ pub mod deliver;
 pub mod engine;
 pub mod git;
 pub mod meter;
+pub mod notice;
 pub mod report;
 pub mod reviews;
 pub mod run;
 pub mod settings;
 pub mod stage;
+pub mod tier;
 pub mod verify;
 
 use std::path::{Path, PathBuf};
@@ -152,6 +158,24 @@ pub trait ExecHost: Send + Sync {
     /// Capability tools' broker for the builder (`None`: local tools only).
     fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
         None
+    }
+
+    /// The values of connection `id` (secrets included), for a brick whose MIMAR+ lists it; `None`
+    /// when it isn't set up.
+    fn connection(&self, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
+        self.broker()?.connection(id)
+    }
+
+    /// The container runtime for the container tier (`docker` or `podman`, and how to run it), or
+    /// `None` when none answers. Asked only when a project's tier is `container`.
+    fn container_runtime<'a>(&'a self) -> BoxFuture<'a, Option<(String, Arc<dyn nasaq_tools::sandbox::Runtime>)>> {
+        Box::pin(tier::detect())
+    }
+
+    /// Shows `notice` as an OS notification when the person's settings allow it; returns what
+    /// happened: `shown`, `off` or `unavailable`. Never waits for the notification.
+    fn notify(&self, _root: &Path, _notice: &notice::Notice) -> String {
+        "off".into()
     }
 }
 

@@ -12,6 +12,7 @@ import 'existing_widgets.dart' show BulletLine, SubHeading, startAlign;
 import 'intake_widgets.dart' show InlineNote, agoUnix;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show NodeStatusChip, PlanRiskChip;
+import 'run_hardening.dart' show NextDayCard;
 import 'run_review.dart';
 import 'run_widgets.dart';
 
@@ -23,8 +24,11 @@ import 'run_widgets.dart';
 /// Today's review minutes: used against the allowance, waiting, left, and whether what waits is
 /// more than fits today.
 class ReviewCapacityBar extends StatelessWidget {
-  const ReviewCapacityBar({super.key, required this.capacity});
+  const ReviewCapacityBar({super.key, required this.capacity, this.fallbackDay});
   final ReviewCapacity capacity;
+
+  /// The UTC day to show when the capacity doesn't say which it counts (the run's `cycle.day`).
+  final String? fallbackDay;
 
   @override
   Widget build(BuildContext context) {
@@ -63,10 +67,14 @@ class ReviewCapacityBar extends StatelessWidget {
           const SizedBox(height: NasaqSpace.s1),
           KeyedSubtree(key: const ValueKey('capacity-over'), child: InlineNote(s.capacityOver, danger: false)),
         ],
-        if (c.day.isNotEmpty)
+        if (c.day.isNotEmpty ? c.day : fallbackDay ?? '' case final day when day.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: Text(s.capacityDay(c.day), style: context.text.labelSmall?.copyWith(color: t.textSubtle)),
+            child: Text(
+              s.capacityDay(day),
+              key: const ValueKey('capacity-day'),
+              style: context.text.labelSmall?.copyWith(color: t.textSubtle),
+            ),
           ),
       ],
     );
@@ -96,12 +104,16 @@ class ReviewQueuePanel extends StatelessWidget {
         children: [
           Text(s.reviewQueueLead, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
           gap,
+          if (model.run case final r? when r.waitingForDay) ...[
+            NextDayCard(cycle: r.cycle!, onSelect: model.select),
+            gap,
+          ],
           RunSection(
             key: const ValueKey('review-capacity-today'),
             title: s.reviewCapacityTitle,
             child: capacity == null
                 ? Text(s.capacityUnknown, style: context.text.bodySmall?.copyWith(color: t.textMuted))
-                : ReviewCapacityBar(capacity: capacity),
+                : ReviewCapacityBar(capacity: capacity, fallbackDay: model.run?.cycle?.day),
           ),
           gap,
           RunSection(

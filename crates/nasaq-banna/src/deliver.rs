@@ -647,9 +647,16 @@ async fn steps(exec: &Exec, r: &mut Run, d: &Decision, settings: &DeliverySettin
         let dir = worktrees_dir(&root).map_err(failed)?.join(format!("{}-deliver", r.id));
         let head = git.rev(&branch).await.map_err(failed)?;
         git.worktree_detached(&dir, &head).await.map_err(failed)?;
+        // On the container tier the checks run in the project's container too (ADR 0028).
+        let place = crate::tier::place(&root, exec.host().as_ref(), &r.id, "deliver", 0, &dir).await;
+        if let Some(why) = &place.blocked {
+            git.worktree_remove(&dir).await;
+            step(exec, r, "checks", false, why.clone())?;
+            return Err(failed(why.clone()));
+        }
         let mut results = Vec::new();
         for spec in &specs {
-            results.push(command::run(spec, &dir, s.timeout_secs).await);
+            results.push(command::run_in(spec, &dir, s.timeout_secs, place.sandbox.as_ref()).await);
         }
         git.worktree_remove(&dir).await;
         let bad: Vec<String> =

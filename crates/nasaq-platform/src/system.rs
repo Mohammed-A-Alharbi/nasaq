@@ -145,6 +145,32 @@ pub fn quiet(cmd: &mut Command) {
     let _ = cmd;
 }
 
+/// The user and group ids a container's processes should run as so that the files they write in a
+/// bind-mounted folder stay this user's (`uid:gid`); `None` where the runtime maps files itself
+/// (Docker Desktop on Windows).
+pub fn container_user() -> Option<String> {
+    #[cfg(unix)]
+    {
+        // SAFETY: getuid and getgid have no preconditions and can't fail.
+        let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+        Some(format!("{uid}:{gid}"))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// Whether tests that start real containers may run here: in CI (`CI=true`) or when asked with
+/// `NASAQ_CONTAINER_TESTS=1` (`scripts/container-tests`); never by default on a desktop, so a
+/// test never starts Docker there (ADR 0028).
+pub fn real_container_tests_wanted() -> bool {
+    let on = |k: &str| {
+        std::env::var(k).is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+    };
+    on("NASAQ_CONTAINER_TESTS") || on("CI")
+}
+
 /// WSL on this computer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Wsl {

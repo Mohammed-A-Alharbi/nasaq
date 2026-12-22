@@ -399,7 +399,7 @@ enum SettingsCmd {
     /// Change a default for every project, or with --project for this project only:
     /// `nasaq settings set mode auto`, `nasaq settings set model gpt-5 --project`.
     Set {
-        /// mode, provider, model or inherit_rules (project only).
+        /// mode, provider, model, budget_cap, notify (on, off or kinds) or inherit_rules (project only).
         key: String,
         value: String,
         #[arg(long)]

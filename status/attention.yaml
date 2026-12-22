@@ -442,7 +442,7 @@ items:
   - id: A32
     kind: review
     priority: high
-    status: open
+    status: resolved
     title: "M10 delivery and Reflection choices (ADR 0026)"
     detail: >-
       Review the choices ADR 0026 makes: (1) when the target moved, NASAQ merges it into the run branch
@@ -455,6 +455,12 @@ items:
       else the estimate; capacity counts every run's reviews on the UTC day. (5) Routing by past
       results: same kind and a shared area (two folders of a touch pattern); more failures than first
       passes on a route starts the brick one route up.
+    resolution: >-
+      Accepted as built on 2026-12-22 under the owner's standing instruction to decide with the best
+      option: merging a moved target in (never a rebase or force-push) keeps the target's history
+      intact; committing a run's records with its work makes every delivery reviewable; auto-delivery
+      stays opt-in and limited to low-risk runs that passed everything; review minutes and routing by
+      past results are plain code. Revisit after the first real deliveries (A27).
   - id: A33
     kind: risk
     priority: low
@@ -471,7 +477,7 @@ items:
   - id: A40
     kind: risk
     priority: medium
-    status: open
+    status: resolved
     title: "On Windows a script that deletes files outside the workspace isn't stopped"
     detail: >-
       The M11 guard (ADR 0027) asks before a command whose own words delete or write outside the
@@ -481,6 +487,14 @@ items:
       project container (M11 item 1). Until then, prefer `ask` mode (autonomy 2) for bricks in
       repositories you don't trust on Windows. Scheduled for M11 item 1 (the container tier), which
       runs builders where a script can't reach the rest of the machine.
+    resolution: >-
+      Built in M11 item 1 (ADR 0028): on the container tier every builder command, self-check,
+      verifier check and G4 check runs in a `--rm` container with only the brick's worktree mounted
+      at /workspace, so a script can't reach the rest of the machine. The CI Linux job proves it
+      (`a_real_container_keeps_a_deleting_script_inside_the_brick_worktree` in nasaq-tools: a script
+      deletes `../shared`, an absolute host path and `/workspace/..`, and the host files stay). Where
+      no container runtime answers, the attempt falls back to the host tier and the run says so;
+      A43 asks whether that default should be `block` instead.
   - id: A41
     kind: decision
     priority: low
@@ -501,3 +515,59 @@ items:
       secrets. Deploy, publish, production migrations, DNS and payments keep asking whatever the
       policy says. Built in `nasaq-policy` (`Policy::push_allow_patterns`,
       `guard::command_must_ask_allowing`) with tests; ADR 0027 and the CLI README describe it.
+  - id: A43
+    kind: decision
+    priority: medium
+    status: resolved
+    title: "With no container runtime, fall back to the host tier or block?"
+    detail: >-
+      When a project's tier is `container` but docker or podman doesn't answer (Docker Desktop not
+      started on Windows, for example), the brick now runs on the host tier and the run says so
+      (`brick_isolation` with `fallback`, `nasaq run status`), as you asked for M11. That keeps runs
+      going but means A40's risk returns on Windows for that attempt. `[container] fallback = "block"`
+      in `.nasaq/project.toml` blocks the brick instead. Say if `block` should be the default for
+      projects whose environment chose the container tier (Al-Muassis's "never a silent downgrade").
+    resolution: >-
+      Decided 2026-12-22 under the owner's standing instruction to pick the best option: `fallback =
+      "host"` stays the default and `block` stays available. An attempt in `auto` mode (autonomy 3-4)
+      that runs on the host tier on a computer with no OS write guard (Windows, or Linux without
+      Landlock) runs its commands as in `ask` mode: a command no allow rule covers asks a person, the
+      guard applies as always, and file tools keep `auto` because they write only inside the worktree
+      and touch set. The run says so in `isolation.commands_ask` (`brick_isolation`, `brick.isolation`,
+      `nasaq run status`). Built as `Policy::asking_for_commands` with tests; ADR 0028.
+  - id: A44
+    kind: risk
+    priority: low
+    status: resolved
+    title: "The container tier can't enforce an egress allow-list yet"
+    detail: >-
+      Docker and podman can block a container's network or leave it open, but can't allow only some
+      hosts without a proxy. `[container] egress = "allow"` is applied as no network, and the
+      brick's `isolation.egress.reason` says so. A filtering proxy would make allow-lists real; until
+      then a brick that needs a package registry uses `open` (or the cache volume prepared by
+      Al-Muassis). Git and Hiraf scripts stay on the host by design (ADR 0028).
+    resolution: >-
+      Accepted risk, decided 2026-12-22: an allow-list means no network until a filtering proxy
+      exists; the brick's `isolation.egress.reason` says so. Documented in ADR 0028 and the CLI README.
+  - id: A45
+    kind: action
+    priority: low
+    status: open
+    title: "Check one real toast and one container build on this machine"
+    detail: >-
+      Tests never show an OS notification or start a container on Windows. Once, by hand: run
+      `nasaq settings set notify on`, start a waves run that opens a review gate, and check a Windows
+      toast appears (and on Ubuntu, `notify-send`); with Docker Desktop running and a project whose
+      environment is on the container tier, check `nasaq run status` says "runs on container". Turn
+      notifications off with `nasaq settings set notify off`.
+  - id: A46
+    kind: action
+    priority: low
+    status: open
+    title: "Run the real-container tests on this machine once there is disk space"
+    detail: >-
+      The tests that start real containers (`a_real_container…`, including the one that closes A40)
+      run in CI's Linux job on every change, but haven't run on this Windows machine: with about
+      14 GB free there isn't room for Docker images, so no container or image pull was run locally.
+      When at least 20 GB are free and Docker Desktop is running, run
+      `.\scripts\container-tests.ps1` (it checks Docker and the free space first) and close this item.

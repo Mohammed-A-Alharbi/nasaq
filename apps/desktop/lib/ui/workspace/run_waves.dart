@@ -15,6 +15,7 @@ import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show NodeStatusChip;
 import 'run_delivery.dart' show DeliveryCard;
 import 'run_graph.dart';
+import 'run_hardening.dart';
 import 'run_review.dart' show executionRefusal;
 import 'run_widgets.dart';
 
@@ -52,6 +53,7 @@ class WavesRunPanel extends StatelessWidget {
             DeliveryCard(model: model, onOpenReport: () => model.select(runReportKey)),
             gap,
           ],
+          if (run.waitingForDay) ...[NextDayCard(cycle: run.cycle!, onSelect: model.select), gap],
           if (w?.recovered case final rec?) ...[RecoveredBanner(message: rec), gap],
           if (pause != null && pause.budget) ...[BudgetDecisionCard(model: model), gap],
           if (pause != null && !pause.budget) ...[PauseNote(pause: pause), gap],
@@ -96,6 +98,14 @@ class WavesRunPanel extends StatelessWidget {
               );
             },
           ),
+          if (run.costs case final c?) ...[
+            gap,
+            RunSection(
+              key: const ValueKey('costs-section'),
+              title: s.costsTitle,
+              child: RunCostsView(costs: c),
+            ),
+          ],
           gap,
           RunSection(
             key: const ValueKey('lanes-card'),
@@ -394,6 +404,7 @@ class RunBrickCard extends StatelessWidget {
                         ),
                       ),
                     if (b.sentBack != null) TagChip(s.sentBackTag, bg: t.warningSoft, fg: t.warning),
+                    if (b.isolation case final iso? when iso.fellBack || iso.container) TierChip(iso),
                     if (b.integration?.status == 'conflict' && b.state != 'done')
                       TagChip(s.conflictTag, bg: t.warningSoft, fg: t.warning),
                   ],

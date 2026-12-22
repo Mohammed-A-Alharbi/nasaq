@@ -3,7 +3,7 @@ import 'package:nasaq_desktop/engine/protocol.dart';
 import '../tool/fake_execution.dart';
 import 'fake_link.dart';
 
-export '../tool/fake_execution.dart' show fakeRunBase, fakeSameModelReason;
+export '../tool/fake_execution.dart' show fakeNoticeKinds, fakeNotifyProblem, fakeRunBase, fakeSameModelReason;
 
 /// The execution side of [FakeLink]: [FakeExecution] (shared with `tool/fake_engine.dart`), its
 /// replies parsed like the app parses the engine's. Off until [enabled]: other tests see an engine

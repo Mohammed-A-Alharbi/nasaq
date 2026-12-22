@@ -53,7 +53,7 @@ fn str_of<'a>(cmd: &'a Value, key: &str) -> Option<&'a str> {
 /// The engine's execution for `root`.
 pub fn exec(env: &Env) -> Exec {
     let emit = env.emit;
-    Exec::new(env.root, AppExec::serve(env.http, Arc::new(emit), env.slot.clone()))
+    Exec::new(env.root, AppExec::serve(env.http, Arc::new(emit), env.slot.clone())).with_notices()
 }
 
 /// Takes the execution slot, or replies `busy`.

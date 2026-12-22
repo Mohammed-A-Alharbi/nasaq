@@ -40,7 +40,7 @@ impl Stage for Banna {
                 return StageOutcome::Failed { error: "the build stage needs {\"brick\": \"<code>\"}".into() };
             };
             let by = cx.input.get("by").and_then(|b| b.as_str()).unwrap_or("user:local");
-            let exec = Exec::new(&cx.root, self.host.clone());
+            let exec = Exec::new(&cx.root, self.host.clone()).with_notices();
             cx.progress(1, 2, format!("Starting a run for brick {brick}"));
             let id = match exec.start(&StartOptions { brick: brick.into(), by: by.into() }).await {
                 Ok(id) => id,

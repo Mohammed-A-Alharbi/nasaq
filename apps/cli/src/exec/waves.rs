@@ -123,20 +123,10 @@ pub fn host_here(root: &Path, http: &reqwest::Client, slot: &Arc<Slot>, id: &str
     });
 }
 
-/// Waves runs of `root` left `running` or `paused` with no live host (after a crash, a kill or a
-/// reboot).
+/// Waves runs of `root` with no live host that should have one: left `running` or `paused` (after a
+/// crash, a kill or a reboot), or waiting for a UTC day that has begun (ADR 0028).
 pub fn orphans(root: &Path) -> Vec<String> {
-    let store = RunStore::new(root);
-    store
-        .all()
-        .into_iter()
-        .filter(|r| {
-            r.waves_mode()
-                && matches!(r.status, RunStatus::Running | RunStatus::Paused)
-                && live::live_host(&store, &r.id).is_none()
-        })
-        .map(|r| r.id)
-        .collect()
+    nasaq_munassiq::cycle::due(&RunStore::new(root), nasaq_banna::run::now())
 }
 
 /// Hosts again the [`orphans`] of `root`; returns their ids.
@@ -148,10 +138,22 @@ pub async fn resume_orphans(
     emit: Emit,
 ) -> Vec<String> {
     let ids = orphans(root);
-    for id in &ids {
+    host_all(root, http, slot, &ids, kind, emit).await;
+    ids
+}
+
+/// The service's minute check: hosts the runs whose next UTC day began or whose host died
+/// ([`nasaq_munassiq::cycle::due_now`]).
+pub async fn resume_due(root: &Path, http: &reqwest::Client, slot: &Arc<Slot>, kind: &str, emit: Emit) -> Vec<String> {
+    let ids = nasaq_munassiq::cycle::due_now(&RunStore::new(root), nasaq_banna::run::now());
+    host_all(root, http, slot, &ids, kind, emit).await;
+    ids
+}
+
+async fn host_all(root: &Path, http: &reqwest::Client, slot: &Arc<Slot>, ids: &[String], kind: &str, emit: Emit) {
+    for id in ids {
         ensure_host(root, http, slot, id, kind, emit).await;
     }
-    ids
 }
 
 /// An engine's start: attaches to each orphan, then hosts it again (the service, else here), so

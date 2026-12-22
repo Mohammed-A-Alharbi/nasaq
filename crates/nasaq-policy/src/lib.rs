@@ -204,6 +204,8 @@ pub struct Policy {
     allow: Vec<Rule>,
     ask: Vec<Rule>,
     deny: Vec<Rule>,
+    /// In `auto` mode, commands no allow rule covers ask, with this reason (ADR 0028).
+    commands_ask: Option<String>,
 }
 
 fn parse_text(text: &str) -> Result<PolicyFile, PolicyError> {
@@ -271,10 +273,22 @@ impl Policy {
         self.mode
     }
 
+    /// In `auto` mode, a command that no allow rule covers asks a person, saying `why`, as in `ask`
+    /// mode; file tools keep `auto` (ADR 0028: a host with nothing that stops a deleting script).
+    pub fn asking_for_commands(mut self, why: impl Into<String>) -> Self {
+        self.commands_ask = Some(why.into());
+        self
+    }
+
     fn from_file(file: PolicyFile, mode: Mode) -> Result<Self, PolicyError> {
         let compile = |v: &[RuleSpec]| v.iter().map(Rule::compile).collect::<Result<Vec<_>, _>>();
-        let mut policy =
-            Self { mode, allow: compile(&file.allow)?, ask: compile(&file.ask)?, deny: compile(&file.deny)? };
+        let mut policy = Self {
+            mode,
+            allow: compile(&file.allow)?,
+            ask: compile(&file.ask)?,
+            deny: compile(&file.deny)?,
+            commands_ask: None,
+        };
         // The built-in rules come first in every file (`layered`, `defaults`).
         let builtin: PolicyFile = toml::from_str(DEFAULT_POLICY).expect("default policy is valid");
         for (set, n) in [
@@ -365,6 +379,12 @@ impl Policy {
         if allowed || cap == Capability::Read {
             return Decision::Allow;
         }
+        if let Some(why) = &self.commands_ask
+            && self.mode == Mode::Auto
+            && cap == Capability::Execute
+        {
+            return Decision::Ask(why.clone());
+        }
         match self.mode {
             Mode::Auto | Mode::Bypass => Decision::Allow,
             Mode::Plan | Mode::Ask => Decision::Ask(match cap {
@@ -409,6 +429,19 @@ mod tests {
 
     fn cmd(c: &str) -> Subject {
         Subject::Command(c.into())
+    }
+
+    #[test]
+    fn auto_mode_can_ask_for_commands_and_keep_file_tools_and_allow_rules() {
+        let p = Policy::defaults(Mode::Auto).asking_for_commands("no write guard on this host");
+        assert_eq!(
+            p.evaluate("shell_run", Capability::Execute, &cmd("python tools/cleanup.py --all")),
+            Decision::Ask("no write guard on this host".into())
+        );
+        assert_eq!(p.evaluate("shell_run", Capability::Execute, &cmd("git status")), Decision::Allow, "an allow rule");
+        assert_eq!(p.evaluate("fs_write", Capability::Write, &Subject::Path("src/a.rs".into())), Decision::Allow);
+        let bypass = Policy::defaults(Mode::Bypass).asking_for_commands("x");
+        assert_eq!(bypass.evaluate("shell_run", Capability::Execute, &cmd("make")), Decision::Allow);
     }
 
     #[test]

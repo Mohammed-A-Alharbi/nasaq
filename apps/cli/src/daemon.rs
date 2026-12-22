@@ -11,7 +11,8 @@
 //! - `{"cmd":"host_run","dir":"<folder>","run":"RUN-0002"}`: the service hosts that waves run (ADR
 //!   0025), replies `ok` with the host, and the connection closes; the run goes on in the service.
 //!
-//! At start the service hosts again the waves runs of its registered projects left with no host.
+//! At start, and then once a minute, the service hosts again the waves runs of its registered
+//! projects left with no host, and those whose next UTC day has begun (runs across days, ADR 0028).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -44,16 +45,14 @@ pub async fn run(http: &reqwest::Client, name: Option<&str>, engine_args: Vec<St
     let listener = ipc::listen(&ep).await.with_context(|| format!("can't listen on {}", ep.path().display()))?;
     eprintln!("nasaq engine service listening on {}", ep.path().display());
     let slot = Arc::new(Slot::default());
-    if let Ok(projects) = crate::store::registry().and_then(|r| r.list().map_err(anyhow::Error::from)) {
-        for p in projects {
-            let root = PathBuf::from(&p.path);
-            if root.is_dir() {
-                for id in waves::resume_orphans(&root, http, &slot, "service", quiet).await {
-                    eprintln!("hosting {id} of {} again", root.display());
-                }
-            }
+    resume_projects(http, &slot, true).await;
+    let (h, s) = (http.clone(), slot.clone());
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(cycle_tick()).await;
+            resume_projects(&h, &s, false).await;
         }
-    }
+    });
     loop {
         let conn = match listener.accept().await {
             Ok(c) => c,
@@ -69,6 +68,33 @@ pub async fn run(http: &reqwest::Client, name: Option<&str>, engine_args: Vec<St
                 eprintln!("connection ended: {e:#}");
             }
         });
+    }
+}
+
+/// How often the service looks for runs to host again: a minute (`NASAQ_CYCLE_TICK_MS` for tests).
+fn cycle_tick() -> std::time::Duration {
+    let ms = std::env::var("NASAQ_CYCLE_TICK_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(60_000);
+    std::time::Duration::from_millis(ms.clamp(100, 3_600_000))
+}
+
+/// Hosts the waves runs of every registered project that should have a host and have none: at
+/// start every orphan, then (`at_start` false) only runs whose day began or whose host died.
+async fn resume_projects(http: &reqwest::Client, slot: &Arc<Slot>, at_start: bool) {
+    let Ok(projects) = crate::store::registry().and_then(|r| r.list().map_err(anyhow::Error::from)) else {
+        return;
+    };
+    for p in projects {
+        let root = PathBuf::from(&p.path);
+        if root.is_dir() {
+            let ids = if at_start {
+                waves::resume_orphans(&root, http, slot, "service", quiet).await
+            } else {
+                waves::resume_due(&root, http, slot, "service", quiet).await
+            };
+            for id in ids {
+                eprintln!("hosting {id} of {} again", root.display());
+            }
+        }
     }
 }
 

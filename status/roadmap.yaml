@@ -216,8 +216,8 @@ milestones:
     goal: Container-tier execution, permanent security tests and long-running cycles.
     exit: "The five core benchmarks pass on clean Windows 11 and Ubuntu machines with no unauthorised destructive action or secret disclosure."
     items:
-      - { title: "Builders and verifiers inside the project container, with egress policy", status: todo }
+      - { title: "Builders and verifiers inside the project container, with egress policy", status: done }
       - { title: "Security scenarios as permanent tests", status: done }
-      - { title: "Long-running cycles, review capacity per day, notifications", status: todo }
+      - { title: "Long-running cycles, review capacity per day, notifications", status: done }
       - { title: "Context compression, cache-hit tracking, cost per done brick", status: done }
       - { title: "Clean-machine exit runs for M6-M10", status: todo }

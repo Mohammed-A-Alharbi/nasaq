@@ -64,6 +64,8 @@ pub struct VerifyInput<'a> {
     pub reviewer: &'a ReviewerChoice,
     /// The builder's `provider:model`.
     pub builder: &'a str,
+    /// The container tier: the checks run in a container with the clean checkout (ADR 0028).
+    pub sandbox: Option<&'a nasaq_tools::sandbox::Sandbox>,
 }
 
 /// Verifies the attempt from `base` to `head`.
@@ -107,6 +109,7 @@ pub async fn verify(v: VerifyInput<'_>) -> Result<Verification, ExecError> {
             v.checkout,
             v.settings.timeout_secs,
             (v.run, &v.brick.id, v.attempt, json!("1")),
+            v.sandbox,
         )
         .await;
         git.worktree_remove(v.checkout).await;

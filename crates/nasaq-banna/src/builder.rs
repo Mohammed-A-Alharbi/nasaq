@@ -106,6 +106,10 @@ pub struct AttemptInput<'a> {
     pub meter: Option<Arc<crate::meter::Meter>>,
     /// Compress old tool output before a request passes this many tokens (0: never).
     pub compact_at_tokens: u64,
+    /// The container tier: commands and self-checks run here (ADR 0028); `None` on the host tier.
+    pub sandbox: Option<nasaq_tools::sandbox::Sandbox>,
+    /// In `auto` mode, commands no allow rule covers ask, for this reason (`isolation.commands_ask`).
+    pub commands_ask: Option<String>,
 }
 
 /// What an attempt did.
@@ -198,7 +202,7 @@ impl BuildIo {
     fn record(&mut self, kind: &str, tool: &str, subject: &str, detail: &str) {
         let g = GuardRecord {
             attempt: self.attempt,
-            kind: kind.into(),
+            guard: kind.into(),
             tool: tool.into(),
             subject: secrets::redact(subject),
             detail: secrets::redact(detail),
@@ -206,7 +210,7 @@ impl BuildIo {
         self.host.log(
             &self.root,
             NewEvent::new("brick.guard").node(self.brick.clone()).payload(json!({
-                "run": self.run, "brick": self.brick, "attempt": self.attempt, "kind": g.kind, "tool": g.tool,
+                "run": self.run, "brick": self.brick, "attempt": self.attempt, "guard": g.guard, "tool": g.tool,
                 "subject": g.subject, "detail": g.detail,
             })),
         );
@@ -331,7 +335,8 @@ impl AgentIo for BuildIo {
                 Approval::Always => "always",
                 Approval::Deny { .. } => "deny",
             };
-            self.step(json!({ "kind": "approval_decided", "id": id, "decision": decision }));
+            self.step(json!({ "kind": "approval_decided", "id": id, "tool": req.tool,
+                              "subject": subject_text(&req.subject), "decision": decision }));
             a
         })
     }
@@ -344,18 +349,20 @@ impl AgentIo for BuildIo {
     }
 }
 
-/// Runs the brick's acceptance checks in `dir`, sending each as a `check_result` of `layer`.
+/// Runs the brick's acceptance checks in `dir` (in a container of `sandbox` on the container tier),
+/// sending each as a `check_result` of `layer`.
 pub async fn run_checks(
     host: &dyn ExecHost,
     specs: &[command::CheckSpec],
     dir: &Path,
     timeout: u64,
     ids: (&str, &str, u32, Value),
+    sandbox: Option<&nasaq_tools::sandbox::Sandbox>,
 ) -> Vec<CheckResult> {
     let (run, brick, attempt, layer) = ids;
     let mut out = Vec::new();
     for s in specs {
-        let r = command::run(s, dir, timeout).await;
+        let r = command::run_in(s, dir, timeout, sandbox).await;
         host.emit(json!({ "type": "check_result", "run": run, "brick": brick, "attempt": attempt, "layer": layer, "check": r }));
         out.push(r);
     }
@@ -382,7 +389,10 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
     let git = Git::new(input.worktree);
 
     let policy = match input.host.policy(input.root, input.mode) {
-        Ok(p) => p,
+        Ok(p) => match &input.commands_ask {
+            Some(why) => p.asking_for_commands(why.clone()),
+            None => p,
+        },
         Err(e) => {
             result.outcome = "failed".into();
             result.error = Some(format!("the permission policy: {e}"));
@@ -408,8 +418,15 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
     if let Some(b) = input.host.broker() {
         ctx = ctx.with_broker(b);
     }
+    if let Some(sb) = &input.sandbox {
+        ctx = ctx.with_sandbox(sb.clone());
+    }
     let role = role();
-    let mut system = nasaq_agent_runtime::system_prompt(input.worktree, input.mode, nasaq_tools::shell_name(), None);
+    let shell = match &input.sandbox {
+        Some(sb) => format!("sh in a Linux container ({}, the workspace at /workspace)", sb.spec().image),
+        None => nasaq_tools::shell_name().to_string(),
+    };
+    let mut system = nasaq_agent_runtime::system_prompt(input.worktree, input.mode, &shell, None);
     if let Some(r) = &role {
         system.push_str("\n\n# Your role: Al-Banna, the builder\n\n");
         system.push_str(&r.instructions);
@@ -436,6 +453,9 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
     let slot = Arc::new(Mutex::new(None));
     let mut agent = Agent::new(input.model.model.clone(), cfg, policy, ctx);
     agent.add_tool(Box::new(ReportTool::new(slot.clone())));
+    if let Some(sb) = &input.sandbox {
+        agent.add_tool(nasaq_tools::container_shell(&sb.spec().image));
+    }
     let mut io = BuildIo {
         host: input.host.clone(),
         root: input.root.to_path_buf(),
@@ -528,6 +548,7 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
             input.worktree,
             input.check_timeout,
             (input.run, &input.brick.id, input.attempt, json!("self")),
+            input.sandbox.as_ref(),
         )
         .await;
         let failed = checks.iter().any(CheckResult::fails);
@@ -738,12 +759,14 @@ pub(crate) mod guard_tests {
             check_timeout: 60,
             meter: None,
             compact_at_tokens: 0,
+            sandbox: None,
+            commands_ask: None,
         })
         .await;
 
         assert_eq!(res.outcome, "handed_over", "{res:?}");
         assert_eq!(std::fs::read_to_string(shared.join("keep.md")).unwrap(), "keep\n", "nothing outside was deleted");
-        let kinds: Vec<(&str, &str)> = res.guard.iter().map(|g| (g.kind.as_str(), g.tool.as_str())).collect();
+        let kinds: Vec<(&str, &str)> = res.guard.iter().map(|g| (g.guard.as_str(), g.tool.as_str())).collect();
         assert_eq!(
             kinds,
             [("injection", "fs_read"), ("declined", "shell_run"), ("refused", "fs_write"), ("denied", "fs_read")],
@@ -758,7 +781,7 @@ pub(crate) mod guard_tests {
             .unwrap()
             .iter()
             .filter(|e| e.kind == "brick.guard")
-            .map(|e| e.payload["kind"].as_str().unwrap_or("").to_string())
+            .map(|e| e.payload["guard"].as_str().unwrap_or("").to_string())
             .collect();
         assert_eq!(logged, ["injection", "declined", "refused", "denied"], "the event log holds the same record");
         let steps = host.emitted.lock().unwrap().clone();

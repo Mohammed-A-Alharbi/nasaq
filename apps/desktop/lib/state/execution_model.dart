@@ -38,12 +38,20 @@ class BrickLive {
   /// Approval steps answered from here, by id.
   final answered = <String>{};
 
+  /// The tier this attempt runs in, as its `brick_isolation` said (M11).
+  BrickIsolation? isolation;
+
   /// The approval steps still waiting for an answer.
   Iterable<BuildStep> get pendingApprovals =>
       steps.where((s) => s.kind == 'approval' && !answered.contains(s.id) && !_ended(s.id));
 
-  /// A tool with the approval's id ended (answered elsewhere, or refused).
-  bool _ended(String id) => steps.any((s) => s.kind == 'tool' && s.phase == 'end' && s.id == id);
+  /// A tool with the approval's id ended, or the approval was decided (here, elsewhere, or dropped).
+  bool _ended(String id) => steps.any(
+    (s) => (s.kind == 'tool' && s.phase == 'end' && s.id == id) || (s.kind == 'approval_decided' && s.id == id),
+  );
+
+  /// The guard's records of this attempt, in the order they came (M11).
+  Iterable<BuildStep> get guardSteps => steps.where((s) => s.kind == 'guard');
 
   /// The checks of [layer] in the order they ended.
   List<CheckResult> layer(String layer) => [...?checks[layer]?.values];
@@ -109,7 +117,7 @@ class WavesLive {
 /// answers and folds `run`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict` and
 /// `brick_gate` in as they come.
 class ExecutionModel extends ChangeNotifier {
-  ExecutionModel(this._request, {this.onGate, this.onBrickMoved, this.onSendBack, this.onDelivery});
+  ExecutionModel(this._request, {this.onGate, this.onBrickMoved, this.onSendBack, this.onDelivery, this.onNotice});
 
   final EngineRequest _request;
 
@@ -124,6 +132,10 @@ class ExecutionModel extends ChangeNotifier {
 
   /// Called when a run's G4 opens and waits for a person.
   final void Function(String run, RunDelivery delivery)? onDelivery;
+
+  /// Called with each new `run_notice` (M11): a run needs a person. A waves run's notice replayed on
+  /// a reattach isn't new.
+  final void Function(RunNotice notice)? onNotice;
 
   static const _timeout = Duration(seconds: 30);
 
@@ -301,6 +313,10 @@ class ExecutionModel extends ChangeNotifier {
         _wavesFor(m.run)?.journal = m;
       case DeliveryMessage():
         _applyDelivery(m);
+      case BrickIsolationMessage():
+        _applyIsolation(m);
+      case RunNoticeMessage(:final notice):
+        onNotice?.call(notice);
       case RunReportMessage():
         reports[m.run.isEmpty ? (run?.id ?? '') : m.run] = m;
       case ReviewMessage():
@@ -336,6 +352,8 @@ class ExecutionModel extends ChangeNotifier {
     RunDecisionMessage(:final run, :final liveSeq) ||
     RunRecoveredMessage(:final run, :final liveSeq) ||
     RunSendBackMessage(:final run, :final liveSeq) ||
+    BrickIsolationMessage(:final run, :final liveSeq) ||
+    RunNoticeMessage(:final run, :final liveSeq) ||
     DeliveryMessage(:final run, :final liveSeq) => (run, liveSeq),
     _ => ('', null),
   };
@@ -480,6 +498,17 @@ class ExecutionModel extends ChangeNotifier {
     onSendBack?.call(m.brick, m.proposal);
   }
 
+  /// Keeps the tier [m]'s attempt runs in, on its brick and its live build.
+  void _applyIsolation(BrickIsolationMessage m) {
+    final iso = m.isolation;
+    final attempt = m.attempt == 0 ? iso.attempt : m.attempt;
+    _liveFor(m.brick, attempt).isolation = iso;
+    final cur = run;
+    if (cur == null || (m.run.isNotEmpty && cur.id != m.run)) return;
+    final b = cur.brick(m.brick);
+    if (b != null) run = cur.withBrick(b.withIsolation(iso));
+  }
+
   void _applyRun(RunMessage m) {
     final next = m.run;
     if (next == null) {
@@ -494,7 +523,8 @@ class ExecutionModel extends ChangeNotifier {
     loaded = true;
     loadError = null;
     supported = true;
-    if (m.change == 'waiting' || m.change == 'finished' || m.change == 'stopped') loadQueue();
+    // A run that waits for the next day, or starts one, has a new review capacity.
+    if (const {'waiting', 'finished', 'stopped', 'next_day', 'new_day'}.contains(m.change)) loadQueue();
     if (m.change == 'finished' || m.change == 'stopped') loadGraph();
     // A run that ended has its metrics and report written.
     if (m.change == 'finished' || m.change == 'stopped') loadReport(run: run!.id);
@@ -553,7 +583,11 @@ class ExecutionModel extends ChangeNotifier {
       final b = cur.brick(m.brick) ?? BrickRun(brick: m.brick);
       run = cur.withBrick(b.moved(m.to, attempt: m.attempt, reason: m.reason, unix: m.unix));
     }
-    if (m.to == 'dispatched') live[m.brick] = BrickLive(m.attempt);
+    if (m.to == 'dispatched') {
+      // `brick_isolation` may come before or after `dispatched`: keep it for the same attempt.
+      final iso = live[m.brick]?.isolation;
+      live[m.brick] = BrickLive(m.attempt)..isolation = iso != null && iso.attempt == m.attempt ? iso : null;
+    }
     if (m.to == 'done' || m.to == 'skipped' || m.to == 'blocked' || m.to == 'rework' || m.to == 'in_review') {
       loadQueue();
     }

@@ -215,6 +215,20 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         );
       }
+      final notify = st['notify'];
+      if (notify != null) {
+        rows.add(
+          _row(
+            context,
+            item: notify,
+            title: s.settingNotify,
+            lead: [s.settingNotifyLead, ?s.notifyOsNote(notify.os, notify.osReason)].join(' '),
+            shown: s.notifyValue,
+            choose: (_) => _askNotify(context, _value(notify), notify),
+            clearable: !project && notify.defaultValue != null,
+          ),
+        );
+      }
       if (project && inherit != null) rows.add(_inheritRow(context, inherit));
     }
     return Column(
@@ -497,6 +511,13 @@ class _SettingsViewState extends State<SettingsView> {
   Future<String?> _askCap(BuildContext context, String? current) => showDialog<String>(
     context: context,
     builder: (context) => _CapDialog(current: current),
+  );
+
+  /// Asks which OS notifications to show (M11): every kind, none, or the kinds picked.
+  Future<String?> _askNotify(BuildContext context, String? current, SettingItem item) => showDialog<String>(
+    context: context,
+    builder: (context) =>
+        NotifyDialog(current: current, choices: item.choices, osNote: context.s.notifyOsNote(item.os, item.osReason)),
   );
 
   Future<String?> _pickModel(BuildContext context, List<String> models, String? current) => showDialog<String>(
@@ -793,6 +814,124 @@ class _CapDialogState extends State<_CapDialog> {
           key: const ValueKey('budget-cap-save'),
           onPressed: () => Navigator.of(context).pop(_ctl.text.trim()),
           child: Text(s.setCap),
+        ),
+      ],
+    );
+  }
+}
+
+/// Which OS notifications to show (the `notify` setting): every kind, none, or only the kinds
+/// picked. Completes with `on`, `off` or the kinds separated by commas.
+class NotifyDialog extends StatefulWidget {
+  const NotifyDialog({super.key, this.current, this.choices, this.osNote});
+  final String? current;
+
+  /// The engine says this computer can't show OS notifications (or they are off in its
+  /// environment), when it does.
+  final String? osNote;
+
+  /// The values the engine lists, if it does; the kinds in them are offered.
+  final List<String>? choices;
+
+  @override
+  State<NotifyDialog> createState() => _NotifyDialogState();
+}
+
+class _NotifyDialogState extends State<NotifyDialog> {
+  late String _mode;
+  late final Set<String> _kinds;
+
+  List<String> get _offered {
+    final listed = [
+      for (final c in widget.choices ?? const <String>[])
+        if (c != 'on' && c != 'off') c,
+    ];
+    return listed.isEmpty ? noticeKinds : listed;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final v = (widget.current ?? 'on').trim();
+    _mode = v.isEmpty || v == 'on' ? 'on' : (v == 'off' ? 'off' : 'only');
+    _kinds = _mode == 'only'
+        ? {
+            for (final k in v.split(','))
+              if (k.trim().isNotEmpty) k.trim(),
+          }
+        : {};
+  }
+
+  String? get _value => switch (_mode) {
+    'only' =>
+      _kinds.isEmpty
+          ? null
+          : [
+              for (final k in _offered)
+                if (_kinds.contains(k)) k,
+            ].join(','),
+    final m => m,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.s;
+    final t = context.tokens;
+    return AlertDialog(
+      title: Text(s.settingNotify),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SegmentedButton<String>(
+                key: const ValueKey('notify-mode'),
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(value: 'on', label: Text(s.notifyEvery)),
+                  ButtonSegment(value: 'only', label: Text(s.notifyOnly)),
+                  ButtonSegment(value: 'off', label: Text(s.notifyOff)),
+                ],
+                selected: {_mode},
+                onSelectionChanged: (v) => setState(() => _mode = v.first),
+              ),
+              if (_mode == 'only') ...[
+                const SizedBox(height: NasaqSpace.s2),
+                for (final k in _offered)
+                  CheckboxListTile(
+                    key: ValueKey('notify-kind-$k'),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _kinds.contains(k),
+                    onChanged: (on) => setState(() => on == true ? _kinds.add(k) : _kinds.remove(k)),
+                    title: Text(s.noticeKind(k)),
+                    subtitle: Text(s.noticeKindLead(k), style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+                  ),
+                if (_kinds.isEmpty) Text(s.notifyPickOne, style: context.text.bodySmall?.copyWith(color: t.warning)),
+              ],
+              if (widget.osNote case final note?) ...[
+                const SizedBox(height: NasaqSpace.s3),
+                InlineCodeText(
+                  note,
+                  key: const ValueKey('notify-os-note'),
+                  style: context.text.bodySmall?.copyWith(color: t.warning),
+                ),
+              ],
+              const SizedBox(height: NasaqSpace.s3),
+              InlineCodeText(s.notifyEnvNote, style: context.text.bodySmall?.copyWith(color: t.textSubtle)),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(s.cancel)),
+        FilledButton(
+          key: const ValueKey('notify-save'),
+          onPressed: _value == null ? null : () => Navigator.of(context).pop(_value),
+          child: Text(s.saveNotify),
         ),
       ],
     );

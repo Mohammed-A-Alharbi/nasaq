@@ -11,6 +11,8 @@ import 'existing_widgets.dart' show BulletLine, SubHeading, startAlign;
 import 'inspector.dart' show TerminalOutput;
 import 'intake_widgets.dart' show InlineNote;
 import 'plan_view.dart' show PlanCard;
+import 'run_delivery.dart' show percentOf;
+import 'run_hardening.dart';
 
 /// Dollars as the app shows them, `$0.032`; a dash when unknown.
 String money(BuildContext context, double? usd) => usd == null ? '–' : context.s.usdPrecise(usd);
@@ -26,6 +28,7 @@ class RunStatusChip extends StatelessWidget {
     final (bg, fg, icon) = switch (status) {
       'done' => (t.successSoft, t.success, 'check'),
       'waiting' => (t.warningSoft, t.warning, 'help'),
+      'next_day' => (t.warningSoft, t.warning, 'clock'),
       'blocked' || 'stopped' || 'paused' => (t.warningSoft, t.warning, 'pause'),
       'failed' => (t.dangerSoft, t.danger, 'error'),
       _ => (t.infoSoft, t.info, 'runs'),
@@ -370,7 +373,8 @@ class BrickBudget extends StatelessWidget {
 }
 
 /// The builder's live steps: its text, tool calls (start, then end), commits, refused writes,
-/// retries, limits and the hand-over. Tool calls show once, at their latest phase.
+/// retries, limits, the guard's records, compaction and the hand-over. Tool calls show once, at
+/// their latest phase.
 class BuildStepList extends StatelessWidget {
   const BuildStepList({super.key, required this.steps});
   final List<BuildStep> steps;
@@ -423,6 +427,9 @@ class _StepRow extends StatelessWidget {
       'commit' => ('checkpoint', t.info),
       'approval' => ('help', t.warning),
       'refused' => ('shield', t.danger),
+      'guard' => ('shield', guardTone(context, st.guard)),
+      'compacted' => ('memory', t.info),
+      'approval_decided' => (st.decision == 'deny' ? 'close' : 'check', st.decision == 'deny' ? t.danger : t.success),
       'retry' => ('clock', t.warning),
       'limit' => ('warning', t.danger),
       'report' => ('success', t.success),
@@ -450,6 +457,44 @@ class _StepRow extends StatelessWidget {
         ],
       ),
       'refused' => Text(s.refusedStep(st.subject, st.reason), style: context.text.bodySmall?.copyWith(color: t.danger)),
+      'guard' => Column(
+        key: ValueKey('guard-step-${st.guard}'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s.guardKind(st.guard), style: context.text.labelMedium?.copyWith(color: guardTone(context, st.guard))),
+          if (st.tool.isNotEmpty || st.subject.isNotEmpty)
+            MonoText('${st.tool} ${st.subject}'.trim(), size: 12, maxLines: 1),
+          if (st.detail.isNotEmpty)
+            Text(
+              st.detail,
+              textDirection: directionOf(st.detail, Directionality.of(context)),
+              textAlign: startAlign(context),
+              style: context.text.bodySmall?.copyWith(color: t.textMuted),
+            ),
+        ],
+      ),
+      'compacted' => Column(
+        key: const ValueKey('compacted-step'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s.compactedStep, style: context.text.labelMedium?.copyWith(color: t.info)),
+          if (st.detail.isNotEmpty)
+            Text(
+              st.detail,
+              textDirection: directionOf(st.detail, Directionality.of(context)),
+              textAlign: startAlign(context),
+              style: context.text.bodySmall?.copyWith(color: t.textMuted),
+            ),
+        ],
+      ),
+      'approval_decided' => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s.approvalDecided(st.decision), style: context.text.bodySmall),
+          if (st.tool.isNotEmpty || st.subject.isNotEmpty)
+            MonoText('${st.tool} ${st.subject}'.trim(), size: 11, color: t.textMuted, maxLines: 2),
+        ],
+      ),
       'retry' => Text(s.buildRetryStep(st.attempt, st.waitSecs, st.error), style: context.text.bodySmall),
       'limit' => Text(s.limitReached(st.limit), style: context.text.bodySmall?.copyWith(color: t.danger)),
       'report' => Text(
@@ -692,7 +737,8 @@ class ReviewPanel extends StatelessWidget {
 }
 
 /// The evidence pack: the diff by file, the commits, the patch on demand, the builder's report,
-/// the cost split between builder and reviewer, the timings and the attempts. Paths, shas and the
+/// the cost split between builder and reviewer with the cache, the timings, the tier it ran in,
+/// the guard's records and the attempts. Paths, shas and the
 /// patch are Mono and left to right.
 class EvidencePanel extends StatelessWidget {
   const EvidencePanel({super.key, required this.message, this.onShowPatch, this.patchOpen = false});
@@ -808,6 +854,12 @@ class EvidencePanel extends StatelessWidget {
           key: const ValueKey('evidence-cost'),
           style: context.text.bodySmall,
         ),
+        if (e.cost.cache?.hitRatio case final r?)
+          Text(
+            s.cacheOfInput(percentOf(context, r)),
+            key: const ValueKey('evidence-cache'),
+            style: context.text.bodySmall?.copyWith(color: t.textMuted),
+          ),
         Text(
           s.timingsLine(
             s.secsShort(e.timings.buildSecs),
@@ -817,6 +869,30 @@ class EvidencePanel extends StatelessWidget {
           key: const ValueKey('evidence-timings'),
           style: context.text.bodySmall?.copyWith(color: t.textMuted),
         ),
+        if (e.isolation case final iso?) ...[
+          SubHeading(s.isolationTitle),
+          Wrap(
+            key: const ValueKey('evidence-isolation'),
+            spacing: NasaqSpace.s2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TierChip(iso),
+              if (iso.image != null) MonoText(iso.image!, size: 11, color: t.textMuted, maxLines: 1),
+              if (iso.egress.applied.isNotEmpty)
+                Text(
+                  '${s.egressLabel}: ${s.egressValue(iso.egress.applied)}',
+                  style: context.text.labelSmall?.copyWith(color: t.textMuted),
+                ),
+            ],
+          ),
+        ],
+        if (e.guard.isNotEmpty) ...[
+          SubHeading(
+            s.guardTitle,
+            trailing: Text(s.guardCount(e.guard.length), style: context.text.labelSmall?.copyWith(color: t.textMuted)),
+          ),
+          GuardRecordList(records: e.guard),
+        ],
         if (e.context.cut.isNotEmpty) ...[
           SubHeading(s.contextCut),
           for (final c in e.context.cut) MonoText(c, size: 11, color: t.textMuted),

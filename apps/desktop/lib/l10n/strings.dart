@@ -2475,6 +2475,7 @@ class S {
     'done' => _('Done', 'منتهٍ'),
     'blocked' => _('Blocked', 'معلّق'),
     'failed' => _('Failed', 'فشل'),
+    'next_day' => runNextDay,
     _ => st,
   };
   String get stopRun => _('Stop after this step', 'الإيقاف بعد هذه الخطوة');
@@ -3152,4 +3153,211 @@ class S {
   String get escalatedTag => _('Moved up a route', 'رُفعت مسارًا');
   String get unpricedTag => _('Unpriced', 'بلا سعر');
   String get failedOnLabel => _('Failed on', 'أخفقت على');
+
+  // ---- Hardening (M11): the container tier, runs across days, notifications, guard, costs ----
+
+  // The container tier
+  String get isolationTitle => _('Where it runs', 'أين تعمل');
+  String get isolationNotYet => _('Shows once an attempt starts.', 'يظهر عند بدء محاولة.');
+  String tierWhere(String tier) => switch (tier) {
+    'container' => _("In the project's container", 'في حاوية المشروع'),
+    'host' => _('On this computer (host)', 'على هذا الحاسوب (المضيف)'),
+    _ => tier,
+  };
+  String tierTag(String tier) => switch (tier) {
+    'container' => _('Container', 'حاوية'),
+    'host' => _('Host', 'المضيف'),
+    _ => tier,
+  };
+  String get hostFallbackTag => _('Host fallback', 'بديل المضيف');
+  String tierWanted(String tier) => _('The project asks for: ${tierTag(tier)}', 'يطلب المشروع: ${tierTag(tier)}');
+  String get containerEngineLabel => _('Runtime', 'محرّك الحاويات');
+  String get containerImageLabel => _('Image', 'الصورة');
+  String get containerWorkspaceLabel => _('Project folder inside', 'مجلد المشروع داخلها');
+  String get egressLabel => _('Network', 'الشبكة');
+  String egressValue(String applied) => switch (applied) {
+    'none' => _('Off: no network', 'مقطوعة: بلا شبكة'),
+    'open' => _('Open', 'مفتوحة'),
+    'allow' => _('Only the listed hosts', 'المضيفات المدرجة فقط'),
+    _ => applied,
+  };
+  String egressAsked(String wanted) => _('asked for: ${egressValue(wanted)}', 'المطلوب: ${egressValue(wanted)}');
+  String get egressAllowLabel => _('Allowed hosts', 'المضيفات المسموح بها');
+  String get secretsLabel => _('Secrets passed in (names only)', 'الأسرار الممرَّرة (الأسماء فقط)');
+  String get noSecretsPassed => _('None', 'لا شيء');
+  String get fallbackTitle =>
+      _('This attempt runs on your computer, not in the container', 'تعمل هذه المحاولة على حاسوبك، لا في الحاوية');
+  String get fallbackLead => _(
+    "Its commands aren't kept to the brick's folder, and the network isn't limited. On Windows a script that deletes files outside the workspace isn't stopped (A40): start Docker or Podman, or use ask mode for repositories you don't trust.",
+    'لا تُحصر أوامرها في مجلد اللبنة، ولا تُقيَّد الشبكة. وعلى Windows لا يُوقَف نصٌّ برمجي يحذف ملفات خارج مساحة العمل (A40): شغّل Docker أو Podman، أو استخدم وضع السؤال للمستودعات التي لا تثق بها.',
+  );
+  String fallbackWhy(String why) => _('Why: $why', 'السبب: $why');
+
+  // Runs across days
+  String get runNextDay => _('Goes on tomorrow', 'يكمل غدًا');
+  String cycleDay(int days, String day) =>
+      day.isEmpty ? _('Day $days', 'اليوم $days') : _('Day $days · $day UTC', 'اليوم $days · $day UTC');
+  String daysSoFar(int n) => n == 1 ? _('1 day so far', 'يوم واحد حتى الآن') : _('$n days so far', '$n أيام حتى الآن');
+  String get nextDayTitle =>
+      _("Today's review minutes are used: the run goes on tomorrow", 'نفدت دقائق المراجعة اليوم: يكمل التشغيل غدًا');
+  String get nextDayLead => _(
+    'Nothing else can start, and the bricks below wait only for review time. NASAQ resumes the run by itself when the next UTC day starts; nobody has to restart it. A gate you decide now still counts at once.',
+    'لا شيء آخر يمكن أن يبدأ، واللبنات أدناه تنتظر وقت المراجعة فقط. يستأنف نسق التشغيل وحده عند بدء اليوم التالي بتوقيت UTC، ولا يلزم أحدًا أن يعيد تشغيله. والبوابة التي تقررها الآن تُحتسب فورًا.',
+  );
+  String resumesAt(String utc, String local) =>
+      _('Resumes at $utc UTC ($local your time)', 'يُستأنف عند $utc UTC (الساعة $local بتوقيتك)');
+  String get heldForReviewTime => _('Waiting for review time', 'تنتظر وقت المراجعة');
+  String queueNextDay(String run, String utc) => _(
+    '$run goes on tomorrow ($utc UTC): what it builds next waits for review time.',
+    'يكمل $run غدًا ($utc UTC): ما سيبنيه بعدُ ينتظر وقت المراجعة.',
+  );
+
+  // Notifications
+  String get notificationsTitle => _('Notifications', 'الإشعارات');
+  String notificationsTooltip(int unread) => unread == 0
+      ? _('Notifications', 'الإشعارات')
+      : unread == 1
+      ? _('1 unread notification', 'إشعار واحد غير مقروء')
+      : _('$unread unread notifications', '$unread إشعارات غير مقروءة');
+  String get noNotifications =>
+      _('Nothing needs you yet. When a run needs you, it shows here.', 'لا شيء ينتظرك بعد. حين يحتاجك تشغيل يظهر هنا.');
+  String get markAllRead => _('Mark all as read', 'تعليم الكل كمقروء');
+  String get clearNotifications => _('Clear the list', 'مسح القائمة');
+  String get notificationSettings => _('Notification settings', 'إعدادات الإشعارات');
+  String noticeKind(String kind) => switch (kind) {
+    'gate' => _('Gate', 'بوابة'),
+    'review' => _('Review', 'مراجعة'),
+    'approval' => _('Approval', 'موافقة'),
+    'budget' => _('Budget', 'الميزانية'),
+    'blocked' => _('Blocked', 'معلّقة'),
+    'paused' => _('Paused', 'موقوف مؤقتًا'),
+    'review_day' => _('Review time', 'وقت المراجعة'),
+    'delivery' => _('Delivery', 'التسليم'),
+    'finished' => _('Finished', 'اكتمل'),
+    'failed' => _('Ended early', 'انتهى مبكرًا'),
+    _ => kind,
+  };
+  String noticeKindLead(String kind) => switch (kind) {
+    'gate' => _(
+      'An approval gate opens, before a build or after a merge',
+      'تُفتح بوابة موافقة، قبل البناء أو بعد الدمج',
+    ),
+    'review' => _('A brick waits for your review', 'لبنة تنتظر مراجعتك'),
+    'approval' => _('A builder asks before an action', 'بنّاء يستأذن قبل إجراء'),
+    'budget' => _('The run reaches 80 % or 100 % of its budget', 'يبلغ التشغيل 80 % أو 100 % من ميزانيته'),
+    'blocked' => _('A brick is blocked', 'لبنة معلّقة'),
+    'paused' => _(
+      'NASAQ paused the run (repeated provider outages)',
+      'أوقف نسق التشغيل مؤقتًا (انقطاعات متكررة للمزوّد)',
+    ),
+    'review_day' => _("Today's review minutes are used", 'نفدت دقائق المراجعة اليوم'),
+    'delivery' => _('The run is ready to deliver', 'التشغيل جاهز للتسليم'),
+    'finished' => _('The run is done', 'اكتمل التشغيل'),
+    'failed' => _('The run or its delivery ends without finishing', 'ينتهي التشغيل أو تسليمه دون اكتمال'),
+    _ => kind,
+  };
+  String noticeHeadline(String kind, String run, String? brick) => switch ((kind, brick)) {
+    ('gate', final b?) => _('$b waits at a gate in $run', 'تنتظر $b عند بوابة في $run'),
+    ('review', final b?) => _('$b waits for your review', 'تنتظر $b مراجعتك'),
+    ('review', null) => _('$run has a review waiting', 'في $run مراجعة تنتظرك'),
+    ('approval', final b?) => _('The builder of $b asks before an action', 'يستأذن بنّاء $b قبل إجراء'),
+    ('budget', _) => _('$run reached a budget threshold', 'بلغ $run حدًّا من ميزانيته'),
+    ('blocked', final b?) => _('$b is blocked in $run', '$b معلّقة في $run'),
+    ('paused', _) => _('$run is paused', 'أُوقف $run مؤقتًا'),
+    ('review_day', _) => _('$run goes on tomorrow', 'يكمل $run غدًا'),
+    ('delivery', _) => _('$run is ready to deliver', '$run جاهز للتسليم'),
+    ('finished', _) => _('$run is done', 'اكتمل $run'),
+    ('failed', _) => _('$run ended without finishing', 'انتهى $run دون اكتمال'),
+    _ => run.isEmpty ? noticeKind(kind) : '$run · ${noticeKind(kind)}',
+  };
+  String deliveryNoticeFailed(String run) => _('The delivery of $run did not go through', 'لم يكتمل تسليم $run');
+  String noticeOs(String os) => switch (os) {
+    'shown' => _('Shown on your desktop', 'ظهر على سطح المكتب'),
+    'off' => _('Not shown on your desktop: off for this kind', 'لم يظهر على سطح المكتب: مطفأ لهذا النوع'),
+    'unavailable' => _(
+      "This computer can't show desktop notifications",
+      'لا يستطيع هذا الحاسوب إظهار إشعارات سطح المكتب',
+    ),
+    _ => '',
+  };
+  // The notify setting
+  String get settingNotify => _('Desktop notifications', 'إشعارات سطح المكتب');
+  String get settingNotifyLead => _(
+    'When a run needs you, NASAQ asks Windows or your Linux desktop to show a notification. The list under the bell shows every notice either way.',
+    'حين يحتاجك تشغيل يطلب نسق من Windows أو من سطح مكتب Linux إظهار إشعار. وقائمة الجرس تعرض كل تنبيه في الحالتين.',
+  );
+  String notifyValue(String? v) {
+    if (v == null || v.isEmpty || v == 'on') return _('On, every kind', 'مفعّلة، لكل الأنواع');
+    if (v == 'off') return _('Off', 'مطفأة');
+    final kinds = [
+      for (final k in v.split(','))
+        if (k.trim().isNotEmpty) noticeKind(k.trim()),
+    ];
+    return _('Only: ${kinds.join(', ')}', 'فقط: ${kinds.join('، ')}');
+  }
+
+  String get notifyEvery => _('Every kind', 'كل الأنواع');
+  String get notifyOff => _('Off', 'مطفأة');
+  String get notifyOnly => _('Only these kinds', 'هذه الأنواع فقط');
+  String get notifyPickOne => _('Pick at least one kind, or turn them off.', 'اختر نوعًا واحدًا على الأقل، أو أطفئها.');
+  String get saveNotify => _('Save notifications', 'حفظ الإشعارات');
+
+  /// What the engine said of this computer's OS notifications, or null when it can show them.
+  String? notifyOsNote(String? os, String? reason) => switch (os) {
+    'unavailable' when reason != null && reason.isNotEmpty => _(
+      "This computer can't show desktop notifications ($reason); notices still appear in the app.",
+      'لا يستطيع هذا الحاسوب إظهار إشعارات سطح المكتب ($reason)؛ وتظهر التنبيهات في التطبيق.',
+    ),
+    'unavailable' => _(
+      "This computer can't show desktop notifications; notices still appear in the app.",
+      'لا يستطيع هذا الحاسوب إظهار إشعارات سطح المكتب؛ وتظهر التنبيهات في التطبيق.',
+    ),
+    'off' => _(
+      'The engine runs with `NASAQ_NOTIFY=off`: no desktop notifications, whatever is set here.',
+      'يعمل المحرك مع `NASAQ_NOTIFY=off`: لا إشعارات على سطح المكتب أيًّا كان الإعداد هنا.',
+    ),
+    _ => null,
+  };
+  String get notifyEnvNote => _(
+    '`NASAQ_NOTIFY=off` in an engine\'s environment turns them off for that engine.',
+    '`NASAQ_NOTIFY=off` في بيئة محرك يطفئها لذلك المحرك.',
+  );
+
+  // The guard and compaction
+  String guardKind(String g) => switch (g) {
+    'denied' => _('Denied by a rule', 'رفضته قاعدة'),
+    'refused' => _('Refused', 'رُفض'),
+    'approved' => _('You allowed it', 'سمحتَ به'),
+    'declined' => _('You declined it', 'رفضتَه'),
+    'injection' => _('Instructions in the output, kept as data', 'تعليمات في المخرجات، عوملت كبيانات'),
+    'redacted' => _('A secret was hidden from the model', 'أُخفي سرٌّ عن النموذج'),
+    _ => g,
+  };
+  String get compactedStep =>
+      _('Older tool output was cut to stay within the context', 'قُصّت مخرجات أدوات قديمة للبقاء ضمن السياق');
+  String approvalDecided(String decision) => switch (decision) {
+    'once' => _('Allowed once', 'سُمح به مرة'),
+    'always' => _('Allowed from now on', 'سُمح به من الآن'),
+    'deny' => _('Denied', 'رُفض'),
+    _ => decision,
+  };
+  String get guardTitle => _('What the guard did', 'ما فعله الحارس');
+  String guardCount(int n) => n == 1 ? _('1 record', 'سجل واحد') : _('$n records', '$n سجلات');
+
+  // Costs
+  String get costsTitle => _('Costs', 'التكاليف');
+  String get perDoneBrick => _('Per done brick', 'لكل لبنة منجزة');
+  String perDoneDetail(int done) => done == 1
+      ? _('1 done, failed attempts included', 'لبنة منجزة واحدة، والمحاولات الفاشلة محسوبة')
+      : _('$done done, failed attempts included', '$done منجزة، والمحاولات الفاشلة محسوبة');
+  String get noneDoneYet => _('No brick is done yet', 'لا لبنة منجزة بعد');
+  String get cacheHit => _('Cache hit', 'إصابات الذاكرة المؤقتة');
+  String cacheDetail(int read, int input) =>
+      _('$read of $input input tokens from the cache', '$read من $input رمز إدخال من الذاكرة المؤقتة');
+  String get cacheUnknown => _('No provider reported cache use', 'لم يُبلغ أي مزوّد عن استخدام الذاكرة المؤقتة');
+  String get doneBricksCost => _('Done bricks', 'اللبنات المنجزة');
+  String ofRunTotal(String total) => _('of $total for the run', 'من $total للتشغيل');
+  String perDoneShort(String v) => _('$v per done brick', '$v لكل لبنة منجزة');
+  String cacheShort(String pct) => _('cache $pct', 'الذاكرة المؤقتة $pct');
+  String cacheOfInput(String pct) => _('Cache: $pct of input', 'الذاكرة المؤقتة: $pct من الإدخال');
 }

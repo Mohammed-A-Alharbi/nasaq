@@ -26,6 +26,7 @@ impl Engine {
             .args(["serve", "--stdio", "-C"])
             .arg(project)
             .env("NASAQ_DATA", home.path().join("data"))
+            .env("NASAQ_NOTIFY", "off")
             .env("NASAQ_CONFIG", home.path().join("config.json"))
             .env("NASAQ_HIRAF", home.path().join("hiraf"))
             .stdin(Stdio::piped())
@@ -139,6 +140,7 @@ fn events_written_by_another_process_reach_a_subscriber() {
         .args(["stage", "run", "dummy", "--json", "--input", r#"{"delay_ms":0,"steps":1}"#])
         .current_dir(project.path())
         .env("NASAQ_DATA", e._home.path().join("data"))
+        .env("NASAQ_NOTIFY", "off")
         .env("NASAQ_CONFIG", e._home.path().join("config.json"))
         .stdout(Stdio::null())
         .status()
@@ -286,6 +288,7 @@ fn the_engine_service_runs_an_engine_per_connection_on_a_local_socket() {
     let name = format!("nasaq-test-{}", std::process::id());
     let env = |c: &mut Command| {
         c.env("NASAQ_DATA", home.path().join("data"))
+            .env("NASAQ_NOTIFY", "off")
             .env("NASAQ_CONFIG", home.path().join("config.json"))
             .env("NASAQ_HIRAF", home.path().join("hiraf"));
     };

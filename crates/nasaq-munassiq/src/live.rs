@@ -37,12 +37,21 @@ pub fn live_path(store: &RunStore, id: &str) -> Result<PathBuf, MunassiqError> {
     Ok(dir(store, id)?.join("live.jsonl"))
 }
 
+/// What a host adds after a message: a `run_notice` when the message needs a person.
+pub type Listener = Box<dyn Fn(&Value) -> Option<Value> + Send + Sync>;
+
 /// The run's live log, written by its host.
-#[derive(Debug)]
 pub struct LiveLog {
     path: PathBuf,
     seq: AtomicU64,
     file: Mutex<std::fs::File>,
+    listener: std::sync::OnceLock<Listener>,
+}
+
+impl std::fmt::Debug for LiveLog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveLog").field("path", &self.path).field("seq", &self.seq).finish()
+    }
 }
 
 impl LiveLog {
@@ -55,18 +64,30 @@ impl LiveLog {
             .append(true)
             .open(&path)
             .map_err(|e| MunassiqError::io(&path, e))?;
-        Ok(Self { path, seq: AtomicU64::new(seq), file: Mutex::new(file) })
+        Ok(Self { path, seq: AtomicU64::new(seq), file: Mutex::new(file), listener: std::sync::OnceLock::new() })
     }
 
-    /// Appends `msg` with the next `live_seq`; returns it.
+    /// Calls `f` after each message; what it returns is appended after that message (once set,
+    /// it stays).
+    pub fn listen(&self, f: Listener) {
+        let _ = self.listener.set(f);
+    }
+
+    /// Appends `msg` with the next `live_seq`, then what the listener adds; returns `msg`'s.
     pub fn emit(&self, mut msg: Value) -> u64 {
-        let Ok(mut f) = self.file.lock() else { return 0 };
-        let n = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
-        if msg.is_object() {
-            msg["live_seq"] = json!(n);
+        let n = {
+            let Ok(mut f) = self.file.lock() else { return 0 };
+            let n = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+            if msg.is_object() {
+                msg["live_seq"] = json!(n);
+            }
+            let _ = f.write_all(format!("{msg}\n").as_bytes());
+            let _ = f.flush();
+            n
+        };
+        if let Some(extra) = self.listener.get().and_then(|l| l(&msg)) {
+            self.emit(extra);
         }
-        let _ = f.write_all(format!("{msg}\n").as_bytes());
-        let _ = f.flush();
         n
     }
 

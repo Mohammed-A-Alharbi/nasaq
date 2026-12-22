@@ -7,6 +7,7 @@
 //! | `inherit_rules` | — | `.nasaq/policy.toml` `[defaults] inherit` |
 //! | `provider` | `config.json` `default_provider` | `.nasaq/project.toml` `[defaults] provider` |
 //! | `model` | the default provider's `default_model` | `.nasaq/project.toml` `[defaults] model` |
+//! | `notify` (OS notifications, ADR 0028) | `config.json` `notify` | `.nasaq/project.toml` `[defaults] notify` |
 //!
 //! Role and route models have the same two layers through `set_role` / `set_route`. Files are
 //! edited in place, so comments and the rest of each file stay as they were.
@@ -132,6 +133,12 @@ fn edit_key(
     nasaq_storage::write_atomic(path, out.as_bytes()).with_context(|| format!("couldn't write {}", path.display()))
 }
 
+/// The `notify` setting in force for `root`: the project's `[defaults] notify`, else yours; `None`
+/// (on) when neither is set.
+pub fn notify_setting(root: &Path) -> Option<String> {
+    read_key(&project_toml(root), "notify").or_else(|| Config::load().ok()?.notify)
+}
+
 /// The project's `[budget] ai_cost_usd_cap`, if set.
 fn project_cap(root: &Path) -> Option<f64> {
     let doc: toml::Table = toml::from_str(&std::fs::read_to_string(project_toml(root)).ok()?).ok()?;
@@ -207,6 +214,11 @@ pub fn get(root: &Path) -> Result<Value> {
             { "key": "model", "default": model_default, "project": model_project, "effective": model_effective },
             { "key": "budget_cap", "default": cfg.budget_cap_usd, "project": project_cap(root),
               "effective": project_cap(root).or(cfg.budget_cap_usd) },
+            { "key": "notify", "default": cfg.notify.clone().unwrap_or_else(|| "on".into()),
+              "project": read_key(&project_toml(root), "notify"),
+              "effective": notify_setting(root).unwrap_or_else(|| "on".into()),
+              "choices": notify_choices(),
+              "os": nasaq_platform::notify::availability().0, "os_reason": nasaq_platform::notify::availability().1 },
         ],
         "files": {
             "default_policy": user_policy, "default_instructions": defaults_file("NASAQ.md")?,
@@ -316,10 +328,35 @@ pub fn set(root: &Path, key: &str, scope: Scope, value: Option<&str>) -> Result<
                 }
             }
         }
+        ("notify", _) => {
+            if let Some(v) = value
+                && !nasaq_banna::notice::valid(v)
+            {
+                bail!("`notify` is on, off, or kinds separated by commas ({})", nasaq_banna::notice::KINDS.join(", "));
+            }
+            let v = value.map(|v| v.trim().to_ascii_lowercase().replace(' ', ""));
+            match scope {
+                Scope::Default => {
+                    let mut cfg = Config::load()?;
+                    let before = std::mem::replace(&mut cfg.notify, v);
+                    cfg.save()?;
+                    before
+                }
+                Scope::Project => {
+                    require_project(root)?;
+                    let path = project_toml(root);
+                    let before = read_key(&path, "notify");
+                    edit_key(&path, "", "notify", v.map(Into::into), |t| {
+                        toml::from_str::<toml::Table>(t).map(|_| ()).map_err(|e| anyhow!("{e}"))
+                    })?;
+                    before
+                }
+            }
+        }
         ("inherit_rules", Scope::Default) => bail!("`inherit_rules` is a project setting"),
         (other, _) => bail!(
-            "unknown setting `{other}` (mode, inherit_rules, provider, model, budget_cap, cloud, pin.<capability> or \
-             model.<text|vision|image|embed>)"
+            "unknown setting `{other}` (mode, inherit_rules, provider, model, budget_cap, notify, cloud, \
+             pin.<capability> or model.<text|vision|image|embed>)"
         ),
     };
     if let Ok(log) = store::events(root) {
@@ -328,6 +365,13 @@ pub fn set(root: &Path, key: &str, scope: Scope, value: Option<&str>) -> Result<
         })));
     }
     Ok(before)
+}
+
+/// `notify`'s choices: on, off, then each kind.
+fn notify_choices() -> Vec<&'static str> {
+    let mut c = vec!["on", "off"];
+    c.extend(nasaq_banna::notice::KINDS);
+    c
 }
 
 /// Removes a connected provider and deletes its key from the keychain.
@@ -388,6 +432,19 @@ mod tests {
         assert_eq!(pick(None, Some("m".into()), project()), (Some("openrouter".into()), Some("m".into())));
         assert_eq!(pick(Some("anthropic"), None, project()), (Some("anthropic".into()), None), "project model dropped");
         assert_eq!(pick(None, None, (None, None)), (None, None), "defaults decide");
+    }
+
+    #[test]
+    fn notify_is_on_off_or_kinds() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".nasaq")).unwrap();
+        let path = project_toml(d.path());
+        std::fs::write(&path, "# my project\n").unwrap();
+        edit_key(&path, "", "notify", Some("review,delivery".into()), |_| Ok(())).unwrap();
+        assert_eq!(read_key(&path, "notify").as_deref(), Some("review,delivery"));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("# my project"), "the comment stays");
+        assert!(nasaq_banna::notice::valid("off") && !nasaq_banna::notice::valid("loud"));
+        assert!(notify_choices().contains(&"review_day"));
     }
 
     #[test]

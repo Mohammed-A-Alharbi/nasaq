@@ -10,6 +10,7 @@ part 'protocol_delivery.dart';
 part 'protocol_env.dart';
 part 'protocol_execution.dart';
 part 'protocol_existing.dart';
+part 'protocol_hardening.dart';
 part 'protocol_intake.dart';
 part 'protocol_plan.dart';
 part 'protocol_waves.dart';
@@ -96,6 +97,8 @@ sealed class EngineMessage {
     if (waves != null) return waves;
     final delivery = _deliveryMessage(type, j);
     if (delivery != null) return delivery;
+    final hardening = _hardeningMessage(type, j);
+    if (hardening != null) return hardening;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -727,6 +730,8 @@ final class SettingItem {
     this.effective,
     this.choices,
     this.error,
+    this.os,
+    this.osReason,
   });
   factory SettingItem.fromJson(Map<String, dynamic> j) => SettingItem(
     key: _str(j, 'key'),
@@ -735,7 +740,13 @@ final class SettingItem {
     effective: j['effective'],
     choices: j['choices'] is List ? [for (final c in j['choices'] as List) c.toString()] : null,
     error: _optStr(j, 'error'),
+    os: _optStr(j, 'os'),
+    osReason: _optStr(j, 'os_reason'),
   );
+
+  /// `notify` only (M11): whether this computer can show an OS notification (`available`,
+  /// `unavailable`, or `off` by `NASAQ_NOTIFY=off` in the engine's environment), and why not.
+  final String? os, osReason;
 
   /// `mode`, `inherit_rules`, `provider`, `model`, `cloud`, `pin.<capability>` or `model.<ability>`.
   final String key;

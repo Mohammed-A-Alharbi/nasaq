@@ -154,7 +154,8 @@ final class BrickLimits {
   final int? minutes;
 }
 
-/// What an attempt used so far: turns, tokens, the builder's and verifier's dollars, seconds.
+/// What an attempt used so far: turns, tokens, the builder's and verifier's dollars, seconds, and
+/// the builder's prompt-cache use.
 final class BrickUsed {
   const BrickUsed({
     this.turns = 0,
@@ -164,6 +165,7 @@ final class BrickUsed {
     this.verifierUsd,
     this.costUsd,
     this.secs = 0,
+    this.cache,
   });
   factory BrickUsed.fromJson(Map<String, dynamic>? j) => j == null
       ? const BrickUsed()
@@ -175,10 +177,14 @@ final class BrickUsed {
           verifierUsd: _money(j, 'verifier_usd'),
           costUsd: _money(j, 'cost_usd'),
           secs: _int(j, 'secs'),
+          cache: CacheUse.parse(j['cache']),
         );
   final int turns, inputTokens, outputTokens;
   final double? builderUsd, verifierUsd, costUsd;
   final int secs;
+
+  /// The builder's prompt-cache use (M11); null when no provider reported it.
+  final CacheUse? cache;
 }
 
 /// One move of a brick: the [state] it entered, in which [attempt], when, and a [note].
@@ -226,6 +232,7 @@ final class BrickRun {
     this.escalated,
     this.sentBack,
     this.verified = false,
+    this.isolation,
   });
   factory BrickRun.fromJson(Map<String, dynamic> j) => BrickRun(
     brick: _str(j, 'brick'),
@@ -257,6 +264,7 @@ final class BrickRun {
     escalated: _objOrNull(j, 'escalated', BrickEscalation.fromJson),
     sentBack: _objOrNull(j, 'sent_back', BrickSentBack.fromJson),
     verified: _bool(j, 'verified'),
+    isolation: BrickIsolation.parse(j['isolation']),
   );
 
   /// The brick's code, `1.1.1.1`.
@@ -304,6 +312,10 @@ final class BrickRun {
   /// Verification passed for the current head.
   final bool verified;
 
+  /// Where the current attempt runs (M11): its tier and egress; null before the first attempt or
+  /// from an engine before M11.
+  final BrickIsolation? isolation;
+
   /// The engine is working on it.
   bool get running => brickRunningStates.contains(state) || state == 'integrating';
 
@@ -336,6 +348,9 @@ final class BrickRun {
       gate,
     ]..sort((a, b) => _gateRank(a.gate) - _gateRank(b.gate)),
   );
+
+  /// This brick with the tier its current attempt runs in, as `brick_isolation` says.
+  BrickRun withIsolation(BrickIsolation isolation) => _copy(isolation: isolation);
 
   /// This brick with what a waves message says of it.
   BrickRun withWaves({
@@ -370,6 +385,7 @@ final class BrickRun {
     List<BrickFailure>? failures,
     List<String>? modelsTried,
     BrickSentBack? sentBack,
+    BrickIsolation? isolation,
   }) => BrickRun(
     brick: brick,
     title: title,
@@ -400,6 +416,7 @@ final class BrickRun {
     escalated: escalated,
     sentBack: sentBack ?? this.sentBack,
     verified: verified,
+    isolation: isolation ?? this.isolation,
   );
 }
 
@@ -452,6 +469,9 @@ final class ExecutionRun {
     this.journal = const RunJournalInfo(),
     this.delivery,
     this.planner = const RunPlanner(),
+    this.cycle,
+    this.costs,
+    this.wait,
   });
   factory ExecutionRun.fromJson(Map<String, dynamic> j) => ExecutionRun(
     schema: _optInt(j, 'run_state') ?? 1,
@@ -484,6 +504,9 @@ final class ExecutionRun {
     journal: RunJournalInfo.fromJson(_objectOrNull(j, 'journal')),
     delivery: RunDelivery.parse(j['delivery']),
     planner: RunPlanner.fromJson(_objectOrNull(j, 'planner')),
+    cycle: RunCycle.parse(j['cycle']),
+    costs: RunCosts.parse(j['costs']),
+    wait: _optStr(j, 'wait'),
   );
   final int schema;
 
@@ -529,6 +552,19 @@ final class ExecutionRun {
 
   /// The planner's metered calls (a send-back).
   final RunPlanner planner;
+
+  /// A waves run's cycle across UTC days (M11); null in a single run.
+  final RunCycle? cycle;
+
+  /// What the run's work cost (M11): per done brick and the cache; null from an engine before M11.
+  final RunCosts? costs;
+
+  /// What a `waiting` run waits for (M11): `person` (a gate in [waiting]) or `next_day` (the next
+  /// UTC day's review minutes); null when it isn't waiting or the engine is older.
+  final String? wait;
+
+  /// The run waits for the next UTC day's review minutes.
+  bool get waitingForDay => wait == 'next_day';
 
   /// A run of many bricks by Al-Munassiq.
   bool get waved => mode == 'waves';
@@ -609,6 +645,8 @@ final class ExecutionRun {
       journal: j.containsKey('journal') ? null : journal,
       delivery: j.containsKey('delivery') ? null : delivery,
       planner: j.containsKey('planner') ? null : planner,
+      cycle: j.containsKey('cycle') ? null : cycle,
+      costs: j.containsKey('costs') ? null : costs,
     );
   }
 
@@ -646,6 +684,8 @@ final class ExecutionRun {
     RunDelivery? delivery,
     bool clearDelivery = false,
     RunPlanner? planner,
+    RunCycle? cycle,
+    RunCosts? costs,
   }) => ExecutionRun(
     schema: schema,
     id: id,
@@ -677,6 +717,9 @@ final class ExecutionRun {
     journal: journal ?? this.journal,
     delivery: clearDelivery ? null : (delivery ?? this.delivery),
     planner: planner ?? this.planner,
+    cycle: cycle ?? this.cycle,
+    costs: costs ?? this.costs,
+    wait: wait,
   );
 }
 
@@ -854,8 +897,9 @@ final class CompletionReport {
 
 // ---- Build steps ----
 
-/// One step of the builder as it goes ([kind] `tool`, `text`, `commit`, `approval`, `retry`,
-/// `report`, `limit` or `refused`); only the fields of its kind are set.
+/// One step of the builder as it goes ([kind] `tool`, `text`, `commit`, `approval`,
+/// `approval_decided`, `retry`, `report`, `limit`, `refused`, and in M11 `guard` and `compacted`);
+/// only the fields of its kind are set.
 final class BuildStep {
   const BuildStep({
     required this.kind,
@@ -877,6 +921,9 @@ final class BuildStep {
     this.limit = '',
     this.used,
     this.max,
+    this.guard = '',
+    this.detail = '',
+    this.decision = '',
   });
   factory BuildStep.fromJson(Map<String, dynamic> j) => BuildStep(
     kind: _str(j, 'kind'),
@@ -898,6 +945,9 @@ final class BuildStep {
     limit: _str(j, 'limit'),
     used: _optDouble(j, 'used'),
     max: _optDouble(j, 'max'),
+    guard: _str(j, 'guard'),
+    detail: _str(j, 'detail'),
+    decision: _str(j, 'decision'),
   );
   final String kind;
 
@@ -929,6 +979,15 @@ final class BuildStep {
   // limit: `turns`, `cost_usd` or `minutes`, with what was used and the most allowed
   final String limit;
   final double? used, max;
+
+  /// guard: what the guard did (`denied`, `approved`, `declined`, `injection`, `redacted`).
+  final String guard;
+
+  /// guard, compacted: what happened, in plain words.
+  final String detail;
+
+  /// approval_decided: `once`, `always` or `deny`.
+  final String decision;
 
   /// A tool step that hasn't ended yet.
   bool get open => kind == 'tool' && phase == 'start';
@@ -1029,6 +1088,7 @@ final class EvidenceCost {
     this.inputTokens = 0,
     this.outputTokens = 0,
     this.unpriced = false,
+    this.cache,
   });
   factory EvidenceCost.fromJson(Map<String, dynamic>? j) => j == null
       ? const EvidenceCost()
@@ -1039,10 +1099,14 @@ final class EvidenceCost {
           inputTokens: _int(j, 'input_tokens'),
           outputTokens: _int(j, 'output_tokens'),
           unpriced: _bool(j, 'unpriced'),
+          cache: CacheUse.parse(j['cache']),
         );
   final double? builderUsd, verifierUsd, totalUsd;
   final int inputTokens, outputTokens;
   final bool unpriced;
+
+  /// The builder's prompt-cache use (M11); null when no provider reported it.
+  final CacheUse? cache;
 }
 
 /// How long building, verifying and reviewing took, and when it started and ended.
@@ -1083,7 +1147,7 @@ final class EvidenceAttempt {
 
 /// The evidence pack of a brick's latest attempt (`.nasaq/evidence/<brick>/evidence.yaml`):
 /// [outcome] `passed`, `failed` or `blocked`, its commits and diff, check results, review, report,
-/// context, models, cost and timings.
+/// context, models, cost and timings; in M11 also the guard's records and the tier it ran in.
 final class EvidencePack {
   const EvidencePack({
     this.schema = 1,
@@ -1102,6 +1166,8 @@ final class EvidencePack {
     this.timings = const EvidenceTimings(),
     this.attempts = const [],
     this.createdUnix = 0,
+    this.guard = const [],
+    this.isolation,
   });
   factory EvidencePack.fromJson(Map<String, dynamic> j) => EvidencePack(
     schema: _optInt(j, 'evidence') ?? 1,
@@ -1120,6 +1186,8 @@ final class EvidencePack {
     timings: EvidenceTimings.fromJson(_objectOrNull(j, 'timings')),
     attempts: [for (final a in _objects(j, 'attempts')) EvidenceAttempt.fromJson(a)],
     createdUnix: _int(j, 'created_unix'),
+    guard: [for (final g in _objects(j, 'guard')) GuardRecord.fromJson(g)],
+    isolation: BrickIsolation.parse(j['isolation']),
   );
   final int schema;
   final String brick, run;
@@ -1136,6 +1204,12 @@ final class EvidencePack {
   final EvidenceTimings timings;
   final List<EvidenceAttempt> attempts;
   final int createdUnix;
+
+  /// What the guard did in every attempt of this run (M11).
+  final List<GuardRecord> guard;
+
+  /// The tier the attempt ran in (M11).
+  final BrickIsolation? isolation;
 }
 
 // ---- Lists ----

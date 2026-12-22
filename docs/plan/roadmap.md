@@ -18,14 +18,14 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 10/10 |
 | [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 7/7 |
 | [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 5/6 |
-| [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 2/5 |
+| [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 4/5 |
 
 ## Needs the owner
 
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
 - **A27** Try nasaq run on a project of yours (Action, Low priority)
-- **A32** M10 delivery and Reflection choices (ADR 0026) (Review, High priority)
-- **A40** On Windows a script that deletes files outside the workspace isn't stopped (Risk, Medium priority)
+- **A45** Check one real toast and one container build on this machine (Action, Low priority)
+- **A46** Run the real-container tests on this machine once there is disk space (Action, Low priority)
 
 ## F Foundations
 
@@ -253,8 +253,8 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | Builders and verifiers inside the project container, with egress policy |  |
+| ✅ done | Builders and verifiers inside the project container, with egress policy |  |
 | ✅ done | Security scenarios as permanent tests |  |
-| ⚪ to do | Long-running cycles, review capacity per day, notifications |  |
+| ✅ done | Long-running cycles, review capacity per day, notifications |  |
 | ✅ done | Context compression, cache-hit tracking, cost per done brick |  |
 | ⚪ to do | Clean-machine exit runs for M6-M10 |  |

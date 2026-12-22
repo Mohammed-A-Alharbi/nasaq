@@ -1,11 +1,13 @@
 //! The operating-system layer (L0): where NASAQ keeps its files, which shell runs commands, how a
 //! command and everything it starts are kept together and stopped, the local socket a NASAQ
-//! daemon listens on, and what this computer is and has ([`system`]).
+//! daemon listens on, what this computer is and has ([`system`]), and desktop notifications
+//! ([`notify`]).
 //!
 //! This is the only crate allowed `cfg(windows)`, `cfg(unix)` and `cfg(target_os = …)`
 //! (`layers.toml`, rule `platform-cfg`). Other crates call the functions here instead.
 
 pub mod ipc;
+pub mod notify;
 pub mod open;
 pub mod paths;
 pub mod process;

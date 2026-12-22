@@ -50,6 +50,9 @@ class FakeDelivery {
   }
 
   /// Today's review capacity, across every run.
+  /// An engine before M11 settled `capacity.day` leaves it out (the app then reads the run's cycle).
+  bool dropCapacityDay = false;
+
   Map<String, dynamic> capacity() {
     final today = _day();
     final used = capacity0();
@@ -57,7 +60,7 @@ class FakeDelivery {
     final perDay = _ex.minutesPerDay;
     final left = (perDay - used).clamp(0, perDay);
     return {
-      'day': today,
+      if (!dropCapacityDay) 'day': today,
       'minutes_per_day': perDay,
       'reviewed_today_min': used,
       'waiting_min': waiting,
@@ -439,6 +442,16 @@ class FakeDelivery {
       d['status'] = 'conflict';
       d['error'] = '1 file conflicts with $target';
       _ex.emit({'type': 'delivery', 'run': id, 'change': 'conflict', 'delivery': d});
+      _ex.emit(
+        _ex.notice(
+          id,
+          null,
+          'failed',
+          'The delivery of $id conflicts',
+          '$conflict conflicts with $target: resolve it, then deliver again.',
+          source: 'delivery',
+        ),
+      );
       return;
     }
     d['sync'] = {'moved': false, 'target_head': fakeRunBase, 'merge': null, 'conflicts': const <String>[]};

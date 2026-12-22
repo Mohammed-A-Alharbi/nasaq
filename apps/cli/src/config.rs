@@ -50,6 +50,10 @@ pub struct Config {
     /// Capability settings for every project: privacy, pinned methods, a model per capability.
     #[serde(default, skip_serializing_if = "crate::capabilities::CapabilitySettings::is_empty")]
     pub capabilities: crate::capabilities::CapabilitySettings,
+    /// OS notifications when a run needs you, for every project: `on` (unset), `off`, or kinds
+    /// separated by commas (ADR 0028); a project's `[defaults] notify` wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<String>,
 }
 
 fn schema_version() -> u32 {

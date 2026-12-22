@@ -66,6 +66,7 @@ impl Env {
         c.args(args)
             .current_dir(self.project.path())
             .env("NASAQ_DATA", self.home.path().join("data"))
+            .env("NASAQ_NOTIFY", "off")
             .env("NASAQ_CONFIG", self.home.path().join("config.json"))
             .env("NASAQ_HIRAF", self.home.path().join("no-library"));
         c

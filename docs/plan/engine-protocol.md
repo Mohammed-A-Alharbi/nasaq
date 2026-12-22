@@ -91,7 +91,7 @@ to the service is a later step.
 | `role_rejected` | `role`, `attempt`, `errors`: `[…]` | The answer didn't match the role's schema; the errors go back to the model |
 | `role_finished` | `role`, `outcome` (`done`, `failed`), `provider`, `model`, `source`, `skipped`, `output` (for `done`, valid against the role's schema), `attempts`, `input_tokens`, `output_tokens`, `cost_usd` (`null` when the price is unknown), `error` (for `failed`) | A role run ends; also recorded as `role.started` / `role.finished` events |
 | `rule` | `req`, `scope`, `name`, `path`, `text` (empty when the file doesn't exist), `read_only` (true for `.nasaq/project.toml`) | Reply to `read_rule` |
-| `settings` | `req`, `project` (whether the folder is a project), `items`: `[{"key","default","project","effective","choices"?,"error"?}]` for `mode`, `inherit_rules`, `provider`, `model`, `cloud`, and each `pin.<capability>` and `model.<ability>` that is set in either layer; `project` is `null` when the project inherits the default; `files`: where each layer lives | Reply to `get_settings` |
+| `settings` | `req`, `project` (whether the folder is a project), `items`: `[{"key","default","project","effective","choices"?,"error"?}]` for `mode`, `inherit_rules`, `provider`, `model`, `cloud`, `notify` (M11), and each `pin.<capability>` and `model.<ability>` that is set in either layer; `project` is `null` when the project inherits the default; `files`: where each layer lives | Reply to `get_settings` |
 | `dir` | `req`, `path` (relative, `""` for the project folder), `items`: `[{"name","path","kind":"dir"\|"file","size","ignored","secret","link"}]` (folders first; `ignored`: left out by `.gitignore`; `secret`: never previewed), `truncated` (over 2000 entries) | Reply to `list_dir` |
 | `file` | `req`, `path`, `name`, `size`, `kind`: `text` (`text`, `language`, `lines`, `truncated`), `image` (`media_type`, `data` base64; SVG also has `text`), `pdf` (`media_type`, `data` base64), `binary`, `secret` or `too_large` | Reply to `read_file`. Limits: text 512 KB by default (`max_bytes` up to 4 MB), images 8 MB, PDFs 32 MB |
 | `layout` | `req`, `layout`: `{"schema":1,"nodes":{"<id>":{"x","y"}},"viewport":{"x","y","zoom"}}` | Reply to `get_layout`: the canvas layout from `.nasaq/canvas/layout.json` (defaults when missing) |
@@ -101,7 +101,7 @@ to the service is a later step.
 | Assignment messages | see [Assignment](#assignment-al-muwazzi) | `assignment`, `brick_assignment`, `assign_revisions`, `assign_diff`, `assign_edited`, `assign_stale`, `assign_gate` |
 | Environment messages | see [Environment](#environment-al-muassis) | `env_detection`, `env_plan`, `env_gate`, `env_step`, `env_applied`, `readiness`, `env_files`, `env_drift` |
 | Existing-project messages | see [Existing projects](#existing-projects) | `reconcile`, `classification`, `impact`, `flow_step`, `flow`, `adopt_proposal`, `adopted`, `timeline`, `timeline_state`, `revision_compare`, `plan_facets` |
-| Execution messages | see [Execution](#execution-al-banna-al-mudaqqiq) | `run`, `runs`, `run_preflight`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `brick_run`, `evidence`, `review_queue`; for waves runs also `run_attached`, `run_wave`, `run_lanes`, `run_budget`, `run_integration`, `run_failure`, `run_decision`, `run_recovered`, `run_send_back`, `run_journal`, `run_graph`; for M10 also `delivery`, `run_report`, `review`, `reviews` |
+| Execution messages | see [Execution](#execution-al-banna-al-mudaqqiq) | `run`, `runs`, `run_preflight`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `brick_run`, `evidence`, `review_queue`; for waves runs also `run_attached`, `run_wave`, `run_lanes`, `run_budget`, `run_integration`, `run_failure`, `run_decision`, `run_recovered`, `run_send_back`, `run_journal`, `run_graph`; for M10 also `delivery`, `run_report`, `review`, `reviews`; for M11 also `brick_isolation`, `run_notice` |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch or an assignment edit was made against a revision that is no longer current |
 
@@ -127,7 +127,7 @@ to the service is a later step.
 | `write_rule` | `name`, `scope`, `text`; or `create: true` to write the starter, with `from: "default"` to start a project's NASAQ.md or policy from a copy of your default | → `ok`, or `error`. Permission rules are checked first; the file is written atomically (also while busy). Front ends never write rule files themselves |
 | `delete_rule` | `name`, `scope` | → `ok`; a project's file is removed and the project inherits the default again (also while busy) |
 | `get_settings` | | → `settings` (also while busy) |
-| `set_setting` | `key` (`mode`, `inherit_rules`, `provider`, `model`, `cloud`, `pin.<capability>`, `model.<text\|vision\|image\|embed>`), `scope` (`default` or `project`), `value` (text, or `null` to remove: a project then inherits the default) | → `ok` with `from`, or `error` (a bad value, or a project setting outside a project). Files are edited in place, keeping comments; recorded as `setting.changed`. New sessions use it; the open one keeps going (use `set_mode` / `set_model` for it) |
+| `set_setting` | `key` (`mode`, `inherit_rules`, `provider`, `model`, `cloud`, `notify`, `pin.<capability>`, `model.<text\|vision\|image\|embed>`), `scope` (`default` or `project`), `value` (text, or `null` to remove: a project then inherits the default) | → `ok` with `from`, or `error` (a bad value, or a project setting outside a project). Files are edited in place, keeping comments; recorded as `setting.changed`. New sessions use it; the open one keeps going (use `set_mode` / `set_model` for it) |
 | `remove_provider` | `name` | → `ok`; the provider and its keychain entry are removed |
 | `list_capabilities` | | → `capabilities`: `items` of `{id, tool, summary, hirfa, effect, pinned: {default, project}, methods: [{id, kind, run, connection, needs, chain_only, steps, good_for}], picked: {method, steps, runs} \| null, skipped: [{method, reason}]}`: what each would use now, and why the others wouldn't (also while busy) |
 | `list_connections` | | → `connections`: `items` of `{id, name, docs, hirfa, kind (service\|mcp), connected, fields: [{name, label, secret, default, value, set}]}`. Secret values are never sent, only whether they're `set` (also while busy) |
@@ -1560,7 +1560,7 @@ run gives `busy` too).
 { "kind": "text", "text": "The limiter goes in its own module…" }        // the model's text of a turn, at most 2000 chars
 { "kind": "commit", "sha": "9f3e1a27…", "message": "nasaq(1.1.1.1): add the limiter", "files": ["src/auth/limit.rs"] }
 { "kind": "approval", "id": "a1", "tool": "shell_run", "subject": "cargo add governor", "reason": "runs a command" }
-{ "kind": "approval_decided", "id": "a1", "decision": "once" }       // once | always | deny: answered (here or elsewhere) or dropped (deny)
+{ "kind": "approval_decided", "id": "a1", "tool": "shell_run", "subject": "cargo add governor", "decision": "once" }   // once | always | deny: answered (here or elsewhere) or dropped (deny); tool and subject as in its approval
 { "kind": "retry", "attempt": 1, "wait_secs": 2, "error": "rate limited" }
 { "kind": "report", "report": { /* the completion report */ } }
 { "kind": "limit", "limit": "turns", "used": 28, "max": 28 }
@@ -1570,13 +1570,35 @@ run gives `busy` too).
 ```
 
 `phase` is `start` or `end` (`ok` and `output` only at the end); `refused` is a write the tool layer
-turned down (also sent as the tool's `end`). `guard` (ADR 0027) is the guard's record: `denied` (a
-policy rule), `approved` / `declined` (a person was asked), `injection` (the output held instructions
-to an agent; marked as data), `redacted` (a secret was hidden from the model); each is also a
-`brick.guard` event and an entry in the evidence pack's `guard`. `compacted` says old tool output was
-cut to stay under `[run] compact_at_tokens`. The run's `costs` (`done_bricks`, `total_usd`,
-`done_usd`, `per_done_brick_usd`, tokens, `cache`, `cache_hit_ratio`, `unpriced`) and each brick's
-`used.cache` are recomputed on every save; `cache` is absent when no provider reported cache counts.
+turned down (also sent as the tool's `end`). `guard` (ADR 0027) is the guard's record. **One shape
+everywhere**: a guard record is `{ "guard", "tool", "subject", "detail" }` (subject and detail
+redacted), where `guard` is one of `denied` (a policy rule), `refused` (the tool layer turned a write
+down: arrives as the `refused` step above, not as a `guard` step), `approved` / `declined` (a person
+was asked), `injection` (the output held instructions to an agent; marked as data), `redacted` (a
+secret was hidden from the model). In a build step it is `{ "kind": "guard", "guard": …, "tool",
+"subject", "detail" }`; in the evidence pack's `guard` list each entry adds `attempt`:
+`{ "attempt": 1, "guard": "declined", "tool": "shell_run", "subject": "rm -rf ../shared", "detail": "…" }`
+(packs written before this used `kind` for `guard`; it is read either way); the `brick.guard` event's
+payload is the entry plus `run` and `brick`. `kind` is only ever the step's own kind. `compacted` says
+old tool output was cut to stay under `[run] compact_at_tokens`.
+
+The run's `costs`, recomputed on every save:
+
+```jsonc
+"costs": {
+  "done_bricks": 3,
+  "total_usd": 0.4120,                // every brick in every state, and the coordinator
+  "done_usd": 0.3010,                 // what the done bricks cost themselves
+  "per_done_brick_usd": 0.1373,       // total_usd / done_bricks; null before the first brick is done
+  "input_tokens": 182000, "output_tokens": 21400,
+  "cache": { "input_tokens": 150000, "read_tokens": 98000, "write_tokens": 12000, "calls": 41 },
+  "cache_hit_ratio": 0.6533,          // read_tokens / cache.input_tokens
+  "unpriced": false }                 // a call had no known price: the sums leave it out
+```
+
+`cache` counts only the calls whose provider reported cache use (`input_tokens` is those calls'
+input, `calls` how many); it and `cache_hit_ratio` are **absent** when no provider reported any
+(unknown, not zero). Each brick's `used.cache` has the same shape.
 An agent's refused B-gate decision is logged as `gate.refused`.
 
 Errors use the usual codes: `failed` (a start rule not met, the reasons in `message`), `busy`,
@@ -2286,6 +2308,228 @@ today's capacity), `nasaq review <brick>` (diff summary and evidence; `--diff` p
 
 (`"…"` marks fields left out of this example; on the wire every `delivery` message carries the whole
 delivery object, and every message every field in the tables.)
+
+### Hardening: the container tier, runs across days and notifications (M11)
+
+M11 runs builders' commands and verifiers' checks inside the project's container when its
+environment has one, lets a waves run work across UTC days paced by review capacity without a
+person restarting it, and tells a person when a run needs them. Code decides all of it; no model is
+asked. Rules and reasons: ADR 0028.
+
+| Setting (`.nasaq/project.toml`) | Default | Meaning |
+|---|---|---|
+| `[container] egress` | `none` when `local_only = true` (forced), else `open` | The network of the brick's container: `none`, `open` or `allow` (below) |
+| `[container] allow` | `[]` | Host names for `egress = "allow"` |
+| `[container] fallback` | `host` | No container runtime answers: `host` runs the brick on the host tier and says so; `block` blocks the brick |
+| `[defaults] notify` | inherits `config.json` `notify` (`on`) | OS notifications: `on`, `off`, or kinds separated by commas (`review,delivery`) |
+
+#### The container tier
+
+The tier in force is Al-Muassis's (pipeline.md §8.4: a person's choice in `env.toml`, else the highest
+of `.nasaq/project.toml` `isolation`, `env.toml` and the MIMAR+ requirement). When it is `container`,
+these run in a container, each command in its own short-lived one (`--rm`) from the project's image
+(`[isolation] image`, else the image for its runtimes, as in `devcontainer.json`):
+
+- the builder's `shell_run` commands, its self-checks;
+- Al-Mudaqqiq's acceptance and project checks in the clean checkout (layer 1);
+- G4's project checks on the run branch.
+
+They don't: the file tools (they run in NASAQ, inside the brick's worktree and touch set, as
+before), Git (NASAQ's checkpoint commits and merges), Hiraf capability scripts, and model calls.
+
+**The container of one command:**
+
+| | |
+|---|---|
+| Mounts | The brick's worktree (the builder) or its clean checkout (the verifier) at `/workspace`, read-write: the **only** project path inside. The project's cache volume (`nasaq-<project>-cache`) at `/cache`. Nothing else: not the project folder, other worktrees, your home folder, NASAQ's data or the Docker socket |
+| Working folder | `/workspace/<cwd>` (`shell_run`'s `cwd`, else `/workspace`) |
+| Shell | `sh -c` (bash where the image has it is up to the command) |
+| User | Linux: your user and group ids (`--user`; Podman `--userns=keep-id`), so files the command writes stay yours; `HOME=/tmp`. Windows: Docker Desktop's default (files appear as yours) |
+| Limits | `--security-opt no-new-privileges`, `--pids-limit 4096`, the command's time limit: at the limit the container is removed with everything in it |
+| Names | `nasaq-<project>-<brick>-<n>`, labels `nasaq.project`, `nasaq.brick`, `nasaq.run` |
+
+The worktree is **synced, not copied**: it is bind-mounted, so what a command writes is in the
+worktree at once and NASAQ commits it as before. This works with Docker or Podman on Linux and with
+Docker Desktop (WSL 2, Linux containers) on Windows, where the worktree in `%LOCALAPPDATA%` is shared
+by Docker Desktop's file sharing. Git doesn't work inside the container (the worktree's `.git` points at
+the project on the host); the builder is told so, and NASAQ commits for it. A script that deletes
+or writes outside `/workspace` only reaches the container's own disposable files.
+
+**Egress**, per brick at each attempt:
+
+| `[container] egress` | Applied |
+|---|---|
+| `none` | `--network none`: no network at all |
+| `open` | The runtime's default network |
+| `allow` (with `allow = ["registry.npmjs.org", …]`) | A host allow-list where the runtime can enforce one. Docker and Podman can't filter by host name, so it is applied as `none`, and `reason` says so |
+
+`local_only = true` always applies `none`; nothing can loosen it. The host tier doesn't limit the
+network: `applied` is `open`, `reason` says so, and `wanted` is still the project's setting as
+resolved above (`none`, `open` or `allow`, with `allow` listed), so a front end can show "wanted
+none, got open" when a container project fell back to the host.
+
+**Secrets** go in only for bricks whose MIMAR+ assignment lists the connection (`connections`): each
+value of the connection becomes `<CONNECTION>_<FIELD>` (upper case, other characters `_`: `supabase`
+`key` → `SUPABASE_KEY`), passed by name (`-e SUPABASE_KEY`) with the value only in the environment of
+the `docker` process that starts the container. Never in arguments, files, images, volumes, logs,
+prompts or evidence; hidden in command output. A brick that lists no connection gets none. On the
+host tier commands still get no secrets (ADR 0027).
+
+**No container runtime.** Docker, then Podman, must answer (`docker info`; Docker in Windows-containers
+mode doesn't count). When neither does: with `fallback = "host"` the attempt runs on the host tier and
+says so (`fallback` below); with `block` the brick is `blocked` with the reason.
+
+**Commands ask on an unguarded host.** An attempt in `auto` mode (autonomy 3–4) that runs on the
+host tier, on a computer whose OS write guard can't stop a script deleting outside the worktree
+(Windows; Linux without Landlock), runs its commands as in `ask` mode: a `shell_run` command that no
+allow rule covers asks a person (`build_step` `approval`, a `run_notice` of kind `approval`), and the
+guard's checks apply as always. File tools keep `auto`: they write only inside the worktree and touch
+set. `isolation.commands_ask` says why; it is `null` on the container tier, in `ask` mode and where
+Landlock is enforced. This holds whether the project chose the host tier or fell back to it.
+
+**A brick run** has `isolation`, set at each attempt before the builder starts (also in the evidence
+pack as `isolation`):
+
+```jsonc
+"isolation": {
+  "tier": "container",                // the tier the attempt runs in: host | container
+  "wanted": "container",              // the tier in force for the project
+  "engine": "docker",                 // docker | podman; null on the host tier
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",   // null on the host tier
+  "workspace": "/workspace",          // null on the host tier
+  "egress": { "wanted": "allow", "applied": "none", "allow": ["registry.npmjs.org"],
+              "reason": "docker can't filter by host name: the network is off; set egress = \"open\" to allow it" },
+  "secrets": ["SUPABASE_KEY", "SUPABASE_URL"],   // names only
+  "fallback": null,                   // why a container attempt runs on the host: "no container runtime answers (docker, podman)"
+  "commands_ask": null,               // set when an auto attempt's commands ask a person (below)
+  "attempt": 2, "unix": 1766300100 }
+```
+
+| `type` | Fields | When |
+|---|---|---|
+| `brick_isolation` | `run`, `brick`, `attempt`, `isolation` (above) | Each attempt, right after its `brick_state` to `dispatched` and before the builder's first `build_step` (waves: in the live log). G4's checks are placed by the same rules but send no `brick_isolation` |
+
+Order per attempt: `brick_state` (`→ dispatched`), then `brick_isolation`, then `build_step`s. With
+`fallback = "block"` and no runtime, `brick_isolation` (with `fallback` set) comes before the
+`brick_state` to `blocked`. The top-level `attempt` is always equal to `isolation.attempt`; it is
+there for routing without opening `isolation`, and the record's is the one stored.
+
+Events: `brick.isolation` (`run`, `brick`, `attempt`, `tier`, `wanted`, `egress`, `fallback`,
+`commands_ask`).
+
+#### Runs across days
+
+A waves run goes on across UTC days, paced by review capacity (A29). When nothing can start and some
+brick is held **only** because its review wouldn't fit what is left of today's `[review]
+minutes_per_day`, the run waits for the next day: `status` `waiting`, `cycle.state` `next_day`,
+`resume_unix` the next 00:00 UTC. Bricks that don't wait for a person never wait for the day; a
+person deciding a gate in the meantime is applied at once as before (it may let something start).
+
+The run object has `cycle` (`null` in a single run):
+
+```jsonc
+"cycle": {
+  "state": "active",                 // active | next_day
+  "day": "2026-12-22",               // the UTC day the run last worked on
+  "days": 2,                         // UTC days on which the run worked
+  "resume_unix": null,               // next_day: when the next UTC day starts
+  "held": [],                        // next_day: the bricks waiting for review time
+  "since_unix": 1766300000 }         // when the state was entered
+```
+
+**Telling the waits apart.** A run's `status` is `waiting` both at a person's gate and while it waits
+for the next day; `wait` in the run object (every `run` message, `get_run`, `run_status`) says which:
+
+| `wait` | Meaning |
+|---|---|
+| `null` | The run isn't waiting |
+| `"person"` | It waits for a person: `waiting` lists the gates |
+| `"next_day"` | It waits for the next UTC day: `cycle.resume_unix`, `cycle.held`; `waiting` may be empty, or list review gates already open that a person can still decide today |
+
+**The review queue and the day.** `review_queue` items are gates that are open now; a brick held
+for review time hasn't opened its gate yet, so it isn't an item. The bricks held are in the run's
+`cycle.held`, and `capacity` (with `day`, the UTC day it counts) says how much of today is left. A
+person can always decide an open item, also when the day's minutes are used.
+
+**Resuming the next day.** While the engine service runs (`nasaq serve --socket`), it looks once a
+minute at its registered projects for waves runs with no live host that are `next_day` with
+`resume_unix` passed, or whose host died (its `host.json` is there, its process gone), and hosts
+them. A run its host left on purpose (paused, or waiting for a person) isn't picked up by the minute
+check; at the service's start every run left `running` or `paused` is hosted again, as before. The host turns the
+day (`day`, `days + 1`, `state: active`), sends `run` with `change: "new_day"` and dispatches what fits
+today's capacity. Nobody has to restart anything. Without the service, the next engine to start in
+the folder, or any command for the run, does the same.
+
+`run` messages have these `change` values as well: `next_day` (the run waits for the next day) and
+`new_day`. Journal activity `cycle` (`state`, `day`, `resume_unix`). Events `run.next_day` (`run`,
+`resume_unix`, `held`) and `run.new_day` (`run`, `day`, `days`).
+
+#### Notifications
+
+When a run needs a person, the process running it (its host for a waves run, the engine for a single
+run) sends `run_notice` and, when notifications are on, shows an OS notification:
+
+| `kind` | When |
+|---|---|
+| `gate` | An `approve_before` or `approve_after` gate opens |
+| `review` | A `review` gate opens: the review queue has work |
+| `approval` | A builder's action waits for approval (`ask` mode) |
+| `budget` | The run's budget reaches 80 % or 100 % |
+| `blocked` | A brick is `blocked` |
+| `paused` | Code paused the run (repeated provider outages) |
+| `review_day` | Today's review minutes are used: bricks wait for the next day |
+| `delivery` | G4 opens: the run is ready to deliver |
+| `finished` | The run ends `done` |
+| `failed` | The run ends `blocked` or `failed` (`source: "run"`), or a delivery ends `conflict` or `failed` (`source: "delivery"`) |
+
+Every run that ends `done` gets a `finished` notice, delivered or not; when G4 then opens for a
+person, a `delivery` notice follows. A run whose delivery is automatic gets only `finished`.
+
+| `type` | Fields | When |
+|---|---|---|
+| `run_notice` | `id`, `run`, `brick` (or `null`), `kind`, `source`, `title`, `body` (plain text, no secrets), `unix`, `os` (`shown`: handed to the OS; `off`: notifications are off or that kind isn't on; `unavailable`: this computer has no way to show one) | As above (waves: in the live log, with `live_seq`) |
+
+- `id` is stable: `<run>:<kind>:<brick or ->:<n>`, where `n` is the `live_seq` of the message that
+  caused it (waves) or its `unix` (single runs). A replayed live log sends the same line, so the
+  same `id`; dedupe on it.
+- `source` is the `type` of the message that caused it (`brick_gate`, `build_step`, `run_budget`,
+  `brick_state`, `run`, `delivery`); for `failed` it tells a run from a delivery.
+- `title` and `body` are English, written for the OS notification. A front end shows its own words
+  in its own language from `kind`, `source`, `run` and `brick` (the stable key), and the run and brick
+  for the details; it doesn't parse `title` or `body`.
+
+OS notifications: on Windows a toast through Windows PowerShell (part of Windows); on Linux
+`notify-send` when it is installed and a desktop session is there; elsewhere `unavailable`. They
+never wait for anything, never ask for a key, and their failure never touches the run. Turn them
+off or pick kinds with the `notify` setting (`get_settings` / `set_setting`, key `notify`: `on`,
+`off`, or kinds separated by commas; `default` scope in `config.json`, `project` scope in
+`.nasaq/project.toml` `[defaults] notify`). `NASAQ_NOTIFY=off` in a process's environment turns
+them off for that process. `run_notice` is sent whatever the setting: front ends show it as they
+like. Event `run.notice` (`id`, `run`, `brick`, `kind`, `os`).
+
+The `notify` item of `settings` says what can be chosen and whether this computer can show one at
+all, before any arrives:
+
+```jsonc
+{ "key": "notify", "default": "on", "project": null, "effective": "on",
+  "choices": ["on", "off", "gate", "review", "approval", "budget", "blocked", "paused", "review_day", "delivery", "finished", "failed"],
+  "os": "available",                  // available | unavailable | off (NASAQ_NOTIFY=off in the engine's environment)
+  "os_reason": null }                 // unavailable: why ("notify-send isn't installed", "no desktop session")
+```
+
+`set_setting` takes `on`, `off`, or one or more kinds from `choices` (after `on`, `off`) separated by
+commas; anything else is `invalid`.
+
+In a terminal: `nasaq run status [RUN]` shows each brick's tier and the run's cycle;
+`nasaq settings set notify off` turns OS notifications off.
+
+```jsonl
+→ {"type":"brick_isolation","run":"RUN-0005","brick":"1.1.1.1","attempt":1,"isolation":{"tier":"container","wanted":"container","engine":"docker","image":"mcr.microsoft.com/devcontainers/rust:1","workspace":"/workspace","egress":{"wanted":"none","applied":"none","allow":[],"reason":"the project is local-only"},"secrets":[],"fallback":null,"attempt":1,"unix":1766300100},"live_seq":12}
+→ {"type":"run_notice","id":"RUN-0005:review:1.1.1.1:30","source":"brick_gate","run":"RUN-0005","brick":"1.1.1.1","kind":"review","title":"NASAQ · RUN-0005 needs a review","body":"1.1.1.1 The limiter waits for your review (about 5 min).","unix":1766300400,"os":"shown","live_seq":31}
+→ {"type":"run","change":"next_day","run":{"id":"RUN-0005","status":"waiting","wait":"next_day","cycle":{"state":"next_day","day":"2026-12-22","days":1,"resume_unix":1766448000,"held":["1.1.1.2"],"since_unix":1766300500},"…":"every field of the run"},"live_seq":33}
+→ {"type":"run_notice","id":"RUN-0005:review_day:-:33","source":"run","run":"RUN-0005","brick":null,"kind":"review_day","title":"NASAQ · RUN-0005 goes on tomorrow","body":"Today's 90 review minutes are used: 1 brick waits for 2026-12-23 00:00 UTC.","unix":1766300500,"os":"shown","live_seq":34}
+→ {"type":"run","change":"new_day","run":{"id":"RUN-0005","status":"running","wait":null,"cycle":{"state":"active","day":"2026-12-23","days":2,"resume_unix":null,"held":[],"since_unix":1766448030},"…":"every field of the run"},"live_seq":35}
+```
 
 ## Defaults and projects
 

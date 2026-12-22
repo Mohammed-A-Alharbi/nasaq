@@ -18,6 +18,12 @@
 //
 // Only 1.1.2.1 has a B-gate here, so the run waits for you once. With a lower
 // [FakeExecution.wavesCap] the run also reaches 100 % and waits for `decide_run_budget`.
+//
+// M11: the run has a `cycle` (day 1). With [FakeExecution.reviewDay] 1.1.2.1's review doesn't fit
+// what is left of today, so it is held; once 1.1.1.2 is sent back nothing can start and the run
+// waits for the next UTC day (`next_day`, a `review_day` notice). [FakeCoordinator.turnDay] (or
+// [FakeCoordinator.dayAfter]) starts the next day as the engine service would: `new_day`, day 2,
+// and 1.1.2.1 is built. Each attempt sends `brick_isolation`; notices go in the live log.
 
 part of 'fake_execution.dart';
 
@@ -65,7 +71,18 @@ class FakeCoordinator {
   bool attached = false;
 
   int _seq = 0, _pid = 5012, _attempts = 0;
-  Completer<void>? _resume;
+  Completer<void>? _resume, _dayTurn;
+
+  /// How long a run waits for the next day before it starts on its own (null: until [turnDay]).
+  Duration? dayAfter;
+
+  /// The next UTC day starts now, as the engine service's minute check finds it in the real engine.
+  void turnDay() {
+    final c = _dayTurn;
+    _dayTurn = null;
+    c?.complete();
+  }
+
   final _gates = <String, Completer<String>>{};
   bool _stop = false;
 
@@ -394,7 +411,77 @@ class FakeCoordinator {
       'excluded': const <Map<String, dynamic>>[],
       'send_backs': <Map<String, dynamic>>[],
       'journal': {'records': 0, 'recoveries': 0},
+      'cycle': {
+        'state': 'active',
+        'day': _utcDay(now),
+        'days': 1,
+        'resume_unix': null,
+        'held': <String>[],
+        'since_unix': now,
+      },
     };
+  }
+
+  static String _utcDay(int unix) {
+    final d = DateTime.fromMillisecondsSinceEpoch(unix * 1000, isUtc: true);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)}';
+  }
+
+  /// [code] is held: its review wouldn't fit what is left of today's review minutes.
+  void _holdForDay(Map<String, dynamic> r, String code) {
+    final review = r['review'] as Map<String, dynamic>;
+    review['held'] = [...(review['held'] as List).cast<String>(), code];
+    _push(r, 'updated');
+  }
+
+  /// Nothing can start and the held bricks wait only for review time: the run waits for the next
+  /// UTC day, then turns it and goes on. False once it was stopped meanwhile.
+  Future<bool> _nextDay(Map<String, dynamic> r) async {
+    final review = r['review'] as Map<String, dynamic>;
+    final cycle = r['cycle'] as Map<String, dynamic>;
+    final held = [...(review['held'] as List).cast<String>()];
+    final now = DateTime.now().toUtc();
+    final resume = DateTime.utc(now.year, now.month, now.day + 1).millisecondsSinceEpoch ~/ 1000;
+    cycle
+      ..['state'] = 'next_day'
+      ..['resume_unix'] = resume
+      ..['held'] = held
+      ..['since_unix'] = _now();
+    r['status'] = 'waiting';
+    _journal('cycle', 'end', detail: {'state': 'next_day', 'day': cycle['day'], 'resume_unix': resume, 'ok': true});
+    _ex.record('run.next_day', {'run': r['id'], 'resume_unix': resume, 'held': held});
+    _push(r, 'next_day');
+    final n = held.length;
+    _live(
+      _ex.noticeAt(
+        _seq,
+        r['id'] as String,
+        null,
+        'review_day',
+        '${r['id']} goes on tomorrow',
+        "Today's ${review['minutes_per_day']} review minutes are used: $n ${n == 1 ? 'brick waits' : 'bricks wait'} for ${_utcDay(resume)} 00:00 UTC.",
+      ),
+    );
+    final c = _dayTurn = Completer<void>();
+    if (dayAfter != null) Future<void>.delayed(dayAfter!, turnDay);
+    await c.future;
+    if (_stop) return false;
+    cycle
+      ..['state'] = 'active'
+      ..['day'] = _utcDay(resume)
+      ..['days'] = (cycle['days'] as int) + 1
+      ..['resume_unix'] = null
+      ..['held'] = <String>[]
+      ..['since_unix'] = _now();
+    review
+      ..['held'] = <String>[]
+      ..['reviewed_today_min'] = 0;
+    r['status'] = 'running';
+    _journal('cycle', 'end', detail: {'state': 'active', 'day': cycle['day'], 'ok': true});
+    _ex.record('run.new_day', {'run': r['id'], 'day': cycle['day'], 'days': cycle['days']});
+    _push(r, 'new_day');
+    return true;
   }
 
   // ---- Live messages ----
@@ -424,6 +511,8 @@ class FakeCoordinator {
 
   void _push(Map<String, dynamic> r, String change) {
     r['updated_unix'] = _now();
+    r['costs'] = FakeExecution.costsOf(r);
+    r['wait'] = FakeExecution.waitOf(r);
     _live({'type': 'run', 'change': change});
   }
 
@@ -487,6 +576,7 @@ class FakeCoordinator {
     used['turns'] = (used['turns'] as int) + 6;
     used['input_tokens'] = (used['input_tokens'] as int) + 25200;
     used['output_tokens'] = (used['output_tokens'] as int) + 1680;
+    FakeExecution.addCache(used, 25200, calls: 6);
     used['builder_usd'] = FakeExecution._round((used['builder_usd'] as num).toDouble() + builder);
     used['verifier_usd'] = FakeExecution._round((used['verifier_usd'] as num).toDouble() + verifier);
     used['cost_usd'] = FakeExecution._round((used['builder_usd'] as double) + (used['verifier_usd'] as double));
@@ -542,13 +632,21 @@ class FakeCoordinator {
     _wave(r, 'W3', 'active');
     final restart = Completer<void>();
     final a = _pulse(r, '1.1.1.2', failVerification: true, beforeBuild: restart.future);
-    final b = _pulse(r, '1.1.2.1', beforeBuild: restart.future);
+    final held = _ex.reviewDay;
+    if (held) _holdForDay(r, '1.1.2.1');
+    final b = held ? Future<void>.value() : _pulse(r, '1.1.2.1', beforeBuild: restart.future);
     await _pause();
     await _pause();
     _recover(r);
     restart.complete();
     await Future.wait([a, b]);
     if (_stop) return;
+    if (held) {
+      // M11: 1.1.2.1 waits only for review time, so the run goes on the next UTC day.
+      if (!await _nextDay(r)) return;
+      await _pulse(r, '1.1.2.1');
+      if (_stop) return;
+    }
     // W4 waits on 1.1.1.2, which was sent back: nothing is left to run.
     r['status'] = 'blocked';
     r['finished_unix'] = _now();
@@ -556,6 +654,16 @@ class FakeCoordinator {
     _ex.record('run.finished', {'run': r['id'], 'status': 'blocked', 'cost_usd': r['cost_usd']});
     _ex.delivery.finished(r);
     _push(r, 'finished');
+    _live(
+      _ex.noticeAt(
+        _seq,
+        r['id'] as String,
+        null,
+        'failed',
+        '${r['id']} ended blocked',
+        '1.2.1.1 depends on 1.1.1.2, which went back to the planner.',
+      ),
+    );
   }
 
   /// Waits while the run is paused (by a person or the budget); false once it was stopped.
@@ -595,6 +703,16 @@ class FakeCoordinator {
       'options': options,
       'unix': _now(),
     });
+    _live(
+      _ex.noticeAt(
+        _seq,
+        r['id'] as String,
+        null,
+        'budget',
+        '${r['id']} reached $pct % of its budget',
+        '\$${(budget['spent_usd'] as num).toStringAsFixed(2)} of \$${cap.toStringAsFixed(2)} is spent: no new brick starts until you decide.',
+      ),
+    );
   }
 
   void _pauseRun(Map<String, dynamic> r, Map<String, dynamic> pause) {
@@ -675,6 +793,7 @@ class FakeCoordinator {
     final c = _resume;
     _resume = null;
     c?.complete();
+    turnDay();
   }
 
   /// The engine hosting the run was killed and another took it over.
@@ -729,6 +848,9 @@ class FakeCoordinator {
       _journal('dispatch', 'start', brick: code, key: 'dispatch:$code#${b['attempt']}');
       _lane(r, code, take: true);
       _move(r, code, 'dispatched', reason: b['rebase'] == null ? null : 'rebase onto the run branch and resolve');
+      final iso = _ex.isolationOf(code, b['attempt'] as int);
+      b['isolation'] = iso;
+      _live({'type': 'brick_isolation', 'brick': code, 'attempt': b['attempt'], 'isolation': iso});
       await _pause();
       _move(r, code, 'building');
       final attempt = b['attempt'] as int;
@@ -860,6 +982,16 @@ class FakeCoordinator {
         _live({'type': 'brick_gate', 'brick': code, 'gate': _ex._gateJson(review)});
         if (r['status'] == 'running') r['status'] = 'waiting';
         _push(r, 'waiting');
+        _live(
+          _ex.noticeAt(
+            _seq,
+            r['id'] as String,
+            code,
+            'review',
+            '${r['id']} needs a review',
+            '$code ${b['title']} waits for your review (about ${(_brickPlan(code)['estimate'] as Map)['review_min']} min).',
+          ),
+        );
         final c = _gates[code] = Completer<String>();
         final decision = await c.future;
         if (decision != 'approve') return;
@@ -938,6 +1070,9 @@ class FakeCoordinator {
     failure('send_back');
     b['outcome'] = 'repeated_failure';
     _move(r, code, 'blocked', reason: 'every attempt failed verification');
+    _live(
+      _ex.noticeAt(_seq, r['id'] as String, code, 'blocked', '$code is blocked', 'Every attempt failed verification.'),
+    );
     _decision(
       r,
       code,

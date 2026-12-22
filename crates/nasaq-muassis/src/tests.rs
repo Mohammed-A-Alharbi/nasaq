@@ -500,6 +500,10 @@ async fn the_init_stage_runs_through_the_pipeline_and_asks_at_g3() {
 /// command inside it, then everything removed again. Skipped (with a message) without Docker.
 #[tokio::test]
 async fn a_real_container_is_created_started_and_used_when_docker_runs() {
+    if !nasaq_platform::system::real_container_tests_wanted() {
+        eprintln!("skipped: real-container tests run in CI or with NASAQ_CONTAINER_TESTS=1");
+        return;
+    }
     let host = crate::System;
     if crate::steps::engine(&host).await.as_deref() != Some("docker") {
         eprintln!("skipped: Docker isn't running on this computer (`docker info` failed)");

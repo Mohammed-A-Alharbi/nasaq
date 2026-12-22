@@ -87,8 +87,10 @@ pub struct Cost {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct GuardRecord {
     pub attempt: u32,
-    /// `denied`, `refused`, `approved`, `declined`, `injection` or `redacted`.
-    pub kind: String,
+    /// `denied`, `refused`, `approved`, `declined`, `injection` or `redacted` (`kind` in packs
+    /// written before M11's container tier).
+    #[serde(alias = "kind")]
+    pub guard: String,
     #[serde(default)]
     pub tool: String,
     /// The call's path or command (redacted).
@@ -142,6 +144,9 @@ pub struct Evidence {
     /// What the guard did in every attempt of this run: nothing an agent was refused goes unrecorded.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub guard: Vec<GuardRecord>,
+    /// Where the attempt ran: host or container tier, egress, secrets by name (ADR 0028).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolation: Option<serde_json::Value>,
     pub created_unix: u64,
 }
 
@@ -256,7 +261,7 @@ pub fn readme(ev: &Evidence) -> String {
     if !ev.guard.is_empty() {
         s.push_str("\n## Guard\n\n");
         for g in &ev.guard {
-            s.push_str(&format!("- attempt {} **{}** `{}` {}: {}\n", g.attempt, g.kind, g.tool, g.subject, g.detail));
+            s.push_str(&format!("- attempt {} **{}** `{}` {}: {}\n", g.attempt, g.guard, g.tool, g.subject, g.detail));
         }
     }
     if let Some(r) = &ev.review {
@@ -297,6 +302,15 @@ fn short(sha: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guard_record_is_written_as_guard_and_read_from_older_packs_kind() {
+        let old: GuardRecord =
+            serde_yaml::from_str("attempt: 1\nkind: declined\ntool: shell_run\nsubject: rm\ndetail: x\n").unwrap();
+        assert_eq!(old.guard, "declined");
+        let v = serde_json::to_value(&old).unwrap();
+        assert_eq!((v["guard"].as_str(), v.get("kind")), (Some("declined"), None));
+    }
 
     #[test]
     fn a_pack_is_written_redacted_and_keeps_earlier_attempts() {

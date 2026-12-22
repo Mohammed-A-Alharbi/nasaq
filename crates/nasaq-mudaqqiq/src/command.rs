@@ -3,7 +3,8 @@
 //! Windows, so one plan's checks mean the same everywhere; PowerShell only when Windows has no Git
 //! bash), with a time limit,
 //! without the engine's secret-looking environment variables, and stopped together with
-//! everything it starts.
+//! everything it starts. On the container tier (ADR 0028) [`run_in`] runs it with `sh` in a
+//! container of the brick's sandbox, with the folder at `/workspace`.
 
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -38,18 +39,45 @@ async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
     buf
 }
 
-/// Runs `spec` in `dir`, at most `timeout` seconds.
-pub async fn run(spec: &CheckSpec, dir: &std::path::Path, timeout: u64) -> CheckResult {
-    let started = Instant::now();
-    let shell = Shell::posix().unwrap_or_else(Shell::detect);
-    let mut cmd = shell.command(&spec.command);
-    cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    for (k, _) in std::env::vars() {
-        if secrets::secret_var(&k) {
-            cmd.env_remove(&k);
-        }
+/// Runs `spec` in `dir`, at most `timeout` seconds: in a container of `sandbox` (with `dir` at
+/// `/workspace`) when there is one, else on the host.
+pub async fn run_in(
+    spec: &CheckSpec,
+    dir: &std::path::Path,
+    timeout: u64,
+    sandbox: Option<&nasaq_tools::sandbox::Sandbox>,
+) -> CheckResult {
+    match sandbox {
+        Some(sb) => in_container(spec, &sb.with_mount(dir), timeout).await,
+        None => run(spec, dir, timeout).await,
     }
-    let mut result = CheckResult {
+}
+
+async fn in_container(spec: &CheckSpec, sb: &nasaq_tools::sandbox::Sandbox, timeout: u64) -> CheckResult {
+    let started = Instant::now();
+    let out = sb.exec(&spec.command, "", Duration::from_secs(timeout.max(1))).await;
+    let mut result = blank(spec);
+    if let Some(e) = &out.error {
+        result.output_tail = format!("couldn't run in the container: {e}");
+    } else if out.timed_out {
+        result.timed_out = true;
+        result.output_tail = format!("timed out after {timeout}s; the container was removed with everything in it");
+    } else {
+        let mut text = out.stdout;
+        if !out.stderr.trim().is_empty() {
+            text.push_str("\n[stderr]\n");
+            text.push_str(&out.stderr);
+        }
+        result.exit_code = out.code;
+        result.ok = out.code == Some(0);
+        result.output_tail = secrets::tail(&text, TAIL_CHARS);
+    }
+    result.ms = started.elapsed().as_millis() as u64;
+    result
+}
+
+fn blank(spec: &CheckSpec) -> CheckResult {
+    CheckResult {
         id: spec.id.clone(),
         kind: spec.kind,
         text: spec.text.clone(),
@@ -61,7 +89,21 @@ pub async fn run(spec: &CheckSpec, dir: &std::path::Path, timeout: u64) -> Check
         ms: 0,
         output_tail: String::new(),
         findings: Vec::new(),
-    };
+    }
+}
+
+/// Runs `spec` in `dir` on the host, at most `timeout` seconds.
+pub async fn run(spec: &CheckSpec, dir: &std::path::Path, timeout: u64) -> CheckResult {
+    let started = Instant::now();
+    let shell = Shell::posix().unwrap_or_else(Shell::detect);
+    let mut cmd = shell.command(&spec.command);
+    cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    for (k, _) in std::env::vars() {
+        if secrets::secret_var(&k) {
+            cmd.env_remove(&k);
+        }
+    }
+    let mut result = blank(spec);
     let process::GuardedChild { mut child, tree, .. } = match process::spawn(&mut cmd, None) {
         Ok(g) => g,
         Err(e) => {
@@ -172,6 +214,33 @@ mod tests {
         assert!(sh.ok, "{sh:?}");
         let t = run(&spec("sleep 20"), dir.path(), 1).await;
         assert!(t.timed_out && !t.ok, "{t:?}");
+    }
+
+    #[tokio::test]
+    async fn on_the_container_tier_a_check_runs_in_the_checkouts_container() {
+        use nasaq_tools::sandbox::{BoxOutput, BoxSpec, FakeRuntime, Sandbox};
+        let fake = std::sync::Arc::new(FakeRuntime::default());
+        *fake.answer.lock().unwrap() =
+            Some(BoxOutput { code: Some(1), stdout: "1 failed\n".into(), ..BoxOutput::default() });
+        let spec_box = BoxSpec {
+            engine: "docker".into(),
+            image: "alpine:3.20".into(),
+            project: "p".into(),
+            run: "RUN-0001".into(),
+            brick: "1.1.1.1".into(),
+            mount: "/the/worktree".into(),
+            cache: None,
+            network: false,
+            user: None,
+            secrets: Vec::new(),
+        };
+        let sb = Sandbox::new(fake.clone(), spec_box);
+        let dir = tempfile::tempdir().unwrap();
+        let r = run_in(&spec("cargo test"), dir.path(), 30, Some(&sb)).await;
+        assert!(!r.ok && r.exit_code == Some(1) && r.output_tail.contains("1 failed"), "{r:?}");
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(seen[0].0.mount, dir.path(), "the clean checkout, not the builder's worktree");
+        assert_eq!(seen[0].1.script, "cargo test");
     }
 
     #[test]

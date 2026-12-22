@@ -14,6 +14,7 @@ import 'existing_widgets.dart' show SubHeading, startAlign;
 import 'intake_widgets.dart' show InlineNote, agoUnix;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show NodeStatusChip;
+import 'run_hardening.dart' show RunCostsView;
 import 'run_review.dart' show executionRefusal;
 import 'run_widgets.dart';
 
@@ -750,6 +751,14 @@ class _RunReportPanelState extends State<RunReportPanel> {
                   )
                 : RunMetricsView(metrics: m),
           ),
+          if (model.run?.costs case final c?) ...[
+            gap,
+            RunSection(
+              key: const ValueKey('report-costs'),
+              title: s.costsTitle,
+              child: RunCostsView(costs: c),
+            ),
+          ],
           if (m != null && m.bricks.isNotEmpty) ...[
             gap,
             RunSection(

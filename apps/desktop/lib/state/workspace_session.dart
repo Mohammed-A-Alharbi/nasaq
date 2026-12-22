@@ -12,6 +12,7 @@ import 'env_model.dart';
 import 'execution_model.dart';
 import 'existing_model.dart';
 import 'history_model.dart';
+import 'notifications_model.dart';
 import 'plan_model.dart';
 import 'setup_model.dart';
 
@@ -147,6 +148,13 @@ final class DeliveryAlert extends WorkspaceAlert {
   final RunDelivery delivery;
 }
 
+/// A run needs a person (M11, `run_notice`) for a reason no other alert covers: a builder's
+/// question, the budget, a blocked brick, a pause, the day's review minutes, or its end.
+final class NoticeAlert extends WorkspaceAlert {
+  const NoticeAlert(this.notice);
+  final RunNotice notice;
+}
+
 /// One open project: its engine, conversation and lists. Messages go through [apply].
 class WorkspaceSession extends ChangeNotifier {
   WorkspaceSession({required this.projectName, required this.projectPath, required this._connect});
@@ -251,7 +259,7 @@ class WorkspaceSession extends ChangeNotifier {
   /// Execution (Al-Banna, Al-Mudaqqiq): the run, each brick's live build and checks, the review
   /// queue, B-gates and evidence, over this engine; its changes notify this session too. A brick
   /// that moves has a new status in the plan, so the plan is read again.
-  late final execution = ExecutionModel(
+  late final ExecutionModel execution = ExecutionModel(
     _request,
     onGate: (brick, g) => _alert(BrickGateAlert(brick, g)),
     onBrickMoved: (_, to) {
@@ -259,8 +267,22 @@ class WorkspaceSession extends ChangeNotifier {
     },
     // A blocked brick sent back to the planner is an open plan proposal now.
     onSendBack: (_, _) => plan.refreshProposals(),
-    onDelivery: (run, d) => _alert(DeliveryAlert(run, d)),
+    onDelivery: (run, d) {
+      _deliveryAlerted.add(run);
+      _alert(DeliveryAlert(run, d));
+    },
+    onNotice: (n) {
+      final g4 = _deliveryAlerted.contains(n.run) || (execution.deliveries[n.run]?.decidable ?? false);
+      if (notifications.add(n) && toastsNotice(n, deliveryAlerted: g4)) _alert(NoticeAlert(n));
+    },
   )..addListener(_notify);
+
+  /// The runs whose G4 raised its alert, so their `finished` notice isn't toasted a second time.
+  final _deliveryAlerted = <String>{};
+
+  /// The notices runs sent (M11): the list behind the top bar's bell, with what is unread; its
+  /// changes notify this session too.
+  late final notifications = NotificationsModel()..addListener(_notify);
 
   /// Canvas C7: the history, the time scrubber, revision compare and the facet filters, over this
   /// engine; its changes notify this session too.
@@ -691,6 +713,8 @@ class WorkspaceSession extends ChangeNotifier {
           RunJournalMessage() ||
           RunGraphMessage() ||
           DeliveryMessage() ||
+          BrickIsolationMessage() ||
+          RunNoticeMessage() ||
           RunReportMessage() ||
           ReviewMessage() ||
           ReviewsMessage():
@@ -1263,6 +1287,9 @@ class WorkspaceSession extends ChangeNotifier {
       ..removeListener(_notify)
       ..dispose();
     history
+      ..removeListener(_notify)
+      ..dispose();
+    notifications
       ..removeListener(_notify)
       ..dispose();
     super.dispose();

@@ -226,6 +226,21 @@ impl ExecHost for AppExec {
     fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
         None
     }
+
+    fn connection(&self, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
+        Config::load().ok()?.connections.get(id)?.load(id)
+    }
+
+    fn notify(&self, root: &Path, notice: &nasaq_banna::notice::Notice) -> String {
+        if nasaq_platform::notify::off_by_env() {
+            return "off".into();
+        }
+        let setting = crate::settings_api::notify_setting(root);
+        if !nasaq_banna::notice::enabled(setting.as_deref(), &notice.kind) {
+            return "off".into();
+        }
+        nasaq_platform::notify::show(&notice.title, &notice.body).name().into()
+    }
 }
 
 impl nasaq_munassiq::CoordHost for AppExec {

@@ -358,6 +358,9 @@ pub struct BrickRun {
     /// Sent back by a person after it was merged (at `approve_after`): a defect found after done.
     #[serde(default)]
     pub escaped: bool,
+    /// Where the current attempt runs: host or container tier, egress, secrets (M11, ADR 0028).
+    #[serde(default)]
+    pub isolation: Option<crate::tier::IsolationRun>,
 }
 
 /// Whether a brick comes from the plan or was added by the coordinator.
@@ -684,6 +687,27 @@ pub struct Run {
     /// Cost per done brick and cache use, recomputed on every save (ADR 0027).
     #[serde(default)]
     pub costs: crate::costs::RunCosts,
+    /// A waves run's days: whether it waits for the next UTC day's review time (M11, ADR 0028).
+    #[serde(default)]
+    pub cycle: Option<Cycle>,
+}
+
+/// A waves run's work across UTC days (engine-protocol.md, "Runs across days").
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Cycle {
+    /// `active`, or `next_day`: nothing can start before the next UTC day's review time.
+    pub state: String,
+    /// The UTC day the run last worked on, `YYYY-MM-DD`.
+    pub day: String,
+    /// UTC days on which the run worked.
+    pub days: u32,
+    /// `next_day`: when the next UTC day starts.
+    #[serde(default)]
+    pub resume_unix: Option<u64>,
+    /// `next_day`: the bricks waiting for review time.
+    #[serde(default)]
+    pub held: Vec<String>,
+    pub since_unix: u64,
 }
 
 impl Run {
@@ -714,7 +738,17 @@ impl Run {
     pub fn view(&self) -> Value {
         let mut v = serde_json::to_value(self).unwrap_or(Value::Null);
         v["waiting"] = json!(self.waiting());
+        v["wait"] = json!(self.wait());
         v
+    }
+
+    /// What a `waiting` run waits for: `next_day` (review time today is used) or `person` (a gate);
+    /// `None` when it isn't waiting.
+    pub fn wait(&self) -> Option<&'static str> {
+        if self.status != RunStatus::Waiting {
+            return None;
+        }
+        if self.cycle.as_ref().is_some_and(|c| c.state == "next_day") { Some("next_day") } else { Some("person") }
     }
 
     /// Adds up the bricks' cost, the coordinator's and the planner's.

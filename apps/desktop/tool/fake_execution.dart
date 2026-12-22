@@ -20,6 +20,14 @@
 // With [FakeExecution.singleModel] only one model is connected: every review runs on the
 // builder's model and each brick's `review` gate is raised (`source: same_model`). The end of a
 // run (M10: `approve_after`, review minutes, the report and G4 Delivery) is tool/fake_delivery.dart.
+//
+// M11: each attempt sends `brick_isolation` for [FakeExecution.tier] (`host`, `container`, or
+// `fallback`: the project wants a container and no runtime answers). 1.1.1.1's first attempt has
+// the guard deny `rm -rf ../shared` and its second compacts old tool output; 1.2.1.1's second has a
+// secret hidden from the model. The guard's records go in the evidence (`guard`), the builders'
+// prompt-cache use in each brick's `used.cache`, and the run's `costs` are recomputed on every
+// push. A run that needs a person sends `run_notice`, its `os` from [FakeExecution.notify] (the
+// fake never shows an OS notification: `shown` only says it would have).
 
 import 'dart:async';
 
@@ -36,6 +44,31 @@ Map<String, dynamic> _error(Object? req, String message, [String code = 'failed'
 };
 
 int _now() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+
+/// The kinds of `run_notice` the `notify` setting can pick (M11).
+const fakeNoticeKinds = [
+  'gate',
+  'review',
+  'approval',
+  'budget',
+  'blocked',
+  'paused',
+  'review_day',
+  'delivery',
+  'finished',
+  'failed',
+];
+
+/// What is wrong with a `notify` value (`on`, `off`, or kinds separated by commas), or null.
+String? fakeNotifyProblem(String? v) {
+  if (v == null || v == 'on' || v == 'off') return null;
+  final kinds = [for (final k in v.split(',')) k.trim()];
+  final bad = kinds.where((k) => !fakeNoticeKinds.contains(k)).toList();
+  if (kinds.isEmpty || bad.isNotEmpty) {
+    return '`notify` is on, off or kinds separated by commas (${fakeNoticeKinds.join(', ')}), not `${bad.isEmpty ? v : bad.first}`';
+  }
+  return null;
+}
 
 /// The commit the fake run branch starts at.
 const fakeRunBase = '4be1c2d9a0f1e2d3c4b5a6978877665544332211';
@@ -93,6 +126,21 @@ class FakeExecution {
   /// `[review] minutes_per_day`.
   int minutesPerDay = 90;
 
+  /// The tier each attempt runs in (M11): `host`, `container`, or `fallback`.
+  String tier = 'host';
+
+  /// The `notify` setting in force: `on`, `off`, or kinds separated by commas.
+  String notify = 'on';
+
+  /// Whether this computer could show an OS notification (the `notify` item's `os`): `available`,
+  /// `unavailable` (with [osReason]) or `off` (`NASAQ_NOTIFY=off`).
+  String os = 'available';
+  String? osReason;
+
+  /// In a waves run, 1.1.2.1's review doesn't fit today: the run waits for the next UTC day
+  /// (tool/fake_coordinator.dart).
+  bool reviewDay = false;
+
   /// The runs, newest first, as `run.yaml` has them.
   final runs = <Map<String, dynamic>>[];
 
@@ -107,6 +155,9 @@ class FakeExecution {
   final last = <String, Map<String, Object?>>{};
 
   final _bricks = _planBricks();
+
+  /// The guard's records of each brick in each run, by `run/brick` (the evidence's `guard`).
+  final _guards = <String, List<Map<String, dynamic>>>{};
   final _approvals = <String, Completer<String>>{};
   bool _running = false, _stop = false;
   int _sha = 0;
@@ -241,7 +292,9 @@ class FakeExecution {
         scheduleMicrotask(() => _begin(run, brick));
         return {'type': 'ok', 'req': req, 'run': run['id']};
       case 'get_run' || 'run_status':
-        return {'type': 'run', 'req': req, 'run': _runById(f['run'])};
+        final run = _runById(f['run']);
+        if (run != null) run['wait'] = waitOf(run);
+        return {'type': 'run', 'req': req, 'run': run};
       case 'list_runs':
         return {
           'type': 'runs',
@@ -620,7 +673,186 @@ class FakeExecution {
 
   void _pushRun(Map<String, dynamic> r, String change) {
     r['updated_unix'] = _now();
+    r['costs'] = costsOf(r);
+    r['wait'] = waitOf(r);
     emit({'type': 'run', 'change': change, 'run': r});
+  }
+
+  // ---- M11: the tier, notices and costs ----
+
+  /// What a `run_notice` of [kind] says of the OS notification, by [notify].
+  String notifyOs(String kind) {
+    if (notify == 'off' || os == 'off') return 'off';
+    if (os == 'unavailable') return 'unavailable';
+    if (notify == 'on') return 'shown';
+    return notify.split(',').map((k) => k.trim()).contains(kind) ? 'shown' : 'off';
+  }
+
+  /// A `run_notice` of [kind] for [brick] in run [run]; its `id` ends in [n] (the `live_seq` of
+  /// the message that caused it in a waves run, else the time), and [source] is that message's
+  /// type (by default the one that raises [kind]).
+  Map<String, dynamic> notice(
+    String run,
+    String? brick,
+    String kind,
+    String title,
+    String body, {
+    int? n,
+    String? source,
+  }) {
+    final os = notifyOs(kind);
+    final id = '$run:$kind:${brick ?? '-'}:${n ?? _now()}';
+    record('run.notice', {'id': id, 'run': run, 'brick': brick, 'kind': kind, 'os': os});
+    return {
+      'type': 'run_notice',
+      'id': id,
+      'source':
+          source ??
+          switch (kind) {
+            'gate' || 'review' => 'brick_gate',
+            'approval' => 'build_step',
+            'budget' => 'run_budget',
+            'blocked' => 'brick_state',
+            'delivery' => 'delivery',
+            _ => 'run',
+          },
+      'run': run,
+      'brick': brick,
+      'kind': kind,
+      'title': 'NASAQ · $title',
+      'body': body,
+      'unix': _now(),
+      'os': os,
+    };
+  }
+
+  /// [notice] in a waves run, caused by the live message [n].
+  Map<String, dynamic> noticeAt(int n, String run, String? brick, String kind, String title, String body) =>
+      notice(run, brick, kind, title, body, n: n);
+
+  /// What a run waits for (`wait`): a person, the next UTC day, or nothing.
+  static String? waitOf(Map<String, dynamic> r) =>
+      r['status'] != 'waiting' ? null : ((r['cycle'] as Map?)?['state'] == 'next_day' ? 'next_day' : 'person');
+
+  /// Where attempt [attempt] of [brick] runs, by [tier].
+  Map<String, dynamic> isolationOf(String brick, int attempt) {
+    final secrets = brick == '1.1.2.1' ? ['SUPABASE_KEY', 'SUPABASE_URL'] : const <String>[];
+    return switch (tier) {
+      'container' => {
+        'tier': 'container',
+        'wanted': 'container',
+        'engine': 'docker',
+        'image': 'mcr.microsoft.com/devcontainers/rust:1',
+        'workspace': '/workspace',
+        'egress': {
+          'wanted': 'allow',
+          'applied': 'none',
+          'allow': ['crates.io', 'static.crates.io'],
+          'reason': "docker can't filter by host name: the network is off; set egress = \"open\" to allow it",
+        },
+        'secrets': secrets,
+        'fallback': null,
+        'attempt': attempt,
+        'unix': _now(),
+      },
+      'fallback' => {
+        'tier': 'host',
+        'wanted': 'container',
+        'engine': null,
+        'image': null,
+        'workspace': null,
+        'egress': {
+          'wanted': 'allow',
+          'applied': 'open',
+          'allow': const <String>[],
+          'reason': "the host tier doesn't limit the network",
+        },
+        'secrets': const <String>[],
+        'fallback': 'no container runtime answers (docker, podman)',
+        'attempt': attempt,
+        'unix': _now(),
+      },
+      _ => {
+        'tier': 'host',
+        'wanted': 'host',
+        'engine': null,
+        'image': null,
+        'workspace': null,
+        'egress': {
+          'wanted': 'open',
+          'applied': 'open',
+          'allow': const <String>[],
+          'reason': "the host tier doesn't limit the network",
+        },
+        'secrets': const <String>[],
+        'fallback': null,
+        'attempt': attempt,
+        'unix': _now(),
+      },
+    };
+  }
+
+  /// Adds one call's prompt-cache use to [used]: [input] tokens, 80 % read from the cache.
+  static void addCache(Map<String, dynamic> used, int input, {int calls = 1}) {
+    if (input <= 0) return;
+    final c =
+        (used['cache'] as Map<String, dynamic>?) ??
+        <String, dynamic>{'input_tokens': 0, 'read_tokens': 0, 'write_tokens': 0, 'calls': 0};
+    c['input_tokens'] = (c['input_tokens'] as int) + input;
+    c['read_tokens'] = (c['read_tokens'] as int) + (input * 4) ~/ 5;
+    c['write_tokens'] = (c['write_tokens'] as int) + input ~/ 10;
+    c['calls'] = (c['calls'] as int) + calls;
+    used['cache'] = c;
+  }
+
+  /// The run's `costs`, as the engine recomputes them on every save.
+  static Map<String, dynamic> costsOf(Map<String, dynamic> r) {
+    var done = 0, input = 0, output = 0, cIn = 0, cRead = 0, cWrite = 0, calls = 0;
+    var doneUsd = 0.0;
+    var cached = false;
+    for (final b in (r['bricks'] as List).cast<Map<String, dynamic>>()) {
+      final used = b['used'] as Map<String, dynamic>;
+      input += used['input_tokens'] as int;
+      output += used['output_tokens'] as int;
+      if (used['cache'] case final Map c) {
+        cached = true;
+        cIn += c['input_tokens'] as int;
+        cRead += c['read_tokens'] as int;
+        cWrite += c['write_tokens'] as int;
+        calls += c['calls'] as int;
+      }
+      if (b['state'] == 'done' || (b['state'] == 'integrating' && b['verified'] == true)) {
+        done++;
+        doneUsd += (used['cost_usd'] as num).toDouble();
+      }
+    }
+    final total = (r['cost_usd'] as num).toDouble();
+    return {
+      'done_bricks': done,
+      'total_usd': _round(total),
+      'done_usd': _round(doneUsd),
+      'per_done_brick_usd': done == 0 ? null : _round(total / done),
+      'input_tokens': input,
+      'output_tokens': output,
+      if (cached) 'cache': {'input_tokens': cIn, 'read_tokens': cRead, 'write_tokens': cWrite, 'calls': calls},
+      if (cached && cIn > 0) 'cache_hit_ratio': double.parse((cRead / cIn).toStringAsFixed(4)),
+      'unpriced': r['unpriced'] == true,
+    };
+  }
+
+  /// A guard record for the evidence and its event.
+  void _guard(Map<String, dynamic> r, String brick, Map<String, dynamic> step) {
+    final b = _brickRun(r, brick);
+    _step(r, brick, step);
+    final list = _guards.putIfAbsent('${r['id']}/$brick', () => <Map<String, dynamic>>[]);
+    list.add({
+      'attempt': b['attempt'],
+      'guard': step['guard'],
+      'tool': step['tool'] ?? '',
+      'subject': step['subject'] ?? '',
+      'detail': step['detail'] ?? '',
+    });
+    record('brick.guard', {'run': r['id'], 'brick': brick, 'guard': step['guard'], 'tool': step['tool']});
   }
 
   void _move(Map<String, dynamic> r, String brick, String to, {String? reason}) {
@@ -652,6 +884,23 @@ class FakeExecution {
     // A single run's G4 opens before its `finished` message, which then carries the delivery.
     delivery.announce(r);
     _pushRun(r, 'finished');
+    final id = r['id'] as String;
+    if (status == 'done') {
+      emit(notice(id, null, 'finished', '$id is done', 'Every brick is merged into ${r['snapshot']['branch']}.'));
+      if (r['delivery'] is Map) {
+        emit(
+          notice(
+            id,
+            null,
+            'delivery',
+            '$id is ready to deliver',
+            'Merge it into ${r['snapshot']['target']} or open a pull request.',
+          ),
+        );
+      }
+    } else {
+      emit(notice(id, null, 'failed', '$id ended $status', 'The run ended $status: open it to see why.'));
+    }
   }
 
   Future<void> _begin(Map<String, dynamic> r, String brick) async {
@@ -680,6 +929,24 @@ class FakeExecution {
     record('gate.opened', {'gate': 'B', 'kind': g['gate'], 'run': r['id'], 'brick': brick});
     emit({'type': 'brick_gate', 'run': r['id'], 'brick': brick, 'gate': _gateJson(g)});
     _pushRun(r, 'waiting');
+    final title = '${_brickRun(r, brick)['title']}';
+    emit(
+      g['gate'] == 'review'
+          ? notice(
+              r['id'] as String,
+              brick,
+              'review',
+              '${r['id']} needs a review',
+              '$brick $title waits for your review.',
+            )
+          : notice(
+              r['id'] as String,
+              brick,
+              'gate',
+              '${r['id']} waits at a gate',
+              '$brick $title waits at ${g['gate']}.',
+            ),
+    );
   }
 
   Future<void> _pause() => Future<void>.delayed(stepDelay);
@@ -715,6 +982,7 @@ class FakeExecution {
     used['turns'] = (used['turns'] as int) + turns;
     used['input_tokens'] = (used['input_tokens'] as int) + turns * 4200;
     used['output_tokens'] = (used['output_tokens'] as int) + turns * 280;
+    addCache(used, turns * 4200, calls: turns);
     used['builder_usd'] = _round((used['builder_usd'] as num).toDouble() + builder);
     used['verifier_usd'] = _round((used['verifier_usd'] as num).toDouble() + verifier);
     used['cost_usd'] = _round((used['builder_usd'] as double) + (used['verifier_usd'] as double));
@@ -775,6 +1043,18 @@ class FakeExecution {
     final attempt = b['attempt'] as int;
     final started = _now();
     _move(r, brick, 'dispatched', reason: note);
+    final iso = isolationOf(brick, attempt);
+    b['isolation'] = iso;
+    emit({'type': 'brick_isolation', 'run': r['id'], 'brick': brick, 'attempt': attempt, 'isolation': iso});
+    record('brick.isolation', {
+      'run': r['id'],
+      'brick': brick,
+      'attempt': attempt,
+      'tier': iso['tier'],
+      'wanted': iso['wanted'],
+      'egress': (iso['egress'] as Map)['applied'],
+      'fallback': iso['fallback'],
+    });
     await _pause();
     _move(r, brick, 'building');
     final files = _diffFiles(brick, attempt);
@@ -798,7 +1078,23 @@ class FakeExecution {
         'subject': 'cargo add governor',
         'reason': 'runs a command',
       });
+      emit(
+        notice(
+          r['id'] as String,
+          brick,
+          'approval',
+          '$brick asks before a command',
+          'shell_run cargo add governor waits for your answer.',
+        ),
+      );
       final decision = await c.future;
+      _step(r, brick, {
+        'kind': 'approval_decided',
+        'id': id,
+        'tool': 'shell_run',
+        'subject': 'cargo add governor',
+        'decision': decision,
+      });
       _step(r, brick, {
         'kind': 'tool',
         'id': id,
@@ -826,6 +1122,30 @@ class FakeExecution {
       });
       _budget(r, brick, builder: 0.003, turns: 1);
       if (_stop) return _stopped(r, brick);
+    }
+    if (brick == '1.1.1.1' && attempt == 1) {
+      _guard(r, brick, {
+        'kind': 'guard',
+        'guard': 'denied',
+        'tool': 'shell_run',
+        'subject': 'rm -rf ../shared',
+        'detail': 'it deletes `../shared`, outside the workspace',
+      });
+    }
+    if (brick == '1.1.1.1' && attempt == 2) {
+      _step(r, brick, {
+        'kind': 'compacted',
+        'detail': 'cut 12 earlier parts (48210 characters): about 81000 → 40000 tokens',
+      });
+    }
+    if (brick == '1.2.1.1' && attempt == 2) {
+      _guard(r, brick, {
+        'kind': 'guard',
+        'guard': 'redacted',
+        'tool': 'fs_read',
+        'subject': 'config/mail.toml',
+        'detail': 'a key-shaped value was hidden from the model',
+      });
     }
     if (brick == '1.1.1.1' && attempt == 1) {
       _step(r, brick, {
@@ -953,6 +1273,7 @@ class FakeExecution {
         return null;
       case 'blocked':
         _move(r, brick, 'blocked', reason: reason);
+        emit(notice(r['id'] as String, brick, 'blocked', '$brick is blocked', reason ?? 'Its attempts are used up.'));
         _finishRun(r, 'blocked');
         return null;
       default:
@@ -1146,6 +1467,7 @@ class FakeExecution {
         'input_tokens': used['input_tokens'],
         'output_tokens': used['output_tokens'],
         'unpriced': false,
+        'cache': ?used['cache'],
       },
       'timings': {
         'build_secs': (built - started).clamp(1, 1 << 30),
@@ -1156,6 +1478,8 @@ class FakeExecution {
       },
       'attempts': attempts,
       'created_unix': verified,
+      'guard': [...?_guards['${r['id']}/$brick']],
+      'isolation': ?b['isolation'],
     };
     patches[brick] = [
       for (final f in files)

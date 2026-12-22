@@ -14,6 +14,7 @@ import 'intake_widgets.dart' show InlineNote;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show NodeStatusChip, PlanRiskChip;
 import 'run_delivery.dart';
+import 'run_hardening.dart';
 import 'run_review.dart';
 import 'run_reviews.dart';
 import 'run_waves.dart';
@@ -186,7 +187,8 @@ class _RunHeader extends StatelessWidget {
                   decoration: BoxDecoration(color: t.dot, shape: BoxShape.circle),
                 ),
               MonoText(run.id, size: 13, weight: FontWeight.w500),
-              RunStatusChip(run.status),
+              RunStatusChip(run.waitingForDay ? 'next_day' : run.status),
+              if (run.cycle case final c?) CycleChip(c),
               if (run.branch.isNotEmpty)
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -202,6 +204,8 @@ class _RunHeader extends StatelessWidget {
                 bg: t.raised,
                 fg: t.text,
               ),
+              if (costsLine(context, run.costs) case final line when line.isNotEmpty)
+                TagChip(line, key: const ValueKey('run-costs-line'), bg: t.raised, fg: t.textMuted),
               if (run.unpriced) TagChip(s.unpricedRunNote, bg: t.warningSoft, fg: t.warning),
               if (run.waved)
                 TagChip(
@@ -348,6 +352,15 @@ class _SideList extends StatelessWidget {
                     style: context.text.labelSmall?.copyWith(color: c.over ? t.warning : t.textMuted),
                   ),
                 ),
+              if (run != null && run.waitingForDay && run.cycle?.resumeUnix != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: NasaqSpace.s2),
+                  child: Text(
+                    s.queueNextDay(run.id, utcStamp(run.cycle!.resumeUnix!)),
+                    key: const ValueKey('side-next-day'),
+                    style: context.text.labelSmall?.copyWith(color: t.warning),
+                  ),
+                ),
               ReviewQueueList(
                 items: queue,
                 selected: m.selected == reviewQueueKey ? m.reviewing : null,
@@ -429,6 +442,9 @@ class _SideList extends StatelessWidget {
                       NodeStatusChip(b.state),
                       for (final g in b.gates)
                         if (g.status != 'pending') BrickGateChip(g),
+                      if (b.isolation case final iso? when iso.fellBack || iso.container) TierChip(iso),
+                      if (run.cycle?.held.contains(b.brick) ?? false)
+                        TagChip(s.heldForReviewTime, bg: t.warningSoft, fg: t.warning),
                     ],
                     detail: [
                       s.brickAttemptOf(b.attempt, b.maxAttempts),
@@ -518,6 +534,7 @@ class _BrickPanelState extends State<BrickPanel> {
     final branch = model.run?.brick(b.brick) != null ? model.run!.branch : '';
     final gap = const SizedBox(height: NasaqSpace.s3);
     final waved = (model.run?.waved ?? false) && model.run!.brick(b.brick) != null;
+    final isolation = b.isolation ?? live?.isolation ?? ev?.evidence?.isolation;
     return SingleChildScrollView(
       key: ValueKey('brick-panel-${b.brick}'),
       child: Column(
@@ -550,6 +567,7 @@ class _BrickPanelState extends State<BrickPanel> {
                       style: context.text.labelSmall?.copyWith(color: t.textMuted),
                     ),
                     for (final g in b.gates) BrickGateChip(g),
+                    if (isolation != null) TierChip(isolation),
                   ],
                 ),
                 const SizedBox(height: NasaqSpace.s1),
@@ -598,6 +616,16 @@ class _BrickPanelState extends State<BrickPanel> {
             ),
           ],
           for (final a in approvals) ...[gap, BuildApprovalCard(model: model, brick: b.brick, step: a)],
+          if (model.run?.cycle?.held.contains(b.brick) ?? false) ...[gap, NextDayCard(cycle: model.run!.cycle!)],
+          gap,
+          RunSection(
+            key: const ValueKey('isolation-card'),
+            title: s.isolationTitle,
+            tone: isolation?.fellBack ?? false ? t.warning : null,
+            child: isolation == null
+                ? Text(s.isolationNotYet, style: context.text.bodySmall?.copyWith(color: t.textMuted))
+                : IsolationView(isolation: isolation),
+          ),
           if (waved) ...[gap, WavesBrickSection(model: model, brick: b, onOpenPlan: widget.onOpenPlan)],
           gap,
           LayoutBuilder(

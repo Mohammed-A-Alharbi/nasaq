@@ -20,7 +20,18 @@ const DEFAULT_TIMEOUT: u64 = 120;
 const MAX_TIMEOUT: u64 = 600;
 const MAX_OUTPUT_CHARS: usize = 30_000;
 
-pub struct Run;
+/// `shell_run`. In the container tier its commands run in the brick's container
+/// ([`crate::sandbox`]); `inside` names that container for the model.
+#[derive(Default)]
+pub struct Run {
+    inside: Option<String>,
+}
+
+/// `shell_run` for a builder on the container tier: its description says commands run with `sh` in
+/// the brick's Linux container (`what`, such as the image).
+pub fn container_shell(what: &str) -> Box<dyn Tool> {
+    Box::new(Run { inside: Some(what.to_string()) })
+}
 
 /// The name of the shell commands run in: `PowerShell`, `bash` or `sh`.
 pub fn shell_name() -> &'static str {
@@ -38,6 +49,29 @@ async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
 
 impl Tool for Run {
     fn spec(&self) -> ToolSpec {
+        if let Some(what) = &self.inside {
+            return ToolSpec {
+                name: "shell_run".into(),
+                description: format!(
+                    "Run an sh command in this brick's Linux container ({what}) and return its output and exit \
+                     code. The workspace is /workspace there, the only project folder inside; other paths are \
+                     the container's own and are thrown away after each command. Git isn't available inside: \
+                     NASAQ commits your work. Use it for builds, tests and other CLI tools; use the fs_* and \
+                     search_* tools for reading, searching and editing files. Commands are non-interactive and \
+                     stopped at the timeout."
+                ),
+                input_schema: json!({
+                    "type": "object",
+                    "properties": {
+                        "command": { "type": "string", "description": "The sh command line" },
+                        "cwd": { "type": "string", "description": "Working folder, relative to the workspace root" },
+                        "timeout_secs": { "type": "integer", "minimum": 1, "maximum": MAX_TIMEOUT,
+                                          "description": format!("Default {DEFAULT_TIMEOUT}") }
+                    },
+                    "required": ["command"]
+                }),
+            };
+        }
         let shell = shell_name();
         let guard = if process::write_guard_support() == WriteGuardStatus::Enforced {
             " Writes outside the workspace, the temp folder and per-user tool caches are refused \
@@ -102,6 +136,9 @@ impl Tool for Run {
                 None => ctx.root().to_path_buf(),
             };
             let timeout = args["timeout_secs"].as_u64().unwrap_or(DEFAULT_TIMEOUT).clamp(1, MAX_TIMEOUT);
+            if let Some(sb) = ctx.sandbox() {
+                return in_container(sb, script, &cwd, timeout, ctx).await;
+            }
 
             let shell = Shell::detect();
             let mut cmd = shell.command(script);
@@ -182,6 +219,51 @@ impl Tool for Run {
     }
 }
 
+/// `script` in the brick's container (the container tier, ADR 0028), with the host's output format.
+async fn in_container(
+    sb: &crate::sandbox::Sandbox,
+    script: &str,
+    cwd: &std::path::Path,
+    timeout: u64,
+    ctx: &ToolContext,
+) -> ToolOutput {
+    let rel = ctx.display(cwd);
+    let rel = if rel == "." { String::new() } else { rel };
+    let started = Instant::now();
+    let out = sb.exec(script, &rel, Duration::from_secs(timeout)).await;
+    if let Some(e) = &out.error {
+        return ToolOutput::err(format!("the command couldn't run in the container: {e}"));
+    }
+    if out.timed_out {
+        return ToolOutput::err(format!(
+            "timed out after {timeout}s; the container was removed with everything in it. For slow builds, \
+             raise timeout_secs."
+        ));
+    }
+    let mut body = String::new();
+    if !out.stdout.trim().is_empty() {
+        body.push_str(out.stdout.trim_end());
+        body.push('\n');
+    }
+    if !out.stderr.trim().is_empty() {
+        body.push_str("[stderr]\n");
+        body.push_str(out.stderr.trim_end());
+        body.push('\n');
+    }
+    if body.is_empty() {
+        body.push_str("(no output)\n");
+    }
+    let mut body = truncate_middle(&body, MAX_OUTPUT_CHARS);
+    for path in printed_files(script, cwd, &body) {
+        if let Ok(real) = ctx.resolve(&path.to_string_lossy()) {
+            ctx.mark_seen(&real);
+        }
+    }
+    let code_str = out.code.map_or("killed".to_string(), |c| c.to_string());
+    body.push_str(&format!("[exit code {code_str}, {:.1}s, in the container]", started.elapsed().as_secs_f32()));
+    ToolOutput { content: body, is_error: out.code != Some(0), images: Vec::new() }
+}
+
 /// Most bytes a file may have to count as read from shell output.
 const PRINTED_MAX: u64 = 64 * 1024;
 
@@ -241,7 +323,7 @@ mod tests {
         let ctx = ToolContext::new(dir.path()).unwrap();
         let write = || crate::fs::Write.execute(json!({"path": "stub.py", "content": "x = 1\n"}), &ctx);
         // `cat` is Get-Content in PowerShell and itself in sh.
-        let out = Run.execute(json!({ "command": "cat stub.py" }), &ctx).await;
+        let out = Run::default().execute(json!({ "command": "cat stub.py" }), &ctx).await;
         assert!(!out.is_error, "{}", out.content);
         let out = write().await;
         assert!(!out.is_error, "{}", out.content);
@@ -264,15 +346,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn on_the_container_tier_commands_go_to_the_container_not_the_host() {
+        use crate::sandbox::{BoxOutput, BoxSpec, FakeRuntime, Sandbox};
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        let fake = std::sync::Arc::new(FakeRuntime::default());
+        *fake.answer.lock().unwrap() =
+            Some(BoxOutput { code: Some(2), stdout: "inside\n".into(), ..BoxOutput::default() });
+        let spec = BoxSpec {
+            engine: "docker".into(),
+            image: "alpine:3.20".into(),
+            project: "p".into(),
+            run: "RUN-0001".into(),
+            brick: "1.1.1.1".into(),
+            mount: dir.path().to_path_buf(),
+            cache: None,
+            network: false,
+            user: None,
+            secrets: Vec::new(),
+        };
+        let ctx = ToolContext::new(dir.path()).unwrap().with_sandbox(Sandbox::new(fake.clone(), spec));
+        let out = Run::default()
+            .execute(json!({ "command": "echo made > made.txt", "cwd": "src", "timeout_secs": 7 }), &ctx)
+            .await;
+        assert!(
+            out.is_error && out.content.contains("inside") && out.content.contains("[exit code 2"),
+            "{}",
+            out.content
+        );
+        assert!(!dir.path().join("src/made.txt").exists(), "nothing ran on the host");
+        let seen = fake.seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!((seen[0].1.cwd.as_str(), seen[0].1.timeout.as_secs()), ("src", 7));
+        let spec = container_shell("alpine:3.20").spec();
+        assert!(spec.description.contains("/workspace") && spec.description.contains("Git isn't available"));
+    }
+
+    #[tokio::test]
     async fn runs_and_reports_exit_code() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ToolContext::new(dir.path()).unwrap();
-        let out = Run.execute(json!({"command": "echo hello"}), &ctx).await;
+        let out = Run::default().execute(json!({"command": "echo hello"}), &ctx).await;
         assert!(!out.is_error, "{}", out.content);
         assert!(out.content.contains("hello"));
         assert!(out.content.contains("[exit code 0"));
 
-        let out = Run.execute(json!({"command": "exit 3"}), &ctx).await;
+        let out = Run::default().execute(json!({"command": "exit 3"}), &ctx).await;
         assert!(out.is_error);
         assert!(out.content.contains("[exit code 3"), "{}", out.content);
     }
@@ -320,7 +439,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ToolContext::new(dir.path()).unwrap();
         let cmd = if powershell() { "Start-Sleep -Seconds 5" } else { "sleep 5" };
-        let out = Run.execute(json!({"command": cmd, "timeout_secs": 1}), &ctx).await;
+        let out = Run::default().execute(json!({"command": cmd, "timeout_secs": 1}), &ctx).await;
         assert!(out.is_error && out.content.contains("timed out"));
     }
 
@@ -328,7 +447,7 @@ mod tests {
     async fn timeout_stops_the_whole_tree() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ToolContext::new(dir.path()).unwrap();
-        let out = Run.execute(json!({"command": grandchild(true), "timeout_secs": 5}), &ctx).await;
+        let out = Run::default().execute(json!({"command": grandchild(true), "timeout_secs": 5}), &ctx).await;
         assert!(out.is_error && out.content.contains("timed out"), "{}", out.content);
         let pid = read_pid(dir.path()).await;
         assert!(gone_soon(pid).await, "grandchild {pid} survived the timeout");
@@ -339,7 +458,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ToolContext::new(dir.path()).unwrap();
         let started = Instant::now();
-        let out = Run.execute(json!({"command": grandchild(false), "timeout_secs": 60}), &ctx).await;
+        let out = Run::default().execute(json!({"command": grandchild(false), "timeout_secs": 60}), &ctx).await;
         assert!(!out.is_error, "{}", out.content);
         assert!(started.elapsed() < Duration::from_secs(30), "waited for the background process");
         let pid = read_pid(dir.path()).await;
@@ -350,7 +469,8 @@ mod tests {
     async fn stopping_the_request_stops_the_whole_tree() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = ToolContext::new(dir.path()).unwrap();
-        let run = Run.execute(json!({"command": grandchild(true), "timeout_secs": 60}), &ctx);
+        let tool = Run::default();
+        let run = tool.execute(json!({"command": grandchild(true), "timeout_secs": 60}), &ctx);
         // The agent stops a running tool by dropping its future (Ctrl+C, or a stop from a front end).
         let pid = tokio::select! {
             out = run => panic!("finished early: {}", out.content),

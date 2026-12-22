@@ -9,6 +9,7 @@ fn nasaq(home: &std::path::Path, cwd: &std::path::Path, args: &[&str]) -> (bool,
         .args(args)
         .current_dir(cwd)
         .env("NASAQ_DATA", home.join("data"))
+        .env("NASAQ_NOTIFY", "off")
         .env("NASAQ_CONFIG", home.join("config.json"))
         .env_remove("NASAQ_HIRAF")
         .stdin(Stdio::null())

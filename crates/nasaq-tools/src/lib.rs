@@ -6,6 +6,7 @@
 pub mod capability;
 mod fs;
 mod image;
+pub mod sandbox;
 pub mod scope;
 mod search;
 pub mod secrets;
@@ -25,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 pub use capability::{Broker, CapabilityTool, McpReply, MethodResult, ModelCall, ModelReply, run_one};
 pub use scope::{PROTECTED, TouchSet, protected};
-pub use shell::shell_name;
+pub use shell::{container_shell, shell_name};
 pub use skill::skills_prompt;
 pub use todo::{Todo, TodoStatus, render as render_todos};
 
@@ -74,6 +75,8 @@ pub struct ToolContext {
     /// Command patterns of a person's allow rules that name `git push`; a plain push they match
     /// passes the command guard (`nasaq_policy::guard::command_must_ask_allowing`).
     pub(crate) push_rules: Vec<String>,
+    /// The container tier (ADR 0028): `shell_run` runs its commands here instead of on the host.
+    sandbox: Option<sandbox::Sandbox>,
 }
 
 impl ToolContext {
@@ -91,6 +94,7 @@ impl ToolContext {
             known: std::sync::OnceLock::new(),
             clean_env: false,
             push_rules: Vec::new(),
+            sandbox: None,
         })
     }
 
@@ -99,6 +103,17 @@ impl ToolContext {
     pub fn with_clean_env(mut self) -> Self {
         self.clean_env = true;
         self
+    }
+
+    /// Run `shell_run` commands in `sandbox` (the container tier) instead of on the host.
+    pub fn with_sandbox(mut self, sandbox: sandbox::Sandbox) -> Self {
+        self.sandbox = Some(sandbox);
+        self
+    }
+
+    /// The container commands run in, when the brick runs on the container tier.
+    pub fn sandbox(&self) -> Option<&sandbox::Sandbox> {
+        self.sandbox.as_ref()
     }
 
     /// Let a plain `git push` that one of `patterns` matches pass the command guard
@@ -301,7 +316,7 @@ impl ToolRegistry {
             Box::new(image::View),
             Box::new(search::Glob),
             Box::new(search::Grep),
-            Box::new(shell::Run),
+            Box::new(shell::Run::default()),
             Box::new(skill::Read),
             Box::new(source::Read),
             Box::new(source::Search),
