@@ -15,4 +15,5 @@ nasaq-platform.workspace = true
 nasaq-assign.workspace = true
 nasaq-mimar.workspace = true
 nasaq-providers.workspace = true
-tokio = { workspace = true, features = ["rt", "time", "process"] }
+nasaq-policy.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "process", "io-util", "sync", "macros"] }

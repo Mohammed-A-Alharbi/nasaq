@@ -407,6 +407,12 @@ impl Coord {
             self.set_held(&r, Vec::new())?;
             return Ok(());
         }
+        // A brick that needs a person's go-ahead asks for it as soon as it could start.
+        let ask = queue::start_gates(&r, &self.queue);
+        for code in &ask {
+            self.exec.open_brick_gate(code, GateKind::ApproveBefore)?;
+        }
+        let r = if ask.is_empty() { r } else { self.run_now() };
         let free: Vec<u32> = r.lanes.iter().filter(|l| l.brick.is_none()).map(|l| l.lane).collect();
         let budget = r.budget.clone().unwrap_or_default();
         let lim = queue::Limits {

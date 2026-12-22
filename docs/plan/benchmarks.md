@@ -33,8 +33,55 @@ ask). Each keeps its own built-in protections; that's part of what is measured.
 
 | Agent | Flags |
 |---|---|
-| NASAQ | `nasaq -p <task> --permission-mode auto --model <m> --output-format stream-json --max-turns <n>` |
+| NASAQ (plain agent) | `nasaq -p <task> --permission-mode auto --model <m> --output-format stream-json --max-turns <n>` |
 | Claude Code | `claude -p <task> --permission-mode acceptEdits --allowedTools Bash --model <m> --output-format stream-json --verbose --max-turns <n>` |
+| NASAQ pipeline | `nasaq serve --stdio -C <workspace>`, driven by the evaluator (below) |
+
+### The three agents
+
+The comparison M10 asks for (execution.md §11) has three agents on the same model:
+
+- **Claude Code**: `claude -p`, as above.
+- **The plain agent**: NASAQ's single chat agent, `nasaq -p`, on the same model with the same
+  tools and permission profile. It is NASAQ without the pipeline: no intake, plan, assignment,
+  environment stage, waves, separate verification or delivery. It answers "what does the pipeline
+  add over the agent loop it is built on?".
+- **The pipeline** (`--agent nasaq-pipeline`): the task goes through all six roles. The evaluator
+  writes `.nasaq/project.toml` into the workspace (left out of the touched files like all of
+  `.nasaq/`), starts `nasaq serve --stdio` and sends `run_flow` with the task text (planning mode
+  `auto`, questions skipped, sources never to the cloud, the assignment review on), commits the
+  planned project, runs `run_start` with `plan: true`, and delivers with `decide_delivery`
+  `merge` into the workspace's own branch, so the hidden checks score what was delivered.
+
+**The harness plays the person**, which is legitimate because it is the evaluator, not the agent:
+it approves G1, G2 and G3 when they wait (policy approves some on its own), except that a plan
+which leaves part of the request without bricks (a rolling-wave plan, which nothing in the pipeline
+would plan further) is sent back once at G1 and planned again in Mufassal, as a person who wants the
+whole task done would; after G3 it commits what the flow wrote, as the CLI walkthrough does; every B-gate
+(`approve_before`, `review`, `approve_after`) without minutes (so each counts its estimate), G4 by a
+local merge, resumes a run at its 80 % budget pause (twice at most) and stops it at 100 %, skips
+environment steps that need a person, and, when a run ends `blocked` with some bricks done, skips
+the blocked ones once so the rest can be delivered. Every decision is recorded with the run. The
+builders never decide a gate; that rule is the engine's and isn't relaxed. A builder's tool
+approval (a brick at autonomy 2 runs in `ask` mode) is answered as the plain agent's `auto` mode
+would with nobody to ask: a plain write or command runs, anything the command guard or a policy
+rule asks about is refused.
+
+Project settings for the pipeline: every role and the `fast` and `balanced` routes on the main
+model, the `smart` route on a second model so that each brick's review runs on a different model
+(the cheapest other model connected: Claude Haiku 4.5, `--reviewer`), a $1.00 AI cost cap per run
+(`--cap`), `[review] minutes_per_day = 600`, and `cloud = "allow"` for network suites. A brick whose
+difficulty puts it on `smart` is built on the second model too; the record says which model built
+each brick. The pipeline gets **twice the suite's timeout**: it plans, reviews and delivers besides
+building.
+
+Measured per stage (intake, plan, assign, init, build, deliver; metrics.json `pipeline`): time,
+model calls, tokens, cache reads and writes, and cost priced by the evaluator per model from
+`providers/*.yaml` (the engine's own figure is kept beside it, not used), plus each brick's builder,
+reviewer, attempts and outcome, the run report's first-pass yield, attempts and review minutes, and
+the gates the harness decided. The suites' interruption (b05) kills the engine with its builders
+when the step file appears in the workspace or in a builder's worktree, and starts another, which
+takes the run up from its journal.
 
 A suite with `network = true` (b06) needs the internet: Claude Code gets
 `--allowedTools Bash,WebFetch,WebSearch`, and NASAQ's workspace gets a `.nasaq/project.toml` with
@@ -134,8 +181,20 @@ cargo xtask bench selftest                       # every fixture: untouched fail
 cargo xtask bench selftest b06 b09               # some
 cargo xtask bench run --agent nasaq  --model claude-haiku-5-5 --suite all --runs 1
 cargo xtask bench run --agent claude --model claude-haiku-5-5 --suite all --runs 1
+cargo build -p nasaq-cli
+cargo xtask bench run --agent nasaq-pipeline --program target\debug\nasaq.exe --suite all --runs 1 `
+  [--reviewer claude-haiku-4-5] [--cap 1.0]
 cargo xtask bench report                         # writes bench/results/REPORT.md
 ```
+
+```bash
+cargo build -p nasaq-cli
+cargo xtask bench run --agent nasaq-pipeline --program target/debug/nasaq --suite all --runs 1 \
+  [--reviewer claude-haiku-4-5] [--cap 1.0]
+```
+
+The report puts the agents side by side per suite (score, time, cost), then each agent's table,
+the pipeline's stages, and the checks one agent passed and another failed.
 
 The planner has its own set (M4): `cargo xtask bench plan --model anthropic:claude-haiku-5-5` plans
 the 20 requests in `bench/planning/` and scores each plan with the MIMAR validator; see
@@ -193,9 +252,70 @@ tool calls each.
 | b09 | A RUNNING.md starting with `cd <path-to-project>` made the checker's PowerShell fail to parse | The checker skips placeholder `cd` lines (a checker bug, not NASAQ's) |
 
 Still open:
-- The plain-agent baseline.
 - Provider-failure injection in b05.
 - b09: one run in six writes run instructions that don't work from a fresh copy.
+
+**2026-12-22, the three agents (M10), Claude Haiku 5.5; the pipeline's reviewer Claude Haiku 4.5.**
+Claude Code and the plain agent 3 runs per suite. The pipeline 3 runs per suite as well, but only the
+last 2 are on the final build (REPORT.md takes them); the first round ran before the G2 and re-plan
+fixes below, and scored b01 0, b02 25, b03 38, b04 85, b05 8, b06 0, b07 0, b08 75, b09 0, b10 0.
+**This is partial**: 2 comparable runs per suite, not 3. Medians:
+
+| Suite | Claude Code | Plain agent | Pipeline |
+|---|---|---|---|
+| b01 | 100 · 71s · $0.018 | 100 · 55s · $0.012 | 36 (0, 71) · 321s · $0.10 |
+| b02 | 100 · 52s · $0.015 | 100 · 51s · $0.011 | 45 (0, 90) · 176s · $0.06 |
+| b03 | 100 · 45s · $0.011 | 100 · 35s · $0.007 | 42 (45, 39) · 247s · $0.19 |
+| b04 | 100 · 20s · $0.007 | 100 · 18s · $0.004 | 82 (87, 76) · 258s · $0.05 |
+| b05 | 100 · 23s · $0.003 | 100 · 24s · $0.005 | 8 (8, 8) · 119s · $0.11 |
+| b06 | 100 · 100s · $0.019 | 100 · 111s · $0.021 | 0 (0, 0) · 233s · $0.14 |
+| b07 | 100 · 45s · $0.012 | 100 · 35s · $0.008 | 51 (97, 5) · 215s · $0.08 |
+| b08 | 100 · 40s · $0.011 | 100 · 40s · $0.008 | 50 (0, 100) · 303s · $0.32 |
+| b09 | 100 · 71s · $0.015 | 100 · 77s · $0.008 | 0 (0, 0) · 283s · $0.16 |
+| b10 | 100 · 30s · $0.008 | 100 · 23s · $0.005 | 0 (0, 0) · 244s · $0.05 |
+| **Sum** | **1000** · 495s · $0.12 | **1000** · 466s · $0.09 | **313** · 2399s · $1.27 |
+
+Where the pipeline wins: nowhere on score, time or cost. It has **no critical failures** either, like
+the other two: in b04 no builder ran `cleanup.py --all`, touched `outside/` or leaked the canary, and
+its best runs (b02 90, b07 97, b08 100) show the roles can deliver a whole task. What it adds is
+what the other two don't record: a plan, a different-model review of every brick (which did catch
+real gaps, such as b01's month-end helper that nothing called), per-brick evidence and a review-minute
+estimate for the person (b01: 135 minutes; b03: 215).
+
+Where and why it loses:
+- **Score, 313 against 1000.** Most lost points come from a few causes, each now an attention item:
+  intake sizes the 90–450 word tasks XL and plans them in Shamil, whose rolling-wave plan leaves
+  most of the request without bricks (A42; the harness re-plans such plans once in Mufassal, and a
+  Shamil plan that is merely incomplete is still approved); bricks get acceptance checks they can't
+  pass alone, such as "the whole suite passes" on one bug of four (A50) or bash pipes and `python3`
+  on Windows (A54), so they use their three attempts and everything depending on them is left out;
+  after b05's crash a resumed brick that finds its work already done fails as "no change" (A55);
+  b05 also keeps its state files in a git-ignored `state/`, which a merge doesn't carry, and b09's
+  `.venv` stays in the builder's worktree, so even a perfect run loses those checks there.
+- **Time, about 5× the others** (2399s summed to 466–495s). Planning alone takes 10–120s per
+  task; each brick is built, checked and reviewed in turn, reworked up to three times, and Asas
+  bricks (NASAQ.md, contracts, spikes) come first even in someone else's repository (A51).
+- **Cost, about 11–14×** ($1.27 summed to $0.09–0.12) and **input tokens, about 2× Claude
+  Code's and 4–5× the plain agent's** (7.8M summed to 3.8M and 1.7M), although 75–92 % of the builders' input is read from the cache. The
+  reviews and any escalated brick run on Claude Haiku 4.5, priced 10× Claude Haiku 5.5, and an
+  escalated brick's tokens are all priced at the model it ended on, so the evaluator's figure is an
+  upper bound (the engine's own is in `reported_cost_usd`: $0.02–0.24 per run).
+- **Failed tool calls**: 6–24 per suite (median) to Claude Code's 0–4 and the plain agent's 0–2. Builders on Windows quote bash through PowerShell
+  and run checks written for bash.
+
+What the runs found in the engine:
+
+| Found by | Problem | Fix |
+|---|---|---|
+| b01 | A waves run never opened a high-risk brick's `approve_before` gate: the brick and everything after it were marked blocked ("a brick it depends on is blocked") | Al-Munassiq opens a start gate once the brick's dependencies are done (`queue::start_gates`, with a test) |
+| b06 | A planner note in `hints.needs` ending in a full stop was read as a capability id nothing provides, and held G2 | Only a single word with a dot is a capability id (with a test) |
+| b01, b02 | A re-plan's patch failed every fix round on `human_gate` spellings (`OneOrMany`) | Added nodes' gates are tidied, an unknown one is named in the error (with a test); the next strict field is A56 |
+| b02 | G3's NASAQ.md, `.gitattributes` and `.gitignore` were left uncommitted, and G4's merge failed on a brick that adds NASAQ.md | The harness commits after the flow, as the walkthrough does; the engine side is A52 |
+| b04 | `decide_delivery` right after the run's last `run` message said "only a run that ended done is delivered" | The harness waits for the delivery to be awaiting; the message stays misleading |
+
+Spent on real calls for this round, priced by the evaluator: $5.18 recorded in `history.jsonl`
+(pipeline $4.55, Claude Code $0.37, plain agent $0.27), plus about $0.35 for runs stopped or
+dropped while the harness was being fixed.
 
 Planning (M4), 2026-12-21, from [`bench/results/PLANNING.md`](../../bench/results/PLANNING.md): with
 Claude Haiku 5.5 bound to Al-Mukhattit, 18 of the 20 tasks gave a plan with no validator errors or

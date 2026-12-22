@@ -1,7 +1,9 @@
 # bench
 
-The NASAQ benchmark fixtures, run by `cargo xtask bench` against NASAQ and Claude Code with
-the same model and scored by deterministic hidden checks. The contract (layout, `check.py`
+The NASAQ benchmark fixtures, run by `cargo xtask bench` against Claude Code (`--agent claude`),
+NASAQ's plain agent (`--agent nasaq`, `nasaq -p`) and NASAQ's whole pipeline (`--agent
+nasaq-pipeline`, intake to G4 over `nasaq serve --stdio`, with the evaluator deciding the gates) on
+the same model, and scored by deterministic hidden checks. The contract (layout, `check.py`
 arguments and output, categories and weights) is [docs/plan/benchmarks.md](../docs/plan/benchmarks.md);
 the decision is [ADR 0015](../docs/adr/0015-benchmark-harness.md).
 

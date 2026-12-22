@@ -156,8 +156,9 @@ pub fn matched(brick: &Node, cat: &Catalog) -> Matched {
             m.services.insert(need.clone());
             m.reasons.push(format!("{why}: service for Stage 3"));
         } else if need == "image" && m.use_capability(cat, "image.create", &why) {
-        } else if need.contains('.') || starter_for(&need).is_some() {
-            // A capability id, or a Hirfa NASAQ ships: nothing installed provides it.
+        } else if need.contains('.') && !need.contains(char::is_whitespace) || starter_for(&need).is_some() {
+            // A capability id (one word, like `image.create`), or a Hirfa NASAQ ships: nothing
+            // installed provides it. A sentence that ends in a full stop is a note, not an id.
             let mut actions: Vec<Action> = starter_for(&need).map(install_action).into_iter().collect();
             actions.push(human_action(code));
             m.unassignable.push(Unassignable {
@@ -319,6 +320,20 @@ mod tests {
         assert_eq!(u.problem, Problem::Capability);
         assert_eq!(u.actions[0].hirfa.as_deref(), Some("images"));
         assert_eq!(u.actions[1].kind, ActionKind::MarkHuman);
+        assert!(m.reasons.iter().any(|r| r.contains("left to the agent")));
+    }
+
+    #[test]
+    fn a_sentence_in_needs_is_a_note_not_a_capability() {
+        // From benchmark b06: a planner wrote a rule into `hints.needs`, and its full stop made
+        // it look like a capability id nothing provides, which held G2.
+        let mut b = brick("1.1.1.4", &["docs/findings.md"]);
+        b.hints = Some(Hints {
+            needs: vec!["Spike B3 findings must be approved before implementation.".into()],
+            suggested_role: None,
+        });
+        let m = matched(&b, &catalog());
+        assert!(m.unassignable.is_empty(), "{:?}", m.unassignable);
         assert!(m.reasons.iter().any(|r| r.contains("left to the agent")));
     }
 

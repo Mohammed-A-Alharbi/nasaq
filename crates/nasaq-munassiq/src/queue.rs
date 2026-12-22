@@ -200,6 +200,23 @@ pub fn check(run: &Run, q: &Queue, lim: &Limits, code: &str) -> Result<(), Hold>
     Ok(())
 }
 
+/// Bricks whose `approve_before` gate should open now: ready, every dependency done, and the
+/// gate not opened yet. Without this a waves run never asks and leaves them stuck.
+pub fn start_gates(run: &Run, q: &Queue) -> Vec<String> {
+    q.items
+        .iter()
+        .filter(|item| {
+            run.brick(&item.code).is_some_and(|b| {
+                b.state == BrickState::Ready
+                    && b.gate(GateKind::ApproveBefore)
+                        .is_some_and(|g| matches!(g.status, GateStatus::Pending | GateStatus::SentBack))
+                    && !item.depends_on.iter().any(|d| run.brick(d).is_some_and(|x| x.state != BrickState::Done))
+            })
+        })
+        .map(|item| item.code.clone())
+        .collect()
+}
+
 /// The bricks to start now, at most `lim.free_lanes`, in queue order; and the bricks held only
 /// by review capacity. Bricks picked together never overlap each other either.
 pub fn next(run: &Run, q: &Queue, lim: &Limits) -> (Vec<String>, Vec<String>) {
@@ -335,6 +352,31 @@ mod tests {
             decisions: vec![],
         });
         assert_eq!(check(&run, &q, &lim(3), "1.1"), Err(Hold::Gate));
+    }
+
+    #[test]
+    fn a_start_gate_opens_once_its_dependencies_are_done() {
+        let (mut run, nodes) = setup(
+            &[node("1.1", &["a"], &[]), node("1.2", &["b"], &["1.1"]), node("1.3", &["c"], &[])],
+            &[&["1.1", "1.2", "1.3"]],
+        );
+        for code in ["1.2", "1.3"] {
+            run.brick_mut(code).unwrap().gates.push(Gate {
+                gate: GateKind::ApproveBefore,
+                status: GateStatus::Pending,
+                source: GateSource::Risk,
+                reason: None,
+                opened_unix: None,
+                decisions: vec![],
+            });
+        }
+        let q = Queue::build(&run, &nodes);
+        assert_eq!(start_gates(&run, &q), ["1.3"], "1.2 waits for 1.1 first");
+        assert_eq!(next(&run, &q, &lim(3)).0, ["1.1"], "a pending start gate holds the brick");
+        run.brick_mut("1.1").unwrap().state = BrickState::Done;
+        assert_eq!(start_gates(&run, &q), ["1.2", "1.3"]);
+        run.brick_mut("1.3").unwrap().gates[0].status = GateStatus::Awaiting;
+        assert_eq!(start_gates(&run, &q), ["1.2"], "an open gate isn't opened again");
     }
 
     #[test]

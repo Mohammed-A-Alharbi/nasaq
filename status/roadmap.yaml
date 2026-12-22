@@ -207,7 +207,7 @@ milestones:
       - { title: "approve_after gates and the review queue with review-minute accounting", status: done }
       - { title: "Run report and metrics write-back; Al-Muwazzi routes by past results", status: done }
       - { title: "Meter the planner's send-back call against the run budget (A30)", status: done }
-      - { title: "Benchmarks b01-b10 through the whole pipeline", status: todo }
+      - { title: "Benchmarks b01-b10 through the whole pipeline", status: in_progress, note: "cargo xtask bench --agent nasaq-pipeline built and run on all ten suites against Claude Code and the plain agent (Claude Haiku 5.5): 313 / 1000 to 1000 / 1000 for both, no critical failures, about 5x the time and 11-14x the cost; partial: 2 runs per suite on the final build; the causes are A42-A49" }
       - { title: "Hub, landing page and docs: all six roles available", status: done, note: "Hub Roles with gates and commands; the landing page player runs intake to G4 with a step per role and gate, each marked by its roadmap item; CLI README walkthrough from task to pull request" }
 
   - id: M11

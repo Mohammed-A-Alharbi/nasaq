@@ -113,8 +113,48 @@ fn supersede_all(n: &mut Node) {
 }
 
 /// Gives `node` (JSON, maybe without ids) code `code`, and its children the next codes under it.
+/// The gate names a model writes in other spellings (`approve-before`, `"approve_before + review"`,
+/// `null`), in the form `Gates` reads; a name that is no gate is an error the fix round can act on.
+fn tidy_gates(obj: &mut Map<String, Value>, code: &str) -> Result<(), String> {
+    let names: Vec<String> = match obj.get("human_gate") {
+        None => return Ok(()),
+        Some(Value::Null) => {
+            obj.remove("human_gate");
+            return Ok(());
+        }
+        Some(Value::String(s)) => s.split(['+', ',', '&']).map(str::to_string).collect(),
+        Some(Value::Array(a)) => a.iter().map(|v| v.as_str().unwrap_or("?").to_string()).collect(),
+        Some(other) => return Err(format!("{code}: human_gate {other} isn't a gate name or a list of them")),
+    };
+    let mut gates = Vec::new();
+    for raw in names {
+        let name = raw.trim().to_lowercase().replace(['-', ' '], "_");
+        if name.is_empty() {
+            continue;
+        }
+        if !["none", "review", "approve_before", "approve_after"].contains(&name.as_str()) {
+            return Err(format!(
+                "{code}: human_gate `{}` isn't a gate: use none, review, approve_before or approve_after",
+                raw.trim()
+            ));
+        }
+        if !gates.contains(&name) {
+            gates.push(name);
+        }
+    }
+    if gates.len() > 1 {
+        gates.retain(|g| g != "none");
+    }
+    match gates.len() {
+        0 => obj.remove("human_gate"),
+        _ => obj.insert("human_gate".into(), Value::Array(gates.into_iter().map(Value::String).collect())),
+    };
+    Ok(())
+}
+
 fn assign(node: &mut Value, code: &str, used: &mut BTreeSet<String>) -> Result<(), String> {
     let obj = node.as_object_mut().ok_or("`node` must be an object")?;
+    tidy_gates(obj, code)?;
     obj.insert("id".into(), Value::String(code.to_string()));
     used.insert(code.to_string());
     if let Some(Value::Array(children)) = obj.get_mut("children") {
@@ -342,6 +382,28 @@ mod tests {
             &BTreeSet::new(),
         );
         assert!(err.unwrap_err().to_string().contains("exists already"));
+    }
+
+    #[test]
+    fn added_bricks_take_gates_in_the_spellings_models_write() {
+        // From benchmark b01/b02 re-plans: a gate spelled another way failed every fix round with
+        // "data did not match any variant of untagged enum OneOrMany".
+        let with = |gate: Value| {
+            let mut b = brick_json("Lockout notice");
+            b["human_gate"] = gate;
+            apply(&plan(), &patch(json!([{ "op": "add", "parent": "1.1.1", "ref": "a", "node": b }])), &BTreeSet::new())
+        };
+        let gates = |gate: Value| {
+            let (out, refs) = with(gate).unwrap();
+            out.find(&refs["a"]).unwrap().human_gate.clone()
+        };
+        let both = Some(Gates(vec![Gate::ApproveBefore, Gate::Review]));
+        assert_eq!(gates(json!("approve-before + review")), both);
+        assert_eq!(gates(json!(["Approve before", "review", "none"])), both);
+        assert_eq!(gates(json!(null)), None);
+        assert_eq!(gates(json!("review")), Some(Gates(vec![Gate::Review])));
+        let err = with(json!("a person signs it")).unwrap_err().to_string();
+        assert!(err.contains("isn't a gate: use none, review"), "{err}");
     }
 
     #[test]

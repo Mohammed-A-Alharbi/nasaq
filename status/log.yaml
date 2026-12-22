@@ -1,6 +1,22 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-22
+    title: "M10: benchmarks b01-b10 through the whole pipeline (partial)"
+    branch: feat/bench-pipeline
+    areas: [bench, xtask, L4, L5, L7, docs, status]
+    summary: >-
+      A third agent for `cargo xtask bench`, `nasaq-pipeline`: the task goes from intake to G4 over
+      `nasaq serve --stdio`, the evaluator playing the person at G1-G4 and the B-gates (a rolling-wave
+      plan is sent back once and re-planned in Mufassal; builders' tool approvals follow the auto
+      profile) and delivering by a local merge, with time, cost, tokens, cache, attempts and review
+      minutes per stage in the metrics and a side-by-side table in REPORT.md. Run on all ten suites
+      with Claude Haiku 5.5 (reviewer Claude Haiku 4.5) against Claude Code and the plain agent,
+      both 3 runs: 313 / 1000 to 1000 / 1000 each, no critical failures, about 5x the time and 11-14x
+      the cost; only 2 runs per suite are on the final build. Fixed with tests: waves runs never
+      opened `approve_before` (Al-Munassiq queue, a minimal fix), a sentence in `hints.needs` held G2,
+      re-plan patches failed on `human_gate` spellings. The causes of the lost points are A42-A56.
+      $5.18 recorded, about $5.5 with stopped runs.
+  - date: 2026-12-22
     title: "M11: the container tier for builders and verifiers, runs across days, and notifications, with the desktop views"
     branch: feat/m11-hardening
     areas: [L0, L7, L8, desktop, docs, status]

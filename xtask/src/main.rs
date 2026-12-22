@@ -6,6 +6,7 @@
 
 mod bench;
 mod bench_assign;
+mod bench_pipeline;
 mod bench_plan;
 mod status;
 

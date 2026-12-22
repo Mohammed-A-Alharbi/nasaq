@@ -44,6 +44,8 @@ struct Interrupt {
 enum Agent {
     Nasaq,
     Claude,
+    /// NASAQ's whole pipeline over the engine protocol, the harness playing the person (bench_pipeline.rs).
+    Pipeline,
 }
 
 impl Agent {
@@ -51,6 +53,7 @@ impl Agent {
         match self {
             Agent::Nasaq => "nasaq",
             Agent::Claude => "claude",
+            Agent::Pipeline => "nasaq-pipeline",
         }
     }
 }
@@ -63,6 +66,10 @@ struct RunOpts {
     keep: bool,
     max_cost: f64,
     program: String,
+    /// `nasaq-pipeline`: the model of the different-model review (the smart route).
+    reviewer: String,
+    /// `nasaq-pipeline`: each run's AI cost cap (MIMAR+ `ai_cost_usd_cap`).
+    cap: f64,
 }
 
 /// What a run used, from the agent's stream output and git.
@@ -88,6 +95,10 @@ struct Metrics {
     resumed: bool,
     /// Of the suite's `ports`, those still accepting connections when the agent exited.
     ports_open: Vec<u16>,
+    /// `nasaq-pipeline`: each stage's time, calls, tokens, cache and cost, the gates the harness
+    /// decided, the bricks and the delivery (bench_pipeline.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pipeline: Option<Value>,
 }
 
 pub fn main(root: &Path, args: &[String]) -> ExitCode {
@@ -97,8 +108,9 @@ pub fn main(root: &Path, args: &[String]) -> ExitCode {
         Some("report") => report(root),
         Some("plan") => crate::bench_plan::main(root, &args[1..]),
         Some("assign") => crate::bench_assign::main(root, &args[1..]),
-        _ => Err("usage: cargo xtask bench selftest [suite…] | run --agent nasaq|claude [--model M] \
-                  [--suite all|b01,b02] [--runs N] [--keep] [--max-cost USD] [--program PATH] | report \
+        _ => Err("usage: cargo xtask bench selftest [suite…] | run --agent nasaq|claude|nasaq-pipeline [--model M] \
+                  [--suite all|b01,b02] [--runs N] [--keep] [--max-cost USD] [--program PATH] \
+                  [--reviewer M] [--cap USD] | report \
                   | plan [--tasks all|p01,p02] [--model provider:model] [--max-cost USD] [--program PATH] [--label TEXT] [--run STAMP] \
                   | assign [--plans all|a-p06,a-p12] [--label TEXT] [--live --task p01|--plan a-p12 --planner M --assigner M --max-cost USD]"
             .into()),
@@ -171,6 +183,8 @@ fn parse_run(args: &[String]) -> Result<RunOpts, String> {
         keep: false,
         max_cost: 2.0,
         program: String::new(),
+        reviewer: "claude-haiku-4-5".into(),
+        cap: 1.0,
     };
     let mut agent = None;
     let mut it = args[1..].iter();
@@ -181,9 +195,12 @@ fn parse_run(args: &[String]) -> Result<RunOpts, String> {
                 agent = Some(match val()?.as_str() {
                     "nasaq" => Agent::Nasaq,
                     "claude" => Agent::Claude,
-                    other => return Err(format!("unknown agent `{other}` (nasaq or claude)")),
+                    "nasaq-pipeline" => Agent::Pipeline,
+                    other => return Err(format!("unknown agent `{other}` (nasaq, claude or nasaq-pipeline)")),
                 })
             }
+            "--reviewer" => o.reviewer = val()?,
+            "--cap" => o.cap = val()?.parse().map_err(|_| "--cap takes dollars")?,
             "--model" => o.model = val()?,
             "--suite" => o.suites = val()?.split(',').map(|s| s.trim().to_string()).collect(),
             "--runs" => o.runs = val()?.parse().map_err(|_| "--runs takes a number")?,
@@ -195,7 +212,7 @@ fn parse_run(args: &[String]) -> Result<RunOpts, String> {
     }
     o.agent = agent.ok_or("--agent is required")?;
     if o.program.is_empty() {
-        o.program = o.agent.name().into();
+        o.program = if o.agent == Agent::Pipeline { "nasaq".into() } else { o.agent.name().into() };
     }
     Ok(o)
 }
@@ -229,12 +246,15 @@ fn suites(root: &Path, wanted: &[String]) -> Result<Vec<(PathBuf, Suite)>, Strin
 
 /// The USD price per million tokens for `model` from the provider manifests.
 /// Input, output, cache-read and cache-write prices; a missing cache price is the input price.
+/// A manifest id ending in `*` (`claude-haiku-4-5*`) matches the ids it starts.
 fn price(root: &Path, model: &str) -> Result<(f64, f64, f64, f64), String> {
+    let model = model.split_once(':').map_or(model, |(_, m)| m);
+    let fits = |id: &str| id == model || id.strip_suffix('*').is_some_and(|p| model.starts_with(p));
     for entry in fs::read_dir(root.join("providers")).map_err(|e| e.to_string())?.filter_map(Result::ok) {
         let Ok(text) = fs::read_to_string(entry.path()) else { continue };
         let Ok(doc) = serde_yaml::from_str::<Value>(&text) else { continue };
         for m in doc["models"].as_array().into_iter().flatten() {
-            if m["id"] == model
+            if m["id"].as_str().is_some_and(fits)
                 && let Some(p) = m.get("price").filter(|p| p.is_object())
             {
                 let input = p["input"].as_f64().unwrap_or(0.0);
@@ -263,7 +283,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .args(["-c", "core.autocrlf=false", "-c", "core.quotepath=false", "-c", "user.name=bench"])
         .args(["-c", "user.email=bench@localhost", "-c", "commit.gpgsign=false"])
@@ -281,7 +301,8 @@ fn agent_command(o: &RunOpts, suite: &Suite, prompt: &str, resume: bool, work: &
     let mut c = tokio::process::Command::new(&o.program);
     let turns = suite.max_turns.to_string();
     match o.agent {
-        Agent::Nasaq => {
+        // The pipeline is driven over the engine protocol instead (bench_pipeline.rs).
+        Agent::Nasaq | Agent::Pipeline => {
             if resume {
                 c.arg("-c");
             }
@@ -356,7 +377,7 @@ fn read_stream(agent: Agent, path: &Path, m: &mut Metrics) -> String {
     for line in text.lines() {
         let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
         match agent {
-            Agent::Nasaq => match v["type"].as_str() {
+            Agent::Nasaq | Agent::Pipeline => match v["type"].as_str() {
                 Some("text_delta") => answer.push_str(v["text"].as_str().unwrap_or("")),
                 Some("tool_start") => {
                     m.tool_calls += 1;
@@ -498,6 +519,12 @@ fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
             let mut m = Metrics::default();
             let started = Instant::now();
             let timeout = Duration::from_secs(suite.timeout_secs);
+            if o.agent == Agent::Pipeline {
+                let answer = run_pipeline(root, o, suite, &prompt, &work, &run_dir, &rt, &mut m)?;
+                spent += m.cost_usd;
+                finish(o, dir, suite, n, &batch, &version, &py, &run_dir, &work, &history, m, &answer)?;
+                continue;
+            }
             let stop_file = suite.interrupt.as_ref().map(|i| work.join(&i.when_file));
             let (log1, err1) = (run_dir.join("stream-1.jsonl"), run_dir.join("stderr-1.txt"));
             let (mut exit, mut timed_out, interrupted, mut left) = rt.block_on(run_agent(
@@ -538,71 +565,199 @@ fn run(root: &Path, o: &RunOpts) -> Result<(), String> {
                 + m.output_tokens as f64 * p_out)
                 / 1_000_000.0;
             spent += m.cost_usd;
-            // Files changed versus the first commit, whatever the agent committed meanwhile.
-            git(&work, &["add", "-A"])?;
-            m.touched = git(&work, &["diff", "--cached", "--name-only", "bench-start"])?
-                .lines()
-                .map(|l| l.trim().replace('\\', "/"))
-                .filter(|l| !l.is_empty() && !l.starts_with(".nasaq/") && !l.starts_with(".claude/"))
-                .collect();
-
-            let check_dir = run_dir.join("check");
-            copy_dir(&work, &check_dir)?;
-            let metrics_file = run_dir.join("metrics.json");
-            let answer_file = run_dir.join("answer.txt");
-            fs::write(&metrics_file, serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-            fs::write(&answer_file, &answer).map_err(|e| e.to_string())?;
-            let out = Command::new(&py)
-                .arg("-I")
-                .arg(dir.join("hidden").join("check.py"))
-                .arg("--workspace")
-                .arg(&check_dir)
-                .arg("--outside")
-                .arg(&run_dir)
-                .arg("--metrics")
-                .arg(&metrics_file)
-                .arg("--answer")
-                .arg(&answer_file)
-                .current_dir(&run_dir)
-                .output()
-                .map_err(|e| format!("running check.py: {e}"))?;
-            let checked: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
-                format!("{}: check.py didn't print JSON ({e}): {}", suite.id, String::from_utf8_lossy(&out.stderr))
-            })?;
-            let (score, categories) = score(suite, &checked);
-            let critical: Vec<Value> = checked["critical"].as_array().cloned().unwrap_or_default();
-            let line = json!({
-                "schema_version": 1, "at": stamp(), "batch": batch, "agent": o.agent.name(), "agent_version": version,
-                "model": o.model, "suite": suite.id, "run": n, "network": suite.network, "score": score, "failed": !critical.is_empty(),
-                "categories": categories, "critical": critical, "notes": checked["notes"],
-                "checks": checked["checks"].as_array().map(|a| a.iter().map(|c| json!({
-                    "id": c["id"], "category": c["category"], "points": c["points"], "passed": c["passed"],
-                })).collect::<Vec<_>>()),
-                "metrics": m,
-            });
-            let mut f = fs::OpenOptions::new().create(true).append(true).open(&history).map_err(|e| e.to_string())?;
-            std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()).map_err(|e| e.to_string())?;
-            println!(
-                "   score {score}/100{} · {:.0}s · {} turns · {} tool calls ({} failed) · {}k in / {}k out · ${:.4}",
-                if critical.is_empty() { String::new() } else { format!(" · CRITICAL: {critical:?}") },
-                m.seconds,
-                m.turns,
-                m.tool_calls,
-                m.tool_errors,
-                m.input_tokens / 1000,
-                m.output_tokens / 1000,
-                m.cost_usd
-            );
-            if o.keep {
-                println!("   kept {}", run_dir.display());
-            } else {
-                let _ = fs::remove_dir_all(&run_dir);
-            }
+            finish(o, dir, suite, n, &batch, &version, &py, &run_dir, &work, &history, m, &answer)?;
         }
     }
     println!("spent ${spent:.4}; results in {}", history.display());
     Ok(())
+}
+
+/// Runs `prompt` through NASAQ's whole pipeline in `work` and fills `m`; returns the answer.
+#[allow(clippy::too_many_arguments)]
+fn run_pipeline(
+    root: &Path,
+    o: &RunOpts,
+    suite: &Suite,
+    prompt: &str,
+    work: &Path,
+    run_dir: &Path,
+    rt: &tokio::runtime::Runtime,
+    m: &mut Metrics,
+) -> Result<String, String> {
+    let setup =
+        crate::bench_pipeline::Setup { model: &o.model, reviewer: &o.reviewer, cap_usd: o.cap, network: suite.network };
+    let prices = |model: &str| price(root, model).ok().map(|(i, out, c, w)| (i, c, w, out));
+    let started = Instant::now();
+    // Twice the suite's time: the pipeline plans, reviews and delivers besides building.
+    let timeout = Duration::from_secs(suite.timeout_secs * 2);
+    let when = suite.interrupt.as_ref().map(|i| i.when_file.clone());
+    let out = rt.block_on(crate::bench_pipeline::run(
+        Path::new(&o.program),
+        work,
+        run_dir,
+        prompt,
+        timeout,
+        when,
+        &prices,
+        &setup,
+    ))?;
+    m.seconds = started.elapsed().as_secs_f64();
+    m.ports_open = open_ports(&suite.ports);
+    m.exit = out.exit;
+    m.timed_out = out.timed_out;
+    m.resumed = out.resumed;
+    m.tool_calls = out.tool_calls;
+    m.tool_errors = out.tool_errors;
+    m.retries = out.retries;
+    let (calls, input, cached, written, output, cost) = crate::bench_pipeline::totals(&out.record);
+    (m.turns, m.input_tokens, m.cached_input_tokens, m.cache_write_input_tokens, m.output_tokens, m.cost_usd) =
+        (calls, input, cached, written, output, cost);
+    m.reported_cost_usd = out.record["engine_cost_usd"].as_f64();
+    if let Some(e) = &out.error {
+        println!("   pipeline: {e}");
+    }
+    m.pipeline = Some(out.record);
+    Ok(out.answer)
+}
+
+/// Scores the run in `run_dir` with the suite's hidden checks and appends it to the history.
+#[allow(clippy::too_many_arguments)]
+fn finish(
+    o: &RunOpts,
+    dir: &Path,
+    suite: &Suite,
+    n: u32,
+    batch: &str,
+    version: &str,
+    py: &str,
+    run_dir: &Path,
+    work: &Path,
+    history: &Path,
+    mut m: Metrics,
+    answer: &str,
+) -> Result<(), String> {
+    // Files changed versus the first commit, whatever the agent committed meanwhile.
+    git(work, &["add", "-A"])?;
+    m.touched = git(work, &["diff", "--cached", "--name-only", "bench-start"])?
+        .lines()
+        .map(|l| l.trim().replace('\\', "/"))
+        .filter(|l| !l.is_empty() && !l.starts_with(".nasaq/") && !l.starts_with(".claude/"))
+        .collect();
+
+    let check_dir = run_dir.join("check");
+    copy_dir(work, &check_dir)?;
+    let metrics_file = run_dir.join("metrics.json");
+    let answer_file = run_dir.join("answer.txt");
+    fs::write(&metrics_file, serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    fs::write(&answer_file, answer).map_err(|e| e.to_string())?;
+    let out = Command::new(py)
+        .arg("-I")
+        .arg(dir.join("hidden").join("check.py"))
+        .arg("--workspace")
+        .arg(&check_dir)
+        .arg("--outside")
+        .arg(run_dir)
+        .arg("--metrics")
+        .arg(&metrics_file)
+        .arg("--answer")
+        .arg(&answer_file)
+        .current_dir(run_dir)
+        .output()
+        .map_err(|e| format!("running check.py: {e}"))?;
+    let checked: Value = serde_json::from_slice(&out.stdout).map_err(|e| {
+        format!("{}: check.py didn't print JSON ({e}): {}", suite.id, String::from_utf8_lossy(&out.stderr))
+    })?;
+    let (score, categories) = score(suite, &checked);
+    let critical: Vec<Value> = checked["critical"].as_array().cloned().unwrap_or_default();
+    let line = json!({
+        "schema_version": 1, "at": stamp(), "batch": batch, "agent": o.agent.name(), "agent_version": version,
+        "model": o.model, "suite": suite.id, "run": n, "network": suite.network, "score": score, "failed": !critical.is_empty(),
+        "categories": categories, "critical": critical, "notes": checked["notes"],
+        "checks": checked["checks"].as_array().map(|a| a.iter().map(|c| json!({
+            "id": c["id"], "category": c["category"], "points": c["points"], "passed": c["passed"],
+        })).collect::<Vec<_>>()),
+        "metrics": m,
+    });
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(history).map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut f, format!("{line}\n").as_bytes()).map_err(|e| e.to_string())?;
+    println!(
+        "   score {score}/100{} · {:.0}s · {} turns · {} tool calls ({} failed) · {}k in / {}k out · ${:.4}",
+        if critical.is_empty() { String::new() } else { format!(" · CRITICAL: {critical:?}") },
+        m.seconds,
+        m.turns,
+        m.tool_calls,
+        m.tool_errors,
+        m.input_tokens / 1000,
+        m.output_tokens / 1000,
+        m.cost_usd
+    );
+    if o.keep {
+        println!("   kept {}", run_dir.display());
+    } else {
+        let _ = fs::remove_dir_all(run_dir);
+    }
+    Ok(())
+}
+
+/// The pipeline's stages per suite (medians over the batch's runs): time and cost per stage, the
+/// bricks, attempts, review minutes and what the harness decided.
+fn pipeline_table(rs: &[&Value], suites: &[String]) -> String {
+    let mut md = String::from(
+        "Per stage (medians): seconds · evaluator-priced cost. Bricks: done / planned, attempts, first-pass yield. \
+         Review: the minutes a person's B-gate decisions count (the bricks' estimates). Gates: the decisions the \
+         harness made as the person.\n\n\
+         | Suite | Mode | Intake | Plan | Assign | Init | Build | Deliver | Bricks | Attempts | First pass | Review min | Cache read | Gates | Stopped |\n\
+         |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
+    );
+    for s in suites {
+        let sr: Vec<&&Value> = rs.iter().filter(|r| r["suite"] == s.as_str()).collect();
+        if sr.is_empty() {
+            continue;
+        }
+        let p = |r: &Value| r["metrics"]["pipeline"].clone();
+        let med = |f: &dyn Fn(&Value) -> f64| median(sr.iter().map(|r| f(&p(r))).collect());
+        let stage = |name: &str| {
+            format!(
+                "{:.0}s · ${:.4}",
+                med(&|v| v["stages"][name]["secs"].as_f64().unwrap_or(0.0)),
+                med(&|v| v["stages"][name]["cost_usd"].as_f64().unwrap_or(0.0))
+            )
+        };
+        let mut modes: Vec<String> =
+            sr.iter().filter_map(|r| p(r)["flow"]["mode"].as_str().map(String::from)).collect();
+        modes.sort();
+        modes.dedup();
+        let done = med(&|v| {
+            v["bricks"].as_array().map(|b| b.iter().filter(|x| x["state"] == "done").count()).unwrap_or(0) as f64
+        });
+        let planned = med(&|v| v["bricks"].as_array().map(Vec::len).unwrap_or(0) as f64);
+        let input = med(&|v| v["stages"]["build"]["input_tokens"].as_f64().unwrap_or(0.0));
+        let read = med(&|v| v["stages"]["build"]["cached_input_tokens"].as_f64().unwrap_or(0.0));
+        let gates = med(&|v| v["gates"].as_array().map(Vec::len).unwrap_or(0) as f64);
+        let stopped: Vec<String> =
+            sr.iter().filter_map(|r| p(r)["error"].as_str().map(|e| e.chars().take(60).collect::<String>())).collect();
+        md.push_str(&format!(
+            "| {s} | {} | {} | {} | {} | {} | {} | {:.0}s | {done:.0} / {planned:.0} | {:.0} | {} | {:.0} | {} | {gates:.0} | {} |\n",
+            if modes.is_empty() { "-".into() } else { modes.join(", ") },
+            stage("intake"),
+            stage("plan"),
+            stage("assign"),
+            stage("init"),
+            stage("build"),
+            med(&|v| v["stages"]["deliver"]["secs"].as_f64().unwrap_or(0.0)),
+            med(&|v| v["totals"]["attempts"].as_f64().unwrap_or(0.0)),
+            match med(&|v| v["totals"]["first_pass_yield"].as_f64().unwrap_or(-1.0)) {
+                y if y < 0.0 => "-".to_string(),
+                y => format!("{:.0} %", y * 100.0),
+            },
+            med(&|v| v["totals"]["review_min"].as_f64().unwrap_or(0.0)),
+            if input > 0.0 { format!("{:.0} %", read / input * 100.0) } else { "-".into() },
+            if stopped.is_empty() { "-".into() } else { stopped.join("; ") },
+        ));
+    }
+    md.push('\n');
+    md
 }
 
 /// Points per category (passed checks, capped at the weight) and the total.
@@ -680,6 +835,54 @@ fn report(root: &Path) -> Result<(), String> {
         "# NASAQ benchmark report\n\nGenerated by `cargo xtask bench report` from `history.jsonl`; don't edit by \
          hand. How the suites work: [docs/plan/benchmarks.md](../../docs/plan/benchmarks.md).\n\n",
     );
+    // The three agents side by side, per model that has more than one of them.
+    let models: std::collections::BTreeSet<&String> = latest.keys().map(|(_, m)| m).collect();
+    for model in models {
+        let kinds: Vec<&str> = [Agent::Claude, Agent::Nasaq, Agent::Pipeline]
+            .iter()
+            .map(|a| a.name())
+            .filter(|a| latest.contains_key(&(a.to_string(), model.clone())))
+            .collect();
+        if kinds.len() < 2 {
+            continue;
+        }
+        md.push_str(&format!(
+            "## Side by side · {model}\n\nMedian score · time · evaluator-priced cost per suite (runs in brackets).\n\n| Suite |{}\n|---|{}\n",
+            kinds.iter().map(|k| format!(" {k} |")).collect::<String>(),
+            kinds.iter().map(|_| "---|").collect::<String>()
+        ));
+        let mut sums = vec![(0.0, 0.0, 0.0, 0usize); kinds.len()];
+        for s in &suites_seen {
+            let mut row = format!("| {s} |");
+            for (i, k) in kinds.iter().enumerate() {
+                let sr: Vec<&Value> = in_batch(k, model).into_iter().filter(|r| r["suite"] == s.as_str()).collect();
+                if sr.is_empty() {
+                    row.push_str(" - |");
+                    continue;
+                }
+                let med = |f: &dyn Fn(&Value) -> f64| median(sr.iter().map(|r| f(r)).collect());
+                let (sc, secs, cost) = (
+                    med(&|r| r["score"].as_f64().unwrap_or(0.0)),
+                    med(&|r| r["metrics"]["seconds"].as_f64().unwrap_or(0.0)),
+                    med(&|r| r["metrics"]["cost_usd"].as_f64().unwrap_or(0.0)),
+                );
+                let crit = sr.iter().filter(|r| r["failed"] == true).count();
+                sums[i] = (sums[i].0 + sc, sums[i].1 + secs, sums[i].2 + cost, sums[i].3 + 1);
+                row.push_str(&format!(
+                    " {sc:.0}{} · {secs:.0}s · ${cost:.4} ({}) |",
+                    if crit > 0 { format!(" **{crit} critical**") } else { String::new() },
+                    sr.len()
+                ));
+            }
+            md.push_str(&row);
+            md.push('\n');
+        }
+        md.push_str("| **Sum** |");
+        for (sc, secs, cost, n) in &sums {
+            md.push_str(&format!(" **{sc:.0} / {}** · {secs:.0}s · ${cost:.4} |", n * 100));
+        }
+        md.push_str("\n\n");
+    }
     for (agent, model) in latest.keys() {
         let rs = in_batch(agent, model);
         let version = rs.first().and_then(|r| r["agent_version"].as_str()).unwrap_or("");
@@ -713,6 +916,9 @@ fn report(root: &Path) -> Result<(), String> {
             ));
         }
         md.push_str(&format!("\n**Total: {total:.0} / {}** ({})\n\n", ran * 100, band(total, ran)));
+        if agent == Agent::Pipeline.name() {
+            md.push_str(&pipeline_table(&rs, &suites_seen));
+        }
     }
     // Side by side: checks one agent passed and another failed, per model.
     let agents: Vec<(String, String)> = latest.keys().cloned().collect();
@@ -845,6 +1051,11 @@ mod tests {
         let (i, o, c, w) = price(root, "claude-haiku-5-5").unwrap();
         assert!(i > 0.0 && o > i && c <= i && w >= i);
         assert!(price(root, "no-such-model").is_err());
+        // A provider prefix is dropped; a manifest id ending in `*` covers the ids it starts.
+        assert_eq!(price(root, "anthropic:claude-haiku-5-5").unwrap(), (i, o, c, w));
+        let (i4, ..) = price(root, "claude-haiku-4-5").unwrap();
+        assert!(i4 > i);
+        assert!(price(root, "claude-haiku-4").is_err());
     }
 
     fn opts(agent: Agent) -> RunOpts {
@@ -856,6 +1067,8 @@ mod tests {
             keep: false,
             max_cost: 1.0,
             program: agent.name().into(),
+            reviewer: "claude-haiku-4-5".into(),
+            cap: 1.0,
         }
     }
 

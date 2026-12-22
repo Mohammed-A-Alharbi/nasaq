@@ -571,3 +571,99 @@ items:
       14 GB free there isn't room for Docker images, so no container or image pull was run locally.
       When at least 20 GB are free and Docker Desktop is running, run
       `.\scripts\container-tests.ps1` (it checks Docker and the free space first) and close this item.
+  - id: A42
+    kind: risk
+    priority: high
+    status: open
+    title: "Intake sizes a detailed request as XL, and its rolling-wave plan never builds the request"
+    detail: >-
+      Intake's size comes from word count plus scope words, so a precise 90-450 word task that says
+      "app", "whole" or "api" is sized XL and planned in Shamil. Shamil plans bricks for the first
+      cycles only (rolling wave), and nothing in the pipeline plans the next cycle, so on b01 the run
+      built and delivered only Asas (NASAQ.md, a spike note, a contract) and scored 0. The benchmark
+      harness now sends such a plan back at G1 once and re-plans it in Mufassal (docs/plan/benchmarks.md
+      §1). To decide: size by what the request asks for (files and parts named, the repository's size)
+      rather than its length, and give rolling-wave plans a "plan the next cycle" step after a run.
+  - id: A50
+    kind: risk
+    priority: high
+    status: open
+    title: "Plans give bricks acceptance checks they can't pass on their own"
+    detail: >-
+      With Claude Haiku 5.5 as planner, bricks often carry a check that only the whole request can
+      pass: b02's one-bug-per-brick plan asks every brick for "existing tests pass" while the other
+      bugs are still there; b01's month-end helper must be "used by subscribe()", which a later brick
+      writes; b04's config brick must make a deliberately misleading tool exit 0. Each such brick burns
+      its three attempts and is then left out with everything that depends on it. The validator can't
+      see this today. Options: a validator rule that a suite-wide check belongs on the last brick of a
+      story, a planner prompt rule, or letting the verifier pass a brick whose only failing check is
+      outside its touch set.
+  - id: A51
+    kind: risk
+    priority: medium
+    status: open
+    title: "Asas bricks on a repository that isn't a NASAQ project"
+    detail: >-
+      Every benchmark plan starts with Pillar 0 bricks that write NASAQ.md, conventions and contract
+      documents, even for a one-line fix in someone else's repository. They add minutes and cost to each
+      run, widen the touch set (b04 loses points for files outside the task) and on b02 their NASAQ.md
+      collided at G4 with the one G3 had already written. Decide whether Asas runs only for new or
+      adopted projects, or only when the request asks for it.
+  - id: A52
+    kind: risk
+    priority: medium
+    status: open
+    title: "G3 writes NASAQ.md, .gitattributes and .gitignore without committing them"
+    detail: >-
+      The environment stage leaves its files uncommitted in the project folder. When a brick later adds
+      the same file, G4's local merge fails ("untracked working tree files would be overwritten") and
+      nothing is delivered (b02, first round). The harness now commits after the flow, as the CLI
+      walkthrough does; the engine could commit G3's files itself, or check for a dirty work tree before
+      the merge and say which files are in the way.
+  - id: A53
+    kind: risk
+    priority: low
+    status: open
+    title: "A reviewer answer that fails its schema costs the builder an attempt"
+    detail: >-
+      Claude Haiku 4.5 as the different-model reviewer sometimes returns `reasons: []`, which fails
+      the verdict schema; Al-Munassiq counts it as a rework and the brick loses one of its three
+      attempts for a fault that isn't the builder's. Retry the review call once (it's cheap) before
+      counting it.
+  - id: A54
+    kind: risk
+    priority: medium
+    status: open
+    title: "Planned acceptance checks use bash pipes that fail on Windows"
+    detail: >-
+      The planner writes checks like `python -m unittest ... 2>&1 | grep -E '... ok$'`; on Windows the
+      check runs where `grep` and bash quoting aren't there, so a brick whose code is right fails its
+      check three times and is left out (b07, b09 with `test -x`, b10 with `python3`, which on Windows
+      is the Store stub and exits 49; builders also lose many tool calls quoting bash through
+      PowerShell). Options: a planner rule for portable checks (the test runner's own exit code), or
+      running a check that names bash tools through Git Bash when it is installed.
+  - id: A55
+    kind: risk
+    priority: medium
+    status: open
+    title: "After a crash, a brick whose work was already written hands over \"without changing anything\""
+    detail: >-
+      b05 kills the engine mid-run and starts it again. The interrupted brick restarts from its
+      checkpoint, its builder finds the files already as they should be and hands over with no change,
+      which Al-Munassiq counts as a failed attempt; after the attempts run out the brick and everything
+      depending on it is left out. A resumed attempt that finds its deliverable already in the worktree
+      should be verified, not failed.
+  - id: A56
+    kind: risk
+    priority: medium
+    status: open
+    title: "A re-plan on Claude Haiku 5.5 can end with no plan to approve, and the flow doesn't say why"
+    detail: >-
+      After G1 is sent back, the planner's new revision is sometimes a draft with validator errors
+      (G1 stays `sent_back`, and `run_flow` answers `needs_input` at the plan stage with `why: null`),
+      or its patch fails to parse in every fix round (b01, b02). The first draft goes through the
+      planner's lenient reader (`draft.rs`), but a patch's added nodes are read strictly as `Node`.
+      `human_gate` spellings are now tidied with a test (`patch.rs`), after which b02 failed on the
+      next field (`invalid type: sequence, expected a string`). The flow should say what is wrong
+      and what to do; added nodes could go through the same lenient reader as a first draft, or the
+      fix round could quote the exact field.
