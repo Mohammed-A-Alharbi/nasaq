@@ -1,6 +1,21 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "README and landing page: the system as built, with honest benchmarks"
+    branch: docs/readme-site
+    areas: [docs, site, status]
+    summary: >-
+      README rewritten for the public repository: centred logo (light and dark), badges, why NASAQ,
+      a mermaid diagram of the six roles and four gates, install from source on Windows and Linux,
+      quick start through `nasaq setup` and a first run to `nasaq deliver`, features by area, the
+      three-agent benchmark (pipeline 884 / 1000 against 1000 for Claude Code and the plain agent,
+      about 5x the time and 10-13x the cost) with what is still weak, layers L0-L8, status and the
+      name. Landing page: onboarding follows `nasaq setup` (install, model, roles' models, project,
+      first run, then modes, search, skills); new cards for single-agent mode, runs across days,
+      notifications, guards and worktrees/containers; the benchmark section shows the three agents,
+      each suite before and after the pipeline's fixes and what is still weak, checked against
+      benchmarks.md section 6 and REPORT.md by tests; the container tier is no longer "coming".
+  - date: 2026-12-23
     title: "M10: the pipeline benchmark, fixed: 313 to 884 / 1000"
     branch: fix/pipeline-bench
     areas: [L3, L4, L7, bench, xtask, docs, status]
