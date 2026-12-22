@@ -1,0 +1,29 @@
+[package]
+name = "nasaq-munassiq"
+description = "Al-Munassiq, the coordinator: waves runs with a durable journal, a queue, dispatch by parallel lanes, touch sets and review capacity, dependency-ordered integration with conflict handling, the failure policy, budget metering, pause, resume and recovery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nasaq-assign.workspace = true
+nasaq-banna.workspace = true
+nasaq-domain.workspace = true
+nasaq-intake.workspace = true
+nasaq-mimar.workspace = true
+nasaq-mudaqqiq.workspace = true
+nasaq-platform.workspace = true
+nasaq-policy.workspace = true
+nasaq-storage.workspace = true
+nasaq-tools.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

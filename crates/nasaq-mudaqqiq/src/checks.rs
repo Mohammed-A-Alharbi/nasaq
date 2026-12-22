@@ -119,6 +119,32 @@ pub fn diff_size(diff: &Diff) -> CheckResult {
     r
 }
 
+/// `conflict_markers`: no added line is a merge conflict marker (`<<<<<<< ` or `>>>>>>> `), left
+/// after a rebase that wasn't resolved.
+pub fn conflict_markers(diff: &Diff) -> CheckResult {
+    let mut findings = Vec::new();
+    for f in diff.files.iter().filter(|f| !f.binary) {
+        for l in &f.added {
+            let t = l.text.as_str();
+            if t.starts_with("<<<<<<< ") || t.starts_with(">>>>>>> ") || t == "<<<<<<<" || t == ">>>>>>>" {
+                findings.push(Finding {
+                    path: f.path.clone(),
+                    line: Some(l.no),
+                    rule: "conflict_marker".into(),
+                    message: "a merge conflict marker is left in the file".into(),
+                });
+            }
+        }
+    }
+    CheckResult::diff_check(
+        "conflict_markers",
+        CheckKind::ConflictMarkers,
+        "No merge conflict left unresolved",
+        Severity::Error,
+        findings,
+    )
+}
+
 /// Every diff check for `brick`, in order.
 pub fn diff_checks(diff: &Diff, brick: &Node) -> Vec<CheckResult> {
     let mut texts: Vec<&str> = vec![brick.deliverable.as_str(), brick.title.as_str()];
@@ -129,6 +155,7 @@ pub fn diff_checks(diff: &Diff, brick: &Node) -> Vec<CheckResult> {
         secret_scan(diff),
         falsefix::check(diff, falsefix::allowed(&texts)),
         diff_size(diff),
+        conflict_markers(diff),
     ]
 }
 
@@ -162,6 +189,14 @@ mod tests {
         assert!(s.fails());
         assert!(!serde_json::to_string(&s).unwrap().contains("abcdefghij"), "the value never shows");
         assert!(!secret_scan(&one("src/cfg.rs", "let key = std::env::var(\"API_KEY\");")).fails());
+    }
+
+    #[test]
+    fn a_conflict_marker_left_fails() {
+        assert!(conflict_markers(&one("src/a.rs", "<<<<<<< ours")).fails());
+        assert!(conflict_markers(&one("src/a.rs", ">>>>>>> theirs")).fails());
+        assert!(!conflict_markers(&one("README.md", "=======")).fails(), "a setext heading is fine");
+        assert!(!conflict_markers(&one("src/a.rs", "let x = 1 << 2;")).fails());
     }
 
     #[test]

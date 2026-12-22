@@ -171,6 +171,13 @@ pub fn build(
         text.push_str("</sources>\n\n");
     }
 
+    if let Some(sh) = nasaq_platform::shell::Shell::posix() {
+        text.push_str(&format!(
+            "NASAQ runs the acceptance checks in bash (`{}`), so to try one yourself run it through that \
+             program with `-c`.\n",
+            sh.program().display()
+        ));
+    }
     text.push_str(
         "When every acceptance check passes, call brick_report once. Your changes are committed for you \
          after each step.\n",

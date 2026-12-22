@@ -217,6 +217,9 @@ fn person(env: &Env, kind: &str, cmd: &Value, req: &Value) -> Result<Value> {
 
 /// The execution commands; `None` when `cmd` isn't one. `Some(Ok(Value::Null))`: already replied.
 pub fn handle(env: &Env, cmd: &Value) -> Option<Result<Value>> {
+    if let Some(r) = super::waves::handle(env, cmd) {
+        return Some(r);
+    }
     let req = cmd.get("req").cloned().unwrap_or(Value::Null);
     let req = &req;
     Some(match cmd["cmd"].as_str()? {
@@ -228,7 +231,7 @@ pub fn handle(env: &Env, cmd: &Value) -> Option<Result<Value>> {
                 .all()
                 .iter()
                 .map(|r| {
-                    json!({ "id": r.id, "status": r.status.name(), "bricks": r.bricks.iter().map(|b| &b.brick).collect::<Vec<_>>(),
+                    json!({ "id": r.id, "mode": r.mode, "status": r.status.name(), "bricks": r.bricks.iter().map(|b| &b.brick).collect::<Vec<_>>(),
                             "cost_usd": r.cost_usd, "started_unix": r.started_unix, "finished_unix": r.finished_unix })
                 })
                 .collect();

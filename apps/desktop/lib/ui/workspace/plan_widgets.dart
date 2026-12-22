@@ -105,7 +105,7 @@ class NodeStatusChip extends StatelessWidget {
       'done' => (t.successSoft, t.success, 'check'),
       'ready' => (t.infoSoft, t.info, 'check'),
       'blocked' || 'rework' => (t.warningSoft, t.warning, 'warning'),
-      'dispatched' || 'building' || 'verifying' || 'in_review' => (t.infoSoft, t.info, 'runs'),
+      'dispatched' || 'building' || 'verifying' || 'in_review' || 'integrating' => (t.infoSoft, t.info, 'runs'),
       'superseded' || 'skipped' => (t.raised, t.textSubtle, 'minus'),
       _ => (t.raised, t.textMuted, 'edit'),
     };

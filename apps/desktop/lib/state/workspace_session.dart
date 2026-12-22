@@ -250,6 +250,8 @@ class WorkspaceSession extends ChangeNotifier {
     onBrickMoved: (_, to) {
       if (to == 'dispatched' || to == 'done' || to == 'skipped' || to == 'ready') plan.load();
     },
+    // A blocked brick sent back to the planner is an open plan proposal now.
+    onSendBack: (_, _) => plan.refreshProposals(),
   )..addListener(_notify);
 
   /// Canvas C7: the history, the time scrubber, revision compare and the facet filters, over this
@@ -668,7 +670,18 @@ class WorkspaceSession extends ChangeNotifier {
           BrickGateMessage() ||
           BrickRunMessage() ||
           EvidenceMessage() ||
-          ReviewQueueMessage():
+          ReviewQueueMessage() ||
+          RunAttachedMessage() ||
+          RunWaveMessage() ||
+          RunLanesMessage() ||
+          RunBudgetMessage() ||
+          RunIntegrationMessage() ||
+          RunFailureMessage() ||
+          RunDecisionMessage() ||
+          RunRecoveredMessage() ||
+          RunSendBackMessage() ||
+          RunJournalMessage() ||
+          RunGraphMessage():
         execution.apply(m);
       case TimelineMessage() || HistoryStateMessage() || RevisionCompareMessage() || PlanFacetsMessage():
         history.apply(m);
@@ -679,6 +692,7 @@ class WorkspaceSession extends ChangeNotifier {
         assign.apply(m);
         env.apply(m);
         existing.apply(m);
+        execution.apply(m);
       case OkMessage() || UnknownMessage():
         break;
     }

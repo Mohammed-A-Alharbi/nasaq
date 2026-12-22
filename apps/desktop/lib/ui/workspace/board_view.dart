@@ -20,6 +20,7 @@ import 'board_intake.dart';
 import 'capabilities_view.dart' show TagChip;
 import 'plan_widgets.dart';
 import 'project_status.dart';
+import 'run_waves.dart' show RunBudgetMeter;
 import 'run_widgets.dart' show RunStatusChip, money;
 import 'inspector.dart';
 
@@ -654,10 +655,12 @@ class _BoardViewState extends State<BoardView> {
   /// for you (or the run's first brick), dragging moves it.
   Widget _runNode(Offset at) {
     final run = session.execution.run!;
-    final waiting = run.bricks.where((b) => b.awaitingGate != null).firstOrNull ?? run.bricks.firstOrNull;
+    final waiting =
+        run.bricks.where((b) => b.awaitingGate != null).firstOrNull ?? (run.waved ? null : run.bricks.firstOrNull);
     return GestureDetector(
       key: const ValueKey('node-$runSummaryKey'),
-      onTap: () => widget.onOpenRun?.call(waiting?.brick),
+      // A waves run opens as a whole, unless a brick waits for you.
+      onTap: () => widget.onOpenRun?.call(waiting?.brick ?? (run.waved ? '' : null)),
       onPanStart: (_) => setState(() {
         _dragId = runSummaryKey;
         _dragPos = at;
@@ -1449,11 +1452,81 @@ const runSummaryKey = 'run:summary';
 const runSummarySize = Size(260, 128);
 
 /// The newest run on the board, under the build stage: its id and status, its cost, and each
-/// brick as a card with its state and the gate waiting for you; a brick opens the Run view.
+/// brick as a card with its state and the gate waiting for you; a brick opens the Run view. A
+/// waves run shows its waves progress, its budget against the cap, and what waits for you.
 class RunSummaryNode extends StatelessWidget {
   const RunSummaryNode({super.key, required this.run, this.onOpenBrick});
   final ExecutionRun run;
   final ValueChanged<String>? onOpenBrick;
+
+  /// A waves run: the wave in progress and the bricks done, the budget, and a pause, a gate or a
+  /// send-back that waits for you.
+  List<Widget> _waves(BuildContext context, ExecutionRun run) {
+    final s = context.s;
+    final t = context.tokens;
+    final wave = run.currentWave;
+    final at = wave == null ? run.waves.length : run.waves.indexOf(wave) + 1;
+    final waiting = run.bricks.where((b) => b.awaitingGate != null).toList();
+    final budget = run.budgetOrCost;
+    Widget chip(String key, String text, VoidCallback? onTap) => InkWell(
+      key: ValueKey(key),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(NasaqRadius.pill),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s2, vertical: 1),
+        decoration: BoxDecoration(color: t.warningSoft, borderRadius: BorderRadius.circular(NasaqRadius.pill)),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.text.labelSmall?.copyWith(color: t.warning),
+        ),
+      ),
+    );
+    return [
+      Text(
+        s.boardWaves(at, run.waves.length, run.doneCount, run.bricks.length),
+        key: const ValueKey('run-card-waves'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: context.text.labelSmall?.copyWith(color: t.text),
+      ),
+      const SizedBox(height: NasaqSpace.s1),
+      Row(
+        key: const ValueKey('run-card-budget'),
+        children: [
+          Expanded(child: RunBudgetMeter(budget: budget, compact: true)),
+          const SizedBox(width: NasaqSpace.s2),
+          Text(
+            budget.capUsd == null
+                ? money(context, budget.spentUsd)
+                : s.runCost(money(context, budget.spentUsd), money(context, budget.capUsd)),
+            maxLines: 1,
+            style: context.text.labelSmall?.copyWith(color: t.textMuted),
+          ),
+        ],
+      ),
+      const SizedBox(height: NasaqSpace.s1),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: run.pause != null
+            ? chip(
+                'run-card-paused',
+                s.boardPaused(run.pause!.reason),
+                onOpenBrick == null ? null : () => onOpenBrick!(''),
+              )
+            : waiting.isNotEmpty
+            ? chip(
+                'run-card-waiting',
+                s.boardWaiting(waiting.length),
+                onOpenBrick == null ? null : () => onOpenBrick!(waiting.first.brick),
+              )
+            : run.sendBacks.isNotEmpty
+            ? chip('run-card-sent-back', s.boardSentBack, onOpenBrick == null ? null : () => onOpenBrick!(''))
+            : const SizedBox.shrink(),
+      ),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1498,7 +1571,8 @@ class RunSummaryNode extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: NasaqSpace.s2),
-              for (final b in run.bricks.take(2))
+              if (run.waved) ..._waves(context, run),
+              for (final b in run.waved ? const <BrickRun>[] : run.bricks.take(2))
                 Padding(
                   padding: const EdgeInsets.only(bottom: 2),
                   child: InkWell(

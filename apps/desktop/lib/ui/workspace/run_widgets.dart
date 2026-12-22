@@ -26,7 +26,7 @@ class RunStatusChip extends StatelessWidget {
     final (bg, fg, icon) = switch (status) {
       'done' => (t.successSoft, t.success, 'check'),
       'waiting' => (t.warningSoft, t.warning, 'help'),
-      'blocked' || 'stopped' => (t.warningSoft, t.warning, 'pause'),
+      'blocked' || 'stopped' || 'paused' => (t.warningSoft, t.warning, 'pause'),
       'failed' => (t.dangerSoft, t.danger, 'error'),
       _ => (t.infoSoft, t.info, 'runs'),
     };

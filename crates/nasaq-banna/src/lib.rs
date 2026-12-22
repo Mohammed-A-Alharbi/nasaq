@@ -13,6 +13,7 @@ pub mod builder;
 pub mod context;
 pub mod engine;
 pub mod git;
+pub mod meter;
 pub mod run;
 pub mod settings;
 pub mod stage;
@@ -22,14 +23,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use nasaq_agent_runtime::{Approval, ApprovalRequest, Model};
+use nasaq_agent_runtime::Model;
 use nasaq_domain::NewEvent;
 use nasaq_intake::state::ProjectState;
 use nasaq_policy::{Mode, Policy};
 use nasaq_providers::Price;
 use serde_json::Value;
 
-pub use engine::{Decide, Exec, Preflight, StartOptions};
+pub use engine::{Decide, Exec, Merged, Preflight, Shared, StartOptions, by_person};
+pub use nasaq_agent_runtime::{Approval, ApprovalRequest};
 pub use run::{BrickRun, BrickState, Run, RunStatus, RunStore};
 
 /// Why an execution command failed. [`ExecError::code`] is the protocol's error code.

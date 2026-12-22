@@ -9,9 +9,9 @@ use super::*;
 fn built_in_roles_load_and_the_planner_and_test_roles_run() {
     let roles = builtin().unwrap();
     let ids: Vec<_> = roles.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["istilam", "mukhattit", "muwazzi", "muassis", "banna", "mudaqqiq", "test"]);
+    assert_eq!(ids, ["istilam", "mukhattit", "muwazzi", "muassis", "banna", "mudaqqiq", "munassiq", "test"]);
     let runnable: Vec<_> = roles.iter().filter(|r| r.available).map(|r| r.id.as_str()).collect();
-    assert_eq!(runnable, ["istilam", "mukhattit", "muwazzi", "muassis", "banna", "mudaqqiq", "test"]);
+    assert_eq!(runnable, ["istilam", "mukhattit", "muwazzi", "muassis", "banna", "mudaqqiq", "munassiq", "test"]);
     assert_eq!(get("istilam").unwrap().output.unwrap().name, "change_type");
     assert_eq!(get("muassis").unwrap().output.unwrap().name, "step_diagnosis");
     assert_eq!(get("muwazzi").unwrap().output.unwrap().name, "difficulty_review");

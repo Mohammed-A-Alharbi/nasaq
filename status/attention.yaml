@@ -384,3 +384,58 @@ items:
       and `--approve` or `--send-back "…"`. The real run here built a small Rust brick on
       claude-haiku-5-5 with a claude-sonnet-5-5 review for $0.015. Real models declined to weaken a test
       when tempted, so the false-fix check was exercised only with the fake model (apps/cli/tests/run.rs).
+  - id: A28
+    kind: review
+    priority: high
+    status: resolved
+    title: "M9 coordinator choices (ADR 0025)"
+    detail: >-
+      Review the choices ADR 0025 makes: (1) a run is hosted by the engine service when it runs, else
+      by the engine or terminal that started it; with neither left it waits until one starts (nothing
+      runs while no NASAQ process is up). (2) The 80 % pause stops new bricks only; bricks in flight
+      finish; at 100 % they stop and only you choose raise cap, stop or cheap only. (3) A conflict
+      goes back to the brick's builder once (rebase and resolve), then becomes an integration brick;
+      a second conflict of that is blocked for you. (4) A brick that fails verification every attempt
+      is sent back to the planner as a plan proposal you approve at G1. (5) A coordinator model is
+      used only on plans over 10 bricks, for three judgement calls, and only picks among options code
+      offers.
+    resolution: >-
+      Accepted as built 2026-12-22 (ADR 0025).
+  - id: A29
+    kind: decision
+    priority: medium
+    status: resolved
+    title: "Review capacity counts a UTC day"
+    detail: >-
+      [review] minutes_per_day (90, section 14) is counted per UTC day, not your working day or time
+      zone. Bricks that would wait for review start only while their minutes fit what is left today;
+      a brick bigger than the whole day still starts when nothing is waiting. Say if you want a local
+      day or working hours instead (M11 has long-running cycles and notifications).
+    resolution: >-
+      Decided 2026-12-22: keep the UTC day for now (it turns over at 03:00 in UTC+3, outside working hours). A local working day comes with M11's long-running cycles and notifications.
+  - id: A30
+    kind: risk
+    priority: low
+    status: resolved
+    title: "A send-back's planner cost is outside the run budget"
+    detail: >-
+      When a brick is sent back to the planner, the planner's model call is recorded in the event log
+      and the plan proposal, but not metered against the run's budget cap. It is one call per sent-back
+      brick; metering it needs the planner to take the run's meter (M10 with the run report).
+    resolution: >-
+      Scheduled 2026-12-22: metering the planner's send-back call against the run budget is an M10 roadmap item, with the run report.
+  - id: A31
+    kind: risk
+    priority: high
+    status: resolved
+    title: "On Windows the planner writes bash checks that PowerShell runs"
+    detail: >-
+      In the M9 real run on Windows the planner (lamha, claude-haiku-5-5) gave each brick a check such
+      as `! grep -E '^(import|from) ' textkit/slug.py | grep -v …`. Checks run in the platform shell,
+      PowerShell on Windows, where that can't pass, so all four bricks were blocked after their attempts
+      though the code was fine. The coordinator did what it should (retry, then blocked; the engine was
+      killed and the run resumed). Fix before M10: tell the planner which shell runs checks, or run checks
+      in bash when Git Bash is installed, or have validator rule E11 reject shell syntax the platform
+      shell can't run. Until then, look at a brick's checks at G1 on Windows.
+    resolution: >-
+      Fixed 2026-12-22: acceptance checks run in bash on every OS (Git for Windows' bash, never WSL's; PowerShell only when Windows has no Git bash), and the planner and builder are told so.

@@ -264,6 +264,24 @@ handling and rendering (highlighting, Markdown, PDF pages).
       shows *Resume setup*. At the end the readiness report lists each requirement, its status and
       evidence, and the project shows *Ready*. *Environment files* shows `env.toml`, `env.lock` and
       the container definition.
+  - **Run** (Al-Banna and Al-Mudaqqiq, M8; Al-Munassiq, M9; execution.md §10; engine-protocol.md
+    "Execution"): one brick at a time (`run_start` with `bricks`), or the whole plan in waves.
+    *Preview a run of the whole plan* sends a dry run (`run_start` with `plan`, `dry_run`) and shows
+    the waves, how many builders at once (− / +, `max_parallel`), the estimate against the cap with
+    the 80 % pause and 100 % stop, review capacity per day and the coordinator model;
+    *Run N bricks in M waves on `nasaq/run-NNNN`* starts it. The whole run shows the waves as lanes
+    of live brick cards (state, model, cost, gate), the builder lanes, the budget meter, review
+    used today, the integration order into the run branch with conflicts and how each is resolved
+    (rebase-resolve or an integration brick), the failures and what was done (retry, fallback,
+    escalation, blocked, send-back), the coordinator's judgement calls (marked as the model's, code's
+    rules as code's) and a Git graph of the run and brick branches (`get_run_graph`). At a budget
+    pause a card offers *Continue to the $X cap*, *Raise the cap to $Y and continue*, *Continue only
+    cheap bricks* and *Stop the run* (`decide_run_budget`); *Pause new bricks* / *Resume new bricks*
+    (`run_pause`, `run_resume`) and *Stop* sit in the header. The app attaches to a running waves run
+    when it opens (`attach_run` after the last `live_seq` it saw), says closing the window doesn't
+    stop it, shows *Resumed after a restart* when another engine recovered the run, and a brick sent
+    back to the planner links to its proposal in the Plan view (it needs G1 again). The board's run
+    card shows the wave, bricks done, the budget and what waits for you.
   - **Existing projects and adoption** (pipeline.md §9, §14 C7; engine-protocol.md
     § Existing projects):
     - **Project status** on the Board (`reconcile`, which changes nothing): Git (branch, short `HEAD`,

@@ -1,6 +1,32 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-22
+    title: "M9: Al-Munassiq runs a whole plan in waves with parallel builders, integration, budget control and recovery, with the desktop run view"
+    branch: feat/m9-coordinator
+    areas: [L0, L7, L8, desktop, docs, status]
+    summary: >-
+      New crate nasaq-munassiq (L7, ADR 0025). `nasaq run` with no brick (or `run_start` with `plan`
+      or several bricks) starts a waves run: bricks dispatched in MIMAR+ wave order within
+      [run] max_parallel lanes, never two with overlapping touch sets in flight, only while their
+      review minutes fit [review] minutes_per_day; approved bricks merged one at a time in dependency
+      order, idempotently. A merge conflict goes back to the builder (rebase and resolve), else an
+      integration brick; failures retry, fall back, escalate, block or send the brick back to the
+      planner as a G1 proposal; every model call is metered, pausing new dispatch at 80 % and stopping
+      at 100 % with raise cap, stop or cheap-only. Runs are hosted by the engine service, else the
+      engine or terminal, through a per-run inbox and live log, so front ends attach and detach; an
+      fsync'd journal replayed against Git resumes a killed engine without redoing bricks or merges.
+      Protocol extended first (efc70bd), then the desktop half's eight notes. Fixed on the way: a
+      later attempt was diffed against the moved run branch. Tests: waves.rs end to end (7 bricks,
+      2 lanes, conflict, fallback, 80 % pause, kill and resume, send-back); scale run (ignored by
+      default) 18 bricks 165 s sequential against 92 s with 3 builders, 1.79x, same $0.032. Real runs
+      on claude-haiku-5-5 with claude-sonnet-5-5 reviews, 2 lanes, engine killed once each: the first
+      blocked every brick on planner-written bash checks that PowerShell runs (A31); the second built,
+      reviewed and merged all 4 bricks once each in 73 s for $0.053; all real calls $0.10. Acceptance
+      checks now run in bash on every OS, Git's bash on Windows (A31 fixed). Desktop: the run view for
+      whole plans (preview, waves as lanes, budget meter and decision card, integration and conflicts,
+      failures, judgement calls, Git graph, attach and recovery, send-back, Board card), in English and
+      Arabic; all 343 messages of the waves e2e run parse in the desktop.
+  - date: 2026-12-22
     title: "M8: Al-Banna builds one brick in its worktree, Al-Mudaqqiq verifies it on a different model, with the desktop Run view"
     branch: feat/m8-execution
     areas: [L4, L7, L8, desktop, docs]

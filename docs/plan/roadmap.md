@@ -16,8 +16,8 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M6 Al-Muassis and environment setup](#m6-al-muassis-and-environment-setup) | L6 | 9/10 |
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 5/5 |
 | [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 10/10 |
-| [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 0/7 |
-| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 0/5 |
+| [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 7/7 |
+| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 0/6 |
 | [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 0/5 |
 
 ## Needs the owner
@@ -222,13 +222,13 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 
 | Status | Deliverable | Note |
 |---|---|---|
-| ⚪ to do | nasaq-munassiq: durable run journal, queue, dispatch by parallel and review capacity |  |
-| ⚪ to do | Run-time touch-set safety, dependency-ordered integration into the run branch |  |
-| ⚪ to do | Merge conflicts: rebase-and-resolve or an integration brick |  |
-| ⚪ to do | Failures: retry, fallback, escalation, blocked, send-back to the planner |  |
-| ⚪ to do | Budget metering per call: pause at 80 %, stop at 100 % |  |
-| ⚪ to do | Runs in the engine service; desktop attaches; resume after crash and reboot |  |
-| ⚪ to do | Desktop run view: waves as lanes, live bricks, Git graph per brick |  |
+| ✅ done | nasaq-munassiq: durable run journal, queue, dispatch by parallel and review capacity | L7 (ADR 0025): fsync'd journal.jsonl replayed with Git; lanes from [run] max_parallel or max_parallel_agents; review minutes per UTC day from [review] minutes_per_day |
+| ✅ done | Run-time touch-set safety, dependency-ordered integration into the run branch | Glob overlap with every brick in flight, merging or waiting to merge, across waves; merges one at a time, idempotent |
+| ✅ done | Merge conflicts: rebase-and-resolve or an integration brick | Rebase-resolve tested end to end; the integration-brick path in unit tests only |
+| ✅ done | Failures: retry, fallback, escalation, blocked, send-back to the planner | Send-back writes a plan proposal for G1; a coordinator model judges only on plans over 10 bricks |
+| ✅ done | Budget metering per call: pause at 80 %, stop at 100 % | Options at 100 %: raise the cap, stop, continue only cheap bricks; the planner's send-back cost is not metered yet |
+| ✅ done | Runs in the engine service; desktop attaches; resume after crash and reboot | Hosted by nasaqd, else the engine or terminal; live.jsonl and an inbox per run; orphans hosted again at start. The desktop half is separate |
+| ✅ done | Desktop run view: waves as lanes, live bricks, Git graph per brick | Preview, lanes, budget meter and decision card, integration and conflicts, failures, judgement calls, Git graph, attach and recovery, send-back, Board card |
 
 ## M10 Execution: delivery, review at scale and Reflection
 
@@ -240,6 +240,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ⚪ to do | G4 Delivery: merge or open a PR through the GitHub Hirfa |  |
 | ⚪ to do | approve_after gates and the review queue with review-minute accounting |  |
 | ⚪ to do | Run report and metrics write-back; Al-Muwazzi routes by past results |  |
+| ⚪ to do | Meter the planner's send-back call against the run budget (A30) |  |
 | ⚪ to do | Benchmarks b01-b10 through the whole pipeline |  |
 | ⚪ to do | Hub, landing page and docs: all six roles available |  |
 

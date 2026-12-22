@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod cli;
+pub mod waves;
 
 use std::collections::HashMap;
 use std::io::IsTerminal;
@@ -29,6 +30,8 @@ use crate::config::Config;
 pub struct Slot {
     pub running: Arc<AtomicBool>,
     approvals: Mutex<HashMap<String, oneshot::Sender<Approval>>>,
+    /// Waves runs this engine is attached to: the task that copies each one's live log here.
+    pub attached: Mutex<HashMap<String, tokio::task::AbortHandle>>,
 }
 
 impl Slot {
@@ -222,5 +225,67 @@ impl ExecHost for AppExec {
 
     fn broker(&self) -> Option<Arc<dyn nasaq_tools::Broker>> {
         None
+    }
+}
+
+impl nasaq_munassiq::CoordHost for AppExec {
+    fn judge<'a>(
+        &'a self,
+        root: &'a Path,
+        binding: &'a str,
+        input: String,
+    ) -> BoxFuture<'a, Result<ReviewAnswer, String>> {
+        Box::pin(async move {
+            let def = nasaq_roles::get("munassiq").map_err(|e| e.to_string())?;
+            let out = crate::roles::run_def(
+                &self.http,
+                root,
+                def,
+                &input,
+                Some(binding),
+                json!({ "purpose": "coordinate" }),
+                |_| {},
+            )
+            .await
+            .map_err(|e| format!("{e:#}"))?;
+            let model = format!("{}:{}", out.resolved.provider, out.resolved.model);
+            let run = out.run.map_err(|e| e.to_string())?;
+            Ok(ReviewAnswer {
+                output: run.output,
+                cost_usd: out.cost_usd,
+                input_tokens: run.usage.input_tokens,
+                output_tokens: run.usage.output_tokens,
+                model,
+            })
+        })
+    }
+
+    fn propose_plan<'a>(
+        &'a self,
+        root: &'a Path,
+        instruction: String,
+        nodes: Vec<String>,
+    ) -> BoxFuture<'a, Result<String, String>> {
+        Box::pin(async move {
+            let model = crate::plan::RoleModel::new(&self.http);
+            let record = crate::plan::recorder(root);
+            nasaq_planner::propose::propose(root, &model, &instruction, &nodes, &record)
+                .await
+                .map(|p| p.id)
+                .map_err(|e| e.to_string())
+        })
+    }
+
+    fn route_model(&self, root: &Path, route: &str) -> Option<String> {
+        let cfg = Config::load().ok()?;
+        let layers = crate::roles::layers(&cfg, root, Default::default()).ok()?;
+        match layers.route(route)? {
+            Binding::Model { provider, model } => Some(format!("{provider}:{model}")),
+            Binding::Route(_) => None,
+        }
+    }
+
+    fn answer(&self, run: &str, brick: &str, id: &str, approval: Approval) -> bool {
+        self.slot.answer(run, brick, id, approval)
     }
 }

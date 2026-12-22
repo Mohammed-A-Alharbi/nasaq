@@ -1059,6 +1059,7 @@ class S {
     'building' => _('Building', 'قيد البناء'),
     'verifying' => _('Verifying', 'قيد التحقق'),
     'in_review' => _('In review', 'قيد المراجعة'),
+    'integrating' => _('Integrating', 'قيد الدمج'),
     'done' => _('Done', 'منجزة'),
     'blocked' => _('Blocked', 'معلّقة'),
     'rework' => _('Rework', 'إعادة عمل'),
@@ -2469,6 +2470,7 @@ class S {
   String runStatus(String st) => switch (st) {
     'running' => _('Running', 'قيد التشغيل'),
     'waiting' => _('Waiting for you', 'بانتظارك'),
+    'paused' => _('Paused', 'موقوف مؤقتًا'),
     'stopped' => _('Stopped', 'متوقف'),
     'done' => _('Done', 'منتهٍ'),
     'blocked' => _('Blocked', 'معلّق'),
@@ -2682,4 +2684,241 @@ class S {
   String waitingSince(String ago) => _('Waiting $ago', 'تنتظر $ago');
   String reviewMinutes(int min) => _('$min min review', '$min د مراجعة');
   String runBricksCount(int n, int done) => _('$done of $n done', '$done من $n منجزة');
+
+  // Waves (Al-Munassiq, M9)
+  String get runWavesLead => _(
+    'Al-Munassiq builds the plan in waves, several bricks at a time, and merges each into the run branch in order. It meters the budget and keeps going in the engine when you close this window.',
+    'ينفّذ المنسِّق الخطة على موجات، عدة لبنات في وقت واحد، ويدمج كلًّا منها في فرع التشغيل بالترتيب. ويراقب الميزانية، ويواصل العمل في المحرك إن أغلقت هذه النافذة.',
+  );
+  String get pauseNewBricks => _('Pause new bricks', 'إيقاف بدء لبنات جديدة');
+  String get resumeNewBricks => _('Resume new bricks', 'استئناف بدء اللبنات');
+  String hostLabel(String kind, int? pid, bool alive) {
+    if (!alive || kind.isEmpty) return _('No engine runs it now', 'لا محرك يشغّله الآن');
+    final p = pid == null ? '' : ' · pid $pid';
+    return switch (kind) {
+      'service' => _('Runs in the engine service$p', 'يعمل في خدمة المحرك$p'),
+      'terminal' => _('Runs in a terminal$p', 'يعمل في طرفية$p'),
+      _ => _('Runs in the engine$p', 'يعمل في المحرك$p'),
+    };
+  }
+
+  String get detachNote => _(
+    'Closing this window doesn\'t stop the run: the engine keeps building, and the run is here when you come back.',
+    'إغلاق هذه النافذة لا يوقف التشغيل: يواصل المحرك البناء، وتجد التشغيل هنا حين تعود.',
+  );
+  String get wholePlanTitle => _('The whole plan', 'الخطة كاملة');
+  String get wholePlanLead => _(
+    'Al-Munassiq builds every ready brick in waves, with parallel builders.',
+    'يبني المنسِّق كل لبنة جاهزة على موجات، ببنّائين يعملون معًا.',
+  );
+  String get previewWholePlan => _('Preview a run of the whole plan', 'معاينة تشغيل الخطة كاملة');
+  String get runOverview => _('The whole run', 'التشغيل كله');
+  String get backToRun => _('Back to the whole run', 'العودة إلى التشغيل كله');
+  String get runBudgetTitle => _('Budget', 'الميزانية');
+  String get reviewCapacityTitle => _('Your review today', 'مراجعتك اليوم');
+  String get coordinatorTitle => _('Al-Munassiq', 'المنسِّق');
+  String get wavesTitle => _('Waves', 'الموجات');
+  String wavesProgress(int done, int n) => _('$done of $n bricks done', '$done من $n لبنات منجزة');
+  String integrationTitle(String branch) => _('Into $branch', 'الدمج في $branch');
+  String get failuresTitle => _('Failures and what was done', 'الإخفاقات وما فُعل بها');
+  String get decisionsTitle => _('Judgement calls', 'قرارات التقدير');
+  String get gitGraphTitle => _('Git graph', 'مخطط Git');
+  String get gitGraphEmpty => _('Branches appear here once a brick commits.', 'تظهر الفروع هنا بعد أول إيداع للبنة.');
+  String buildersAtOnce(int n) =>
+      n == 1 ? _('1 builder at a time', 'بنّاء واحد في كل مرة') : _('$n builders at once', '$n بنّائين معًا');
+  String builderLane(int n) => _('Lane $n', 'المسار $n');
+  String get laneFree => _('free', 'شاغر');
+  String get addedByCoordinator => _('Added by Al-Munassiq', 'أضافها المنسِّق');
+  String get excludedTitle => _('Left out of the run', 'خارج التشغيل');
+  String waveStatus(String st) => switch (st) {
+    'active' => _('In progress', 'جارية'),
+    'done' => _('Done', 'منجزة'),
+    _ => _('Not started', 'لم تبدأ'),
+  };
+  String waveLabel(String id) => _('Wave $id', 'الموجة $id');
+  String get integrationBrickTag => _('Integration brick', 'لبنة دمج');
+  String get sentBackTag => _('Sent to the planner', 'أُعيدت إلى المخطِّط');
+  String get conflictTag => _('Conflict', 'تعارض');
+  String failuresCount(int n) => n == 1 ? _('1 failure', 'إخفاق واحد') : _('$n failures', '$n إخفاقات');
+  String get noRunCap => _('No cap on this run', 'لا سقف لهذا التشغيل');
+  String spentOfCap(String spent, String cap) => _('$spent of $cap spent', 'أُنفق $spent من $cap');
+  String percent(int n) => isArabic ? '\u2066$n %\u2069' : '$n %';
+  String budgetThresholds(int pause, String pauseUsd, int stop, String stopUsd) => _(
+    'At $pause % ($pauseUsd) no new brick starts · at $stop % ($stopUsd) builders stop after their current step',
+    'عند $pause % ($pauseUsd) لا تبدأ لبنة جديدة · عند $stop % ($stopUsd) يتوقف البنّاؤون بعد خطوتهم الحالية',
+  );
+  String budgetLive(String usd) => _('$usd by attempts still running', '$usd من محاولات ما زالت تعمل');
+  String get budgetAcknowledged =>
+      _('You continued past 80 %: it won\'t pause there again.', 'واصلتَ بعد 80 %: لن يتوقف عندها مجددًا.');
+  String get cheapOnlyTag => _('Only cheap bricks continue', 'تستمر اللبنات الرخيصة فقط');
+  String capRaised(String from, String to, String by) =>
+      _('Cap raised from $from to $to by $by', 'رُفع السقف من $from إلى $to بواسطة $by');
+  String get unpricedCapNote => _(
+    'A model call had no known price: the cap can\'t count it.',
+    'استدعاء نموذج بلا سعر معروف: لا يستطيع السقف احتسابه.',
+  );
+  String reviewedToday(int min) => _('$min min reviewed today', '$min د روجعت اليوم');
+  String reviewUsedToday(int used, int perDay) =>
+      _('$used of $perDay min used today', '$used من $perDay د استُخدمت اليوم');
+  String reviewWaiting(int min) => _('$min min wait for you now', '$min د تنتظرك الآن');
+  String get reviewHeld => _('Held back: their review wouldn\'t fit today', 'مؤجلة: لن تتسع مراجعتها اليوم');
+  String coordinatorCalls(int n, String cost) => n == 1
+      ? _('1 judgement call · $cost', 'قرار تقدير واحد · $cost')
+      : _('$n judgement calls · $cost', '$n قرارات تقدير · $cost');
+  String get noCoordinatorModel =>
+      _('No coordinator model: code decides everything', 'لا نموذج للتنسيق: الشيفرة تقرر كل شيء');
+  String get coordinatorLead => _(
+    'Code queues, dispatches, merges and meters. A model is asked only for judgement calls.',
+    'الشيفرة ترتّب وترسل وتدمج وتحسب. ولا يُسأل نموذج إلا في قرارات التقدير.',
+  );
+  String get budgetExhaustedTitle => _('The cap is spent', 'نفد السقف');
+  String budgetPausedTitle(int pct) => _('$pct % of the cap is spent', 'أُنفق $pct % من السقف');
+  String get budgetExhaustedLead => _(
+    'Builders stopped after their current step; their checkpoints are kept and those attempts don\'t count. Nothing continues until you decide.',
+    'توقف البنّاؤون بعد خطوتهم الحالية؛ حُفظت نقاط حفظهم ولا تُحسب تلك المحاولات. لا يستمر شيء حتى تقرر.',
+  );
+  String get budgetPausedLead => _(
+    'Bricks already building go on. No new brick starts until you decide.',
+    'اللبنات التي تُبنى الآن تستمر. ولا تبدأ لبنة جديدة حتى تقرر.',
+  );
+  String get newCapLabel => _('New cap in \$', 'السقف الجديد بالدولار');
+  String capMustExceed(String spent) => _('The new cap must be above $spent', 'يجب أن يزيد السقف الجديد على $spent');
+  String raiseCapAndContinue(String cap) => _('Raise the cap to $cap and continue', 'رفع السقف إلى $cap والمتابعة');
+  String continueToCap(String cap) => _('Continue to the $cap cap', 'المتابعة حتى سقف $cap');
+  String get continueCheapOnly => _('Continue only cheap bricks', 'متابعة اللبنات الرخيصة فقط');
+  String get stopTheRun => _('Stop the run', 'إيقاف التشغيل');
+  String pauseTitle(String reason) => switch (reason) {
+    'provider' => _('Paused: the providers keep failing', 'متوقف مؤقتًا: المزوّدون يخفقون مرارًا'),
+    _ => _('Paused by you', 'أوقفتَه مؤقتًا'),
+  };
+  String get pauseLead => _(
+    'No new brick starts; bricks in flight finish their pulse.',
+    'لا تبدأ لبنة جديدة؛ واللبنات الجارية تُكمل دورتها.',
+  );
+  String get resumedAfterRestart => _('Resumed after a restart', 'استُؤنف بعد إعادة تشغيل');
+  String recoveredLead(int records, int cut, int merges) => _(
+    'The engine was restarted and took the run over from its journal ($records records) and Git. $cut cut-off attempts start again from their last checkpoint; $merges merges were confirmed. Nothing finished is built again.',
+    'أُعيد تشغيل المحرك فاستلم التشغيل من سجلّه ($records سجلًا) ومن Git. تبدأ $cut محاولات مقطوعة من آخر نقطة حفظ؛ وتأكد $merges دمجًا. لا يُعاد بناء شيء أُنجز.',
+  );
+  String recoveredAction(String action, String state, int attempt) => switch (action) {
+    'integrate' => _('verified: goes straight to integration', 'متحقَّق منها: تذهب إلى الدمج مباشرة'),
+    'merged' => _('its merge was found in Git', 'وُجد دمجها في Git'),
+    _ => _(
+      'was ${nodeStatus(state).toLowerCase()} in attempt $attempt: starts again from its checkpoint',
+      'كانت «${nodeStatus(state)}» في المحاولة $attempt: تبدأ من نقطة حفظها',
+    ),
+  };
+  String sentBackTitle(String brick) => _('$brick went back to the planner', 'أُعيدت $brick إلى المخطِّط');
+  String plannerSendBackLead(String proposal) => _(
+    'Its attempts kept failing verification, so Al-Mukhattit revised the plan as proposal $proposal. Nothing changes until you accept it, and the new revision needs G1 (and G2) again before a run builds it.',
+    'ظلت محاولاتها تخفق في التحقق، فراجع المخطِّط الخطة في المقترح $proposal. لا يتغير شيء حتى تقبله، وتحتاج المراجعة الجديدة إلى G1 (وG2) مجددًا قبل أن يبنيها تشغيل.',
+  );
+  String get sendBackFailedLead => _(
+    'Its attempts kept failing verification, and the planner couldn\'t propose a revision. Open the plan to change the brick yourself.',
+    'ظلت محاولاتها تخفق في التحقق، ولم يستطع المخطِّط اقتراح مراجعة. افتح الخطة لتغيّر اللبنة بنفسك.',
+  );
+  String openProposalInPlan(String p) => _('Open $p in the plan', 'فتح $p في الخطة');
+  String get integrationEmpty => _(
+    'Bricks are merged here one at a time, in dependency order.',
+    'تُدمج اللبنات هنا واحدة تلو أخرى، بترتيب الاعتماد.',
+  );
+  String integrationStep(String step) => switch (step) {
+    'queued' => _('queued', 'في الطابور'),
+    'merging' => _('merging', 'قيد الدمج'),
+    'merged' => _('merged', 'دُمجت'),
+    'already_merged' => _('already merged', 'مدموجة من قبل'),
+    'conflict' => _('conflict', 'تعارض'),
+    'rebase' => _('back to its builder to rebase and resolve', 'عادت إلى بنّائها لإعادة الأساس وحل التعارض'),
+    'integration_brick' => _('an integration brick resolves it', 'تحلّه لبنة دمج'),
+    _ => step,
+  };
+  String get mergeConflictsTitle => _('Conflicts', 'التعارضات');
+  String get decidedByModel => _('Al-Munassiq\'s model decided', 'قرّره نموذج المنسِّق');
+  String get decidedByCode => _('Code\'s rule', 'قاعدة الشيفرة');
+  String get failuresEmpty => _('No failure so far.', 'لا إخفاق حتى الآن.');
+  String failureKind(String k) => switch (k) {
+    'transient' => _('passing error', 'خطأ عابر'),
+    'provider' => _('provider failure', 'إخفاق المزوّد'),
+    'verification' => _('failed verification', 'أخفق التحقق'),
+    'limit' => _('limit reached', 'بلغ الحد'),
+    'interrupted' => _('cut off', 'انقطع'),
+    'budget' => _('budget', 'الميزانية'),
+    _ => k,
+  };
+  String failureAction(String a) => switch (a) {
+    'retry' => _('tried again on the same model', 'أُعيدت على النموذج نفسه'),
+    'fallback' => _('moved to the fallback model', 'انتقلت إلى النموذج البديل'),
+    'escalate' => _('moved one route up', 'صعدت مسارًا'),
+    'blocked' => _('blocked', 'عُلّقت'),
+    'send_back' => _('sent back to the planner', 'أُعيدت إلى المخطِّط'),
+    'again' => _('another attempt', 'محاولة أخرى'),
+    _ => a,
+  };
+  String get decisionsEmpty => _('No judgement call so far.', 'لا قرار تقدير حتى الآن.');
+  String decisionQuestion(String q) => switch (q) {
+    'conflict' => _('A merge conflict', 'تعارض دمج'),
+    'escalate' => _('Escalate or try again', 'التصعيد أم المحاولة مجددًا'),
+    'send_back' => _('Send back to the planner', 'الإعادة إلى المخطِّط'),
+    _ => q,
+  };
+  String decisionChoice(String c) => _('→ $c', '← $c');
+  String decisionOption(String o) => switch (o) {
+    'rebase' => _('rebase and resolve', 'إعادة الأساس والحل'),
+    'integration_brick' => _('an integration brick', 'لبنة دمج'),
+    'escalate' => _('one route up', 'مسار أعلى'),
+    'again' => _('one more attempt', 'محاولة أخرى'),
+    'send_back' => _('send back', 'الإعادة'),
+    _ => o,
+  };
+  String decisionOptions(String list) => _('Options: $list', 'الخيارات: $list');
+  String get inTheRunTitle => _('In the run', 'في التشغيل');
+  String get verifiedTag => _('Verified', 'متحقَّق منها');
+  String integratesLead(String brick) => _(
+    'Added by Al-Munassiq to resolve a conflict of $brick. Its touch set is exactly the conflicting files; a person reviews it.',
+    'أضافها المنسِّق لحل تعارض في $brick. نطاق لمسها هو الملفات المتعارضة بالضبط؛ ويراجعها شخص.',
+  );
+  String rebaseLead(String onto) => _(
+    'This attempt rebases onto the run branch at $onto and resolves the conflict in:',
+    'تعيد هذه المحاولة الأساس إلى فرع التشغيل عند $onto وتحل التعارض في:',
+  );
+  String get modelsTried => _('Models tried', 'النماذج التي جُرّبت');
+  String escalatedLead(String from, String to, int? after) => after == null
+      ? _('Moved from route $from to $to', 'انتقلت من مسار $from إلى $to')
+      : _(
+          'Moved from route $from to $to after $after failed attempts',
+          'انتقلت من مسار $from إلى $to بعد $after محاولات مخفقة',
+        );
+  String get runWholePlanTitle => _('Run the whole plan', 'تشغيل الخطة كاملة');
+  String get runWholePlanLead => _(
+    'Al-Munassiq runs every ready brick of the live plan in waves. Bricks that touch the same files never build at the same time; each is verified and merged into a run branch, never into yours.',
+    'يشغّل المنسِّق كل لبنة جاهزة في الخطة الحية على موجات. لا تُبنى لبنتان تلمسان الملفات نفسها في وقت واحد؛ وتُفحص كلٌّ منها وتُدمج في فرع تشغيل، لا في فرعك.',
+  );
+  String get fewerBuilders => _('Fewer builders at once', 'بنّاؤون أقل معًا');
+  String get moreBuilders => _('More builders at once', 'بنّاؤون أكثر معًا');
+  String planBudgetLine(String estimate, String cap, String pause, String stop) => _(
+    'Estimated $estimate of a $cap cap · pauses at $pause · stops at $stop',
+    'التقدير $estimate من سقف $cap · يتوقف مؤقتًا عند $pause · يتوقف عند $stop',
+  );
+  String reviewPerDay(int min) => _('$min min of your review a day', '$min د من مراجعتك يوميًا');
+  String get runWholePlan => _('Run the whole plan', 'تشغيل الخطة كاملة');
+  String runPlanOn(int bricks, int waves, String branch) =>
+      _('Run $bricks bricks in $waves waves on $branch', 'تشغيل $bricks لبنات في $waves موجات على $branch');
+  String get runKeepsGoing => _(
+    'The engine runs it: you can close this window and come back.',
+    'المحرك يشغّله: يمكنك إغلاق هذه النافذة والعودة.',
+  );
+  String graphRunDetail(int merges, String head) => _('$merges merges · head $head', '$merges دمج · الرأس $head');
+  String graphBrickDetail(int commits, String? merge) => merge == null
+      ? _('$commits commits', '$commits إيداعات')
+      : _('$commits commits · merged $merge', '$commits إيداعات · دُمجت $merge');
+  String boardWaves(int at, int total, int done, int n) =>
+      _('Wave $at of $total · $done of $n done', 'الموجة $at من $total · $done من $n منجزة');
+  String boardWaiting(int n) => n == 1 ? _('1 waits for you', 'واحدة بانتظارك') : _('$n wait for you', '$n بانتظارك');
+  String boardPaused(String reason) => switch (reason) {
+    'budget_80' => _('Paused at 80 % of the cap', 'متوقف مؤقتًا عند 80 % من السقف'),
+    'budget_100' => _('The cap is spent', 'نفد السقف'),
+    'provider' => _('Paused: providers failing', 'متوقف مؤقتًا: المزوّدون يخفقون'),
+    _ => _('Paused by you', 'أوقفتَه مؤقتًا'),
+  };
+  String get boardSentBack => _('Plan revised: needs G1', 'رُوجعت الخطة: تحتاج G1');
 }

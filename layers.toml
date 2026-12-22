@@ -33,6 +33,7 @@ nasaq-tools = 7          # the builder's tools, with the brick's write scope
 nasaq-agent-runtime = 7  # the builder's agent loop (Al-Banna)
 nasaq-mudaqqiq = 7       # Al-Mudaqqiq: checks, the different-model review, evidence (ADR 0024)
 nasaq-banna = 7          # Al-Banna: runs, worktrees, the context pack, the builder and the build stage (ADR 0024)
+nasaq-munassiq = 7       # Al-Munassiq: the coordinator, waves, parallel builders, integration, budget, recovery (ADR 0025)
 nasaq-cli = 8
 
 [rules]

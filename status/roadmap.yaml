@@ -189,13 +189,13 @@ milestones:
     goal: A whole plan runs in waves with parallel builders, integration, budget control and recovery.
     exit: "A 15-20 brick plan runs with two or more parallel builders, survives a killed engine and a provider outage without redoing finished bricks, stays in budget and ends with no unresolved conflict."
     items:
-      - { title: "nasaq-munassiq: durable run journal, queue, dispatch by parallel and review capacity", status: todo }
-      - { title: "Run-time touch-set safety, dependency-ordered integration into the run branch", status: todo }
-      - { title: "Merge conflicts: rebase-and-resolve or an integration brick", status: todo }
-      - { title: "Failures: retry, fallback, escalation, blocked, send-back to the planner", status: todo }
-      - { title: "Budget metering per call: pause at 80 %, stop at 100 %", status: todo }
-      - { title: "Runs in the engine service; desktop attaches; resume after crash and reboot", status: todo }
-      - { title: "Desktop run view: waves as lanes, live bricks, Git graph per brick", status: todo }
+      - { title: "nasaq-munassiq: durable run journal, queue, dispatch by parallel and review capacity", status: done, note: "L7 (ADR 0025): fsync'd journal.jsonl replayed with Git; lanes from [run] max_parallel or max_parallel_agents; review minutes per UTC day from [review] minutes_per_day" }
+      - { title: "Run-time touch-set safety, dependency-ordered integration into the run branch", status: done, note: "Glob overlap with every brick in flight, merging or waiting to merge, across waves; merges one at a time, idempotent" }
+      - { title: "Merge conflicts: rebase-and-resolve or an integration brick", status: done, note: "Rebase-resolve tested end to end; the integration-brick path in unit tests only" }
+      - { title: "Failures: retry, fallback, escalation, blocked, send-back to the planner", status: done, note: "Send-back writes a plan proposal for G1; a coordinator model judges only on plans over 10 bricks" }
+      - { title: "Budget metering per call: pause at 80 %, stop at 100 %", status: done, note: "Options at 100 %: raise the cap, stop, continue only cheap bricks; the planner's send-back cost is not metered yet" }
+      - { title: "Runs in the engine service; desktop attaches; resume after crash and reboot", status: done, note: "Hosted by nasaqd, else the engine or terminal; live.jsonl and an inbox per run; orphans hosted again at start. The desktop half is separate" }
+      - { title: "Desktop run view: waves as lanes, live bricks, Git graph per brick", status: done, note: "Preview, lanes, budget meter and decision card, integration and conflicts, failures, judgement calls, Git graph, attach and recovery, send-back, Board card" }
 
   - id: M10
     title: "Execution: delivery, review at scale and Reflection"
@@ -206,6 +206,7 @@ milestones:
       - { title: "G4 Delivery: merge or open a PR through the GitHub Hirfa", status: todo }
       - { title: "approve_after gates and the review queue with review-minute accounting", status: todo }
       - { title: "Run report and metrics write-back; Al-Muwazzi routes by past results", status: todo }
+      - { title: "Meter the planner's send-back call against the run budget (A30)", status: todo }
       - { title: "Benchmarks b01-b10 through the whole pipeline", status: todo }
       - { title: "Hub, landing page and docs: all six roles available", status: todo }
 

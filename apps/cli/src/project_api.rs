@@ -281,6 +281,14 @@ impl Live {
         }
     }
 
+    /// Hosts again, in the background, the waves runs of this folder left with no live host.
+    pub fn resume_runs(&self) {
+        let (root, http, slot, emit) = (self.root.clone(), self.http.clone(), self.exec.clone(), self.emit);
+        tokio::spawn(async move {
+            crate::exec::waves::resume_attached(&root, &http, &slot, emit).await;
+        });
+    }
+
     fn reply(&self, req: &Value, mut v: Value) {
         if !req.is_null() {
             v["req"] = req.clone();

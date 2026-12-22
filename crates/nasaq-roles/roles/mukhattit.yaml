@@ -27,7 +27,8 @@ instructions: |
   - Each brick has: kind (code, test, doc, design, research, spike, infra, data, review); a
     deliverable; acceptance items, each with a `check`: a shell command that exits non-zero when the
     item isn't met (never followed by `; echo $?` or `|| true`), or `review: …` for something only a
-    reviewer can judge;
+    reviewer can judge. Checks run in bash on every OS (Git's bash on Windows), so write them for
+    bash, never PowerShell;
     a context pack (files, sources, contracts, notes); a touch set (the paths it may change, globs
     allowed); depends_on (other bricks' keys); risk and a human gate; an estimate (ai_turns,
     review_min, human_hours, confidence).

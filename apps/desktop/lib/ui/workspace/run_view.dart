@@ -14,6 +14,7 @@ import 'intake_widgets.dart' show InlineNote;
 import 'plan_view.dart' show PlanCard;
 import 'plan_widgets.dart' show NodeStatusChip, PlanRiskChip;
 import 'run_review.dart';
+import 'run_waves.dart';
 import 'run_widgets.dart';
 
 /// Below this width the brick list goes above the brick instead of beside it.
@@ -34,11 +35,13 @@ List<PlanNode> buildableBricks(WorkspaceSession session) {
   ];
 }
 
-/// The Run view (Al-Banna and Al-Mudaqqiq, M8): one brick at a time. On the side, the bricks
-/// waiting for you, the bricks of the run and those ready to build; in the middle, the selected
-/// brick: whether it can start, its state, the decision a person takes on it, the builder's live
-/// steps, its limits, the check results, the review on a different model and the evidence. The
-/// engine builds, checks and decides what may happen; this view sends commands and draws replies.
+/// The Run view (Al-Banna and Al-Mudaqqiq, M8; Al-Munassiq, M9). On the side, the bricks waiting
+/// for you, a run of the whole plan, the bricks of the run and those ready to build; in the
+/// middle, the selected brick: whether it can start, its state, the decision a person takes on it,
+/// the builder's live steps, its limits, the check results, the review on a different model and
+/// the evidence. A waves run with no brick selected shows the whole run: its waves as lanes, the
+/// budget, integration and the Git graph. The engine builds, checks and decides what may happen;
+/// this view sends commands and draws replies.
 class RunView extends StatelessWidget {
   const RunView({super.key, required this.session, this.onOpenPlan});
   final WorkspaceSession session;
@@ -117,6 +120,8 @@ class RunView extends StatelessWidget {
     final s = context.s;
     final t = context.tokens;
     final code = model.selected;
+    if (code == planRunKey) return WavesStartPanel(model: model);
+    if (code == null && (model.run?.waved ?? false)) return WavesRunPanel(model: model, onOpenPlan: onOpenPlan);
     if (code == null) {
       return Center(
         child: Text(
@@ -147,7 +152,7 @@ class _RunHeader extends StatelessWidget {
         Text(s.runView, style: context.text.displaySmall),
         const SizedBox(height: NasaqSpace.s1),
         Text(
-          s.runLead,
+          run?.waved ?? false ? s.runWavesLead : s.runLead,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: context.text.bodyMedium?.copyWith(color: t.textMuted),
@@ -190,7 +195,23 @@ class _RunHeader extends StatelessWidget {
                 fg: t.text,
               ),
               if (run.unpriced) TagChip(s.unpricedRunNote, bg: t.warningSoft, fg: t.warning),
+              if (run.waved)
+                TagChip(
+                  s.hostLabel(run.host?.kind ?? '', run.host?.pid, run.host?.alive ?? false),
+                  key: const ValueKey('run-host'),
+                  bg: run.host?.alive ?? false ? t.raised : t.warningSoft,
+                  fg: run.host?.alive ?? false ? t.textMuted : t.warning,
+                ),
             ],
+          ),
+        if (run != null && run.waved && !run.finished)
+          Padding(
+            padding: const EdgeInsets.only(top: NasaqSpace.s1),
+            child: Text(
+              s.detachNote,
+              key: const ValueKey('detach-note'),
+              style: context.text.labelSmall?.copyWith(color: t.textSubtle),
+            ),
           ),
         if (run != null)
           for (final w in run.warnings)
@@ -201,6 +222,7 @@ class _RunHeader extends StatelessWidget {
       ],
     );
     final stopping = model.stopping;
+    if (run != null && run.waved) return _wavesControls(context, title, run);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -215,6 +237,67 @@ class _RunHeader extends StatelessWidget {
               label: Text(stopping ? s.stoppingRun : s.stopRun, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
           ),
+        ],
+      ],
+    );
+  }
+}
+
+extension on _RunHeader {
+  /// A waves run's controls: pause new bricks while it runs, resume it when a person (or the
+  /// providers) paused it, stop it. At a budget pause the decision card takes over: no resume here.
+  Widget _wavesControls(BuildContext context, Widget title, ExecutionRun run) {
+    final s = context.s;
+    final t = context.tokens;
+    final busy = model.busyWith(run.id);
+    final pause = run.pause;
+    final canPause = run.status == 'running' || run.status == 'waiting';
+    final canResume = run.paused && !(pause?.budget ?? false);
+    final canStop = !run.finished;
+    final result = model.results[run.id];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: title),
+            const SizedBox(width: NasaqSpace.s4),
+            Flexible(
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: NasaqSpace.s2,
+                runSpacing: NasaqSpace.s2,
+                children: [
+                  if (canResume)
+                    FilledButton.icon(
+                      key: const ValueKey('run-resume'),
+                      onPressed: busy ? null : model.resume,
+                      icon: NasaqIcon('play', size: 14, color: busy ? t.textSubtle : context.colors.onPrimary),
+                      label: Text(s.resumeNewBricks),
+                    ),
+                  if (canPause)
+                    OutlinedButton.icon(
+                      key: const ValueKey('run-pause'),
+                      onPressed: busy ? null : model.pause,
+                      icon: NasaqIcon('pause', size: 14, color: busy ? t.textSubtle : t.text),
+                      label: Text(s.pauseNewBricks),
+                    ),
+                  if (canStop)
+                    TextButton.icon(
+                      key: const ValueKey('run-stop'),
+                      onPressed: busy || model.stopping ? null : model.stop,
+                      icon: NasaqIcon('stop', size: 14, color: model.stopping ? t.textSubtle : t.text),
+                      label: Text(model.stopping ? s.stoppingRun : s.stopRun),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        if (result != null && !result.ok) ...[
+          const SizedBox(height: NasaqSpace.s2),
+          InlineNote(executionRefusal(context, result)),
         ],
       ],
     );
@@ -244,6 +327,29 @@ class _SideList extends StatelessWidget {
           trailing: queue.isEmpty ? null : TagChip('${queue.length}', bg: t.warningSoft, fg: t.warning),
           child: ReviewQueueList(items: queue, selected: m.selected, onSelect: m.select),
         ),
+        if (run == null || !run.waved || run.finished) ...[
+          const SizedBox(height: NasaqSpace.s3),
+          RunSection(
+            key: const ValueKey('whole-plan'),
+            title: s.wholePlanTitle,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(s.wholePlanLead, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+                const SizedBox(height: NasaqSpace.s1),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const ValueKey('whole-plan-preview'),
+                    onPressed: () => m.select(planRunKey),
+                    icon: NasaqIcon('runs', size: 14, color: t.text),
+                    label: Text(s.previewWholePlan),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (run != null && run.bricks.isNotEmpty) ...[
           const SizedBox(height: NasaqSpace.s3),
           RunSection(
@@ -252,6 +358,16 @@ class _SideList extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (run.waved)
+                  BrickListRow(
+                    key: const ValueKey('run-overview'),
+                    code: run.id,
+                    title: s.runOverview,
+                    selected: m.selected == null,
+                    onTap: () => m.select(null),
+                    badges: [RunStatusChip(run.status)],
+                    detail: s.wavesProgress(run.doneCount, run.bricks.length),
+                  ),
                 for (final b in run.bricks)
                   BrickListRow(
                     key: ValueKey('run-brick-${b.brick}'),
@@ -351,11 +467,22 @@ class _BrickPanelState extends State<BrickPanel> {
     final ev = model.evidence[b.brick];
     final branch = model.run?.brick(b.brick) != null ? model.run!.branch : '';
     final gap = const SizedBox(height: NasaqSpace.s3);
+    final waved = (model.run?.waved ?? false) && model.run!.brick(b.brick) != null;
     return SingleChildScrollView(
       key: ValueKey('brick-panel-${b.brick}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (waved)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const ValueKey('back-to-run'),
+                onPressed: () => model.select(null),
+                icon: Transform.flip(flipX: true, child: NasaqIcon('chevron-right', size: 14, color: t.text)),
+                label: Text(s.backToRun),
+              ),
+            ),
           PlanCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -412,6 +539,7 @@ class _BrickPanelState extends State<BrickPanel> {
             BrickDecisionCard(model: model, brick: b, runBranch: branch.isEmpty ? b.branch : branch),
           ],
           for (final a in approvals) ...[gap, BuildApprovalCard(model: model, brick: b.brick, step: a)],
+          if (waved) ...[gap, WavesBrickSection(model: model, brick: b, onOpenPlan: widget.onOpenPlan)],
           gap,
           LayoutBuilder(
             builder: (context, box) {

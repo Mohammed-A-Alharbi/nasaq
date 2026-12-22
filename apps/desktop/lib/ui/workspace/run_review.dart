@@ -36,7 +36,12 @@ class BrickDecisionCard extends StatelessWidget {
 
   /// Whether [b] needs a person now.
   static bool needed(BrickRun b) =>
-      b.awaitingGate != null || ((b.state == 'blocked' || b.state == 'rework') && !b.running);
+      b.awaitingGate != null ||
+      ((b.state == 'blocked' || b.state == 'rework') && !b.running && b.sentBack == null && !_coordinatorRetries(b));
+
+  /// A waves brick in rework whose next attempt the coordinator starts by itself.
+  static bool _coordinatorRetries(BrickRun b) =>
+      b.state == 'rework' && b.wave != null && (b.maxAttempts == null || b.attempt < b.maxAttempts!);
 
   Future<void> _approve() async {
     final g = brick.awaitingGate!;

@@ -181,7 +181,8 @@ final class BrickRunMove {
 
 /// One brick in a run: its state, attempts, branch and commits, the builder and verifier models,
 /// its B-gates, limits and what it used, how the last attempt ended and why it is in rework or
-/// blocked.
+/// blocked. In a waves run (M9) also its wave and lane, whether the coordinator added it to
+/// resolve a conflict, its integration, the models tried, its failures, and a send-back.
 final class BrickRun {
   const BrickRun({
     required this.brick,
@@ -202,6 +203,17 @@ final class BrickRun {
     this.reason,
     this.history = const [],
     this.evidence,
+    this.wave,
+    this.lane,
+    this.kind = 'plan',
+    this.integrates,
+    this.integration,
+    this.rebase,
+    this.modelsTried = const [],
+    this.failures = const [],
+    this.escalated,
+    this.sentBack,
+    this.verified = false,
   });
   factory BrickRun.fromJson(Map<String, dynamic> j) => BrickRun(
     brick: _str(j, 'brick'),
@@ -222,14 +234,25 @@ final class BrickRun {
     reason: _optText(j, 'reason'),
     history: [for (final h in _objects(j, 'history')) BrickRunMove.fromJson(h)],
     evidence: _optText(j, 'evidence'),
+    wave: _optText(j, 'wave'),
+    lane: _optInt(j, 'lane'),
+    kind: _str(j, 'kind', 'plan'),
+    integrates: _objOrNull(j, 'integrates', BrickIntegrates.fromJson),
+    integration: _objOrNull(j, 'integration', BrickIntegration.fromJson),
+    rebase: _objOrNull(j, 'rebase', BrickRebase.fromJson),
+    modelsTried: _textList(j['models_tried']),
+    failures: [for (final f in _objects(j, 'failures')) BrickFailure.fromJson(f)],
+    escalated: _objOrNull(j, 'escalated', BrickEscalation.fromJson),
+    sentBack: _objOrNull(j, 'sent_back', BrickSentBack.fromJson),
+    verified: _bool(j, 'verified'),
   );
 
   /// The brick's code, `1.1.1.1`.
   final String brick;
   final String title;
 
-  /// `ready`, `dispatched`, `building`, `verifying`, `in_review`, `done`, `rework`, `blocked` or
-  /// `skipped`.
+  /// `ready`, `dispatched`, `building`, `verifying`, `in_review`, `integrating` (waves only),
+  /// `done`, `rework`, `blocked` or `skipped`.
   final String state;
   final int attempt;
   final int? maxAttempts;
@@ -252,8 +275,28 @@ final class BrickRun {
   /// The evidence folder, `.nasaq/evidence/1.1.1.1/`.
   final String? evidence;
 
+  /// Waves runs: the brick's wave (`W2`) and its lane while in flight.
+  final String? wave;
+  final int? lane;
+
+  /// `plan`, or `integration` for a brick the coordinator added to resolve a conflict.
+  final String kind;
+  final BrickIntegrates? integrates;
+  final BrickIntegration? integration;
+  final BrickRebase? rebase;
+  final List<String> modelsTried;
+  final List<BrickFailure> failures;
+  final BrickEscalation? escalated;
+  final BrickSentBack? sentBack;
+
+  /// Verification passed for the current head.
+  final bool verified;
+
   /// The engine is working on it.
-  bool get running => brickRunningStates.contains(state);
+  bool get running => brickRunningStates.contains(state) || state == 'integrating';
+
+  /// An integration brick the coordinator added.
+  bool get integrationBrick => kind == 'integration';
 
   /// The gate waiting for a person, if any.
   BrickGate? get awaitingGate => gates.where((g) => g.awaiting).firstOrNull;
@@ -262,54 +305,89 @@ final class BrickRun {
   BrickGate? gate(String gate) => gates.where((g) => g.gate == gate).firstOrNull;
 
   /// This brick with [state] (and [attempt]) changed, as a `brick_state` says.
-  BrickRun moved(String state, {int? attempt, String? reason, int unix = 0}) => BrickRun(
-    brick: brick,
-    title: title,
+  BrickRun moved(String state, {int? attempt, String? reason, int unix = 0}) => _copy(
     state: state,
     attempt: attempt ?? this.attempt,
-    maxAttempts: maxAttempts,
-    branch: branch,
-    base: base,
-    head: head,
-    merge: merge,
-    builder: builder,
-    verifier: verifier,
-    gates: gates,
-    limits: limits,
-    used: used,
-    outcome: outcome,
     reason: reason ?? (state == 'rework' || state == 'blocked' ? this.reason : null),
+    clearReason: reason == null && state != 'rework' && state != 'blocked',
     history: [
       ...history,
       BrickRunMove(state: state, attempt: attempt ?? this.attempt, unix: unix, note: reason ?? ''),
     ],
-    evidence: evidence,
   );
 
   /// This brick with [gate] in place of the gate of its kind.
-  BrickRun withGate(BrickGate gate) => BrickRun(
-    brick: brick,
-    title: title,
-    state: state,
-    attempt: attempt,
-    maxAttempts: maxAttempts,
-    branch: branch,
-    base: base,
-    head: head,
-    merge: merge,
-    builder: builder,
-    verifier: verifier,
+  BrickRun withGate(BrickGate gate) => _copy(
     gates: [
       for (final g in gates)
         if (g.gate != gate.gate) g,
       gate,
     ]..sort((a, b) => (a.gate == 'approve_before' ? 0 : 1) - (b.gate == 'approve_before' ? 0 : 1)),
+  );
+
+  /// This brick with what a waves message says of it.
+  BrickRun withWaves({
+    int? lane,
+    bool clearLane = false,
+    BrickIntegration? integration,
+    String? merge,
+    List<BrickFailure>? failures,
+    List<String>? modelsTried,
+    BrickSentBack? sentBack,
+  }) => _copy(
+    lane: lane,
+    clearLane: clearLane,
+    integration: integration,
+    merge: merge,
+    failures: failures,
+    modelsTried: modelsTried,
+    sentBack: sentBack,
+  );
+
+  BrickRun _copy({
+    String? state,
+    int? attempt,
+    String? reason,
+    bool clearReason = false,
+    List<BrickRunMove>? history,
+    List<BrickGate>? gates,
+    int? lane,
+    bool clearLane = false,
+    BrickIntegration? integration,
+    String? merge,
+    List<BrickFailure>? failures,
+    List<String>? modelsTried,
+    BrickSentBack? sentBack,
+  }) => BrickRun(
+    brick: brick,
+    title: title,
+    state: state ?? this.state,
+    attempt: attempt ?? this.attempt,
+    maxAttempts: maxAttempts,
+    branch: branch,
+    base: base,
+    head: head,
+    merge: merge ?? this.merge,
+    builder: builder,
+    verifier: verifier,
+    gates: gates ?? this.gates,
     limits: limits,
     used: used,
     outcome: outcome,
-    reason: reason,
-    history: history,
+    reason: clearReason ? null : (reason ?? this.reason),
+    history: history ?? this.history,
     evidence: evidence,
+    wave: wave,
+    lane: clearLane ? null : (lane ?? this.lane),
+    kind: kind,
+    integrates: integrates,
+    integration: integration ?? this.integration,
+    rebase: rebase,
+    modelsTried: modelsTried ?? this.modelsTried,
+    failures: failures ?? this.failures,
+    escalated: escalated,
+    sentBack: sentBack ?? this.sentBack,
+    verified: verified,
   );
 }
 
@@ -321,7 +399,10 @@ final class RunWaiting {
 }
 
 /// A run (`run.yaml`): its snapshot, status, every brick's state, the gates waiting, its cost
-/// against the cap, and warnings such as uncommitted changes left out of it.
+/// against the cap, and warnings such as uncommitted changes left out of it. A waves run (M9) also
+/// has its waves and lanes, why it is paused, its budget and review capacity, the coordinator, the
+/// host that advances it, its integration, the bricks left out, send-backs and its journal; in a
+/// single run those are empty.
 final class ExecutionRun {
   const ExecutionRun({
     this.schema = 1,
@@ -340,6 +421,18 @@ final class ExecutionRun {
     this.updatedUnix = 0,
     this.finishedUnix,
     this.error,
+    this.pause,
+    this.maxParallel = 0,
+    this.waves = const [],
+    this.lanes = const [],
+    this.budget,
+    this.review = const RunReviewCapacity(),
+    this.coordinator = const RunCoordinator(),
+    this.host,
+    this.integration = const RunIntegrationState(),
+    this.excluded = const [],
+    this.sendBacks = const [],
+    this.journal = const RunJournalInfo(),
   });
   factory ExecutionRun.fromJson(Map<String, dynamic> j) => ExecutionRun(
     schema: _optInt(j, 'run_state') ?? 1,
@@ -358,6 +451,18 @@ final class ExecutionRun {
     updatedUnix: _int(j, 'updated_unix'),
     finishedUnix: _optInt(j, 'finished_unix'),
     error: _optText(j, 'error'),
+    pause: RunPause.parse(j['pause']),
+    maxParallel: _int(j, 'max_parallel'),
+    waves: [for (final w in _objects(j, 'waves')) RunWave.fromJson(w)],
+    lanes: [for (final l in _objects(j, 'lanes')) RunLane.fromJson(l)],
+    budget: RunBudget.parse(j['budget']),
+    review: RunReviewCapacity.fromJson(_objectOrNull(j, 'review')),
+    coordinator: RunCoordinator.fromJson(_objectOrNull(j, 'coordinator')),
+    host: RunHost.parse(j['host']),
+    integration: RunIntegrationState.fromJson(_objectOrNull(j, 'integration')),
+    excluded: [for (final e in _objects(j, 'excluded')) ExcludedBrick.fromJson(e)],
+    sendBacks: [for (final b in _objects(j, 'send_backs')) RunSendBackRef.fromJson(b)],
+    journal: RunJournalInfo.fromJson(_objectOrNull(j, 'journal')),
   );
   final int schema;
 
@@ -367,7 +472,8 @@ final class ExecutionRun {
   /// `single` (M8) or `waves` (M9).
   final String mode;
 
-  /// `running`, `waiting` (a gate waits), `stopped`, `done`, `blocked` or `failed`.
+  /// `running`, `waiting` (a gate waits), `paused` (waves only), `stopped`, `done`, `blocked` or
+  /// `failed`.
   final String status;
   final RunSnapshot snapshot;
   final List<BrickRun> bricks;
@@ -380,17 +486,48 @@ final class ExecutionRun {
   final int? finishedUnix;
   final String? error;
 
+  /// Waves runs: why no new brick starts (null while it may).
+  final RunPause? pause;
+  final int maxParallel;
+  final List<RunWave> waves;
+  final List<RunLane> lanes;
+  final RunBudget? budget;
+  final RunReviewCapacity review;
+  final RunCoordinator coordinator;
+
+  /// The process advancing it (null: none).
+  final RunHost? host;
+  final RunIntegrationState integration;
+  final List<ExcludedBrick> excluded;
+  final List<RunSendBackRef> sendBacks;
+  final RunJournalInfo journal;
+
+  /// A run of many bricks by Al-Munassiq.
+  bool get waved => mode == 'waves';
+
   /// The run branch, `nasaq/run-0001`.
   String get branch => snapshot.branch;
 
-  /// The engine is still working on it (not waiting, stopped or ended).
+  /// The engine is still working on it (not waiting, paused, stopped or ended).
   bool get running => status == 'running';
+
+  /// No new brick starts until a person resumes it or decides the budget.
+  bool get paused => status == 'paused';
 
   /// The run has ended one way or another.
   bool get finished => status == 'done' || status == 'failed' || status == 'stopped' || status == 'blocked';
 
   /// The brick run of [brick], if it is in this run.
   BrickRun? brick(String brick) => bricks.where((b) => b.brick == brick).firstOrNull;
+
+  /// The wave in progress (the first that isn't done), if any.
+  RunWave? get currentWave => waves.where((w) => !w.done).firstOrNull;
+
+  /// The bricks that are done.
+  int get doneCount => bricks.where((b) => b.state == 'done').length;
+
+  /// The budget: the run's own in a waves run, else built from its cost and cap.
+  RunBudget get budgetOrCost => budget ?? RunBudget(capUsd: capUsd, spentUsd: costUsd ?? 0);
 
   /// This run with [b] in place of its brick of the same code (added when it isn't there).
   ExecutionRun withBrick(BrickRun b) => _copy(
@@ -399,12 +536,27 @@ final class ExecutionRun {
         : [...bricks, b],
   );
 
+  /// This run with [waves], [lanes], [maxParallel], [budget] or [host] changed, as a waves
+  /// message says.
+  ExecutionRun withWaves({
+    List<RunWave>? waves,
+    List<RunLane>? lanes,
+    int? maxParallel,
+    RunBudget? budget,
+    RunHost? host,
+    List<RunSendBackRef>? sendBacks,
+  }) => _copy(waves: waves, lanes: lanes, maxParallel: maxParallel, budget: budget, host: host, sendBacks: sendBacks);
+
   /// This run with what a later message of the same run says, keeping what it leaves out (the
   /// engine's pushed runs carry every field, but a shortened one must not wipe the bricks).
   ExecutionRun mergedWith(Map<String, dynamic> j) {
     final next = ExecutionRun.fromJson(j);
     if (next.id != id) return next;
+    final budget = j['budget'] is Map
+        ? RunBudget.fromJson(_object(j, 'budget'), this.budget ?? const RunBudget())
+        : null;
     return next._copy(
+      mode: j.containsKey('mode') ? null : mode,
       snapshot: j['snapshot'] is Map ? null : snapshot,
       bricks: j['bricks'] is List ? _mergeBricks(next.bricks) : bricks,
       waiting: j.containsKey('waiting') ? null : waiting,
@@ -413,6 +565,17 @@ final class ExecutionRun {
       warnings: j.containsKey('warnings') ? null : warnings,
       by: j.containsKey('by') ? null : by,
       startedUnix: j.containsKey('started_unix') ? null : startedUnix,
+      maxParallel: j.containsKey('max_parallel') ? null : maxParallel,
+      waves: j.containsKey('waves') ? null : waves,
+      lanes: j.containsKey('lanes') ? null : lanes,
+      budget: budget ?? this.budget,
+      review: j.containsKey('review') ? null : review,
+      coordinator: j.containsKey('coordinator') ? null : coordinator,
+      host: j.containsKey('host') ? null : host,
+      integration: j.containsKey('integration') ? null : integration,
+      excluded: j.containsKey('excluded') ? null : excluded,
+      sendBacks: j.containsKey('send_backs') ? null : sendBacks,
+      journal: j.containsKey('journal') ? null : journal,
     );
   }
 
@@ -427,6 +590,7 @@ final class ExecutionRun {
   ];
 
   ExecutionRun _copy({
+    String? mode,
     RunSnapshot? snapshot,
     List<BrickRun>? bricks,
     List<RunWaiting>? waiting,
@@ -435,10 +599,21 @@ final class ExecutionRun {
     List<String>? warnings,
     String? by,
     int? startedUnix,
+    int? maxParallel,
+    List<RunWave>? waves,
+    List<RunLane>? lanes,
+    RunBudget? budget,
+    RunReviewCapacity? review,
+    RunCoordinator? coordinator,
+    RunHost? host,
+    RunIntegrationState? integration,
+    List<ExcludedBrick>? excluded,
+    List<RunSendBackRef>? sendBacks,
+    RunJournalInfo? journal,
   }) => ExecutionRun(
     schema: schema,
     id: id,
-    mode: mode,
+    mode: mode ?? this.mode,
     status: status,
     snapshot: snapshot ?? this.snapshot,
     bricks: bricks ?? this.bricks,
@@ -452,6 +627,18 @@ final class ExecutionRun {
     updatedUnix: updatedUnix,
     finishedUnix: finishedUnix,
     error: error,
+    pause: pause,
+    maxParallel: maxParallel ?? this.maxParallel,
+    waves: waves ?? this.waves,
+    lanes: lanes ?? this.lanes,
+    budget: budget ?? this.budget,
+    review: review ?? this.review,
+    coordinator: coordinator ?? this.coordinator,
+    host: host ?? this.host,
+    integration: integration ?? this.integration,
+    excluded: excluded ?? this.excluded,
+    sendBacks: sendBacks ?? this.sendBacks,
+    journal: journal ?? this.journal,
   );
 }
 
@@ -919,6 +1106,7 @@ final class EvidencePack {
 final class RunListItem {
   const RunListItem({
     required this.id,
+    this.mode = 'single',
     this.status = '',
     this.bricks = const [],
     this.costUsd,
@@ -927,13 +1115,14 @@ final class RunListItem {
   });
   factory RunListItem.fromJson(Map<String, dynamic> j) => RunListItem(
     id: _str(j, 'id'),
+    mode: _str(j, 'mode', 'single'),
     status: _str(j, 'status'),
     bricks: _textList(j['bricks']),
     costUsd: _money(j, 'cost_usd'),
     startedUnix: _int(j, 'started_unix'),
     finishedUnix: _optInt(j, 'finished_unix'),
   );
-  final String id, status;
+  final String id, mode, status;
   final List<String> bricks;
   final double? costUsd;
   final int startedUnix;
@@ -993,12 +1182,17 @@ final class PlannedCheck {
 /// changes ([change] `started`, `waiting`, `finished`, `stopped` or `updated`). [raw] is the run's
 /// JSON, for folding a shortened push into what is known.
 final class RunMessage extends EngineMessage {
-  const RunMessage({this.req, this.run, this.change, this.raw});
+  const RunMessage({this.req, this.run, this.change, this.raw, this.liveSeq});
   @override
   final String? req;
   final ExecutionRun? run;
+
+  /// Also `paused`, `resumed`, `recovered` and `budget` in a waves run.
   final String? change;
   final Map<String, dynamic>? raw;
+
+  /// Its number in a waves run's live log.
+  final int? liveSeq;
 }
 
 /// Reply to `list_runs`, newest first.
@@ -1010,9 +1204,19 @@ final class RunsMessage extends EngineMessage {
 }
 
 /// Reply to `run_start` with `dry_run`: whether it can start, the rules not met, and what it would
-/// do: the models, gates, limits, checks and run branch.
+/// do: the models, gates, limits, checks and run branch. For a waves run ([mode] `waves`, [brick]
+/// empty) also the waves, each brick, the bricks left out, the coordinator, the budget and the
+/// review capacity.
 final class RunPreflightMessage extends EngineMessage {
   const RunPreflightMessage({
+    this.mode = 'single',
+    this.maxParallel,
+    this.waves = const [],
+    this.bricks = const [],
+    this.excluded = const [],
+    this.coordinator = const RunCoordinator(),
+    this.budget = const PreflightBudget(),
+    this.review = const RunReviewCapacity(),
     this.req,
     this.ok = false,
     this.problems = const [],
@@ -1036,11 +1240,22 @@ final class RunPreflightMessage extends EngineMessage {
   final BrickLimits limits;
   final List<PlannedCheck> checks;
   final String runBranch;
+  final String mode;
+  final int? maxParallel;
+  final List<RunWave> waves;
+  final List<PreflightBrick> bricks;
+  final List<ExcludedBrick> excluded;
+  final RunCoordinator coordinator;
+  final PreflightBudget budget;
+  final RunReviewCapacity review;
+
+  bool get waved => mode == 'waves';
 }
 
 /// A brick moved from [from] to [to].
 final class BrickStateMessage extends EngineMessage {
   const BrickStateMessage({
+    this.liveSeq,
     this.run = '',
     required this.brick,
     this.from = '',
@@ -1053,19 +1268,22 @@ final class BrickStateMessage extends EngineMessage {
   final int attempt;
   final String? reason;
   final int unix;
+  final int? liveSeq;
 }
 
 /// One live step of the builder.
 final class BuildStepMessage extends EngineMessage {
-  const BuildStepMessage({this.run = '', required this.brick, this.attempt = 0, required this.step});
+  const BuildStepMessage({this.liveSeq, this.run = '', required this.brick, this.attempt = 0, required this.step});
   final String run, brick;
   final int attempt;
   final BuildStep step;
+  final int? liveSeq;
 }
 
 /// What a brick's attempt and the run used, after each model call, against their limits.
 final class BudgetMessage extends EngineMessage {
   const BudgetMessage({
+    this.liveSeq,
     this.run = '',
     required this.brick,
     this.attempt = 0,
@@ -1086,11 +1304,13 @@ final class BudgetMessage extends EngineMessage {
   final int secs;
   final int? maxSecs;
   final bool unpriced;
+  final int? liveSeq;
 }
 
 /// A check ended: [layer] `self` (the builder's self-check) or `1` (verification).
 final class CheckResultMessage extends EngineMessage {
   const CheckResultMessage({
+    this.liveSeq,
     this.run = '',
     required this.brick,
     this.attempt = 0,
@@ -1101,6 +1321,7 @@ final class CheckResultMessage extends EngineMessage {
   final int attempt;
   final String layer;
   final CheckResult check;
+  final int? liveSeq;
 
   bool get selfCheck => layer == 'self';
 }
@@ -1109,6 +1330,7 @@ final class CheckResultMessage extends EngineMessage {
 /// goes [next] (`in_review`, `done`, `rework`, `blocked`).
 final class VerdictMessage extends EngineMessage {
   const VerdictMessage({
+    this.liveSeq,
     this.run = '',
     required this.brick,
     this.attempt = 0,
@@ -1121,15 +1343,17 @@ final class VerdictMessage extends EngineMessage {
   final bool ok;
   final BrickReview? review;
   final String next;
+  final int? liveSeq;
 }
 
 /// A B-gate opened or was decided.
 final class BrickGateMessage extends EngineMessage {
-  const BrickGateMessage({this.req, this.run = '', required this.brick, required this.gate});
+  const BrickGateMessage({this.req, this.run = '', required this.brick, required this.gate, this.liveSeq});
   @override
   final String? req;
   final String run, brick;
   final BrickGate gate;
+  final int? liveSeq;
 }
 
 /// Reply to `get_brick_run`: the brick run, the plan's brick, its MIMAR+ assignment, and the
@@ -1194,6 +1418,7 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
     run: j['run'] is Map ? ExecutionRun.fromJson(_object(j, 'run')) : null,
     change: _optText(j, 'change'),
     raw: _objectOrNull(j, 'run'),
+    liveSeq: _liveSeq(j),
   ),
   'runs' => RunsMessage(req: _optStr(j, 'req'), items: [for (final i in _objects(j, 'items')) RunListItem.fromJson(i)]),
   'run_preflight' => RunPreflightMessage(
@@ -1208,8 +1433,17 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
     limits: BrickLimits.fromJson(_objectOrNull(j, 'limits')),
     checks: [for (final c in _objects(j, 'checks')) PlannedCheck.fromJson(c)],
     runBranch: _str(j, 'run_branch'),
+    mode: _str(j, 'mode', 'single'),
+    maxParallel: _optInt(j, 'max_parallel'),
+    waves: [for (final w in _objects(j, 'waves')) RunWave.fromJson(w)],
+    bricks: [for (final b in _objects(j, 'bricks')) PreflightBrick.fromJson(b)],
+    excluded: [for (final e in _objects(j, 'excluded')) ExcludedBrick.fromJson(e)],
+    coordinator: RunCoordinator.fromJson(_objectOrNull(j, 'coordinator')),
+    budget: PreflightBudget.fromJson(_objectOrNull(j, 'budget')),
+    review: RunReviewCapacity.fromJson(_objectOrNull(j, 'review')),
   ),
   'brick_state' => BrickStateMessage(
+    liveSeq: _liveSeq(j),
     run: _str(j, 'run'),
     brick: _str(j, 'brick'),
     from: _str(j, 'from'),
@@ -1219,12 +1453,14 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
     unix: _int(j, 'unix'),
   ),
   'build_step' => BuildStepMessage(
+    liveSeq: _liveSeq(j),
     run: _str(j, 'run'),
     brick: _str(j, 'brick'),
     attempt: _int(j, 'attempt'),
     step: BuildStep.fromJson(_object(j, 'step')),
   ),
   'budget' => BudgetMessage(
+    liveSeq: _liveSeq(j),
     run: _str(j, 'run'),
     brick: _str(j, 'brick'),
     attempt: _int(j, 'attempt'),
@@ -1239,6 +1475,7 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
     unpriced: _bool(j, 'unpriced'),
   ),
   'check_result' => CheckResultMessage(
+    liveSeq: _liveSeq(j),
     run: _str(j, 'run'),
     brick: _str(j, 'brick'),
     attempt: _int(j, 'attempt'),
@@ -1246,6 +1483,7 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
     check: CheckResult.fromJson(_object(j, 'check')),
   ),
   'verdict' => VerdictMessage(
+    liveSeq: _liveSeq(j),
     run: _str(j, 'run'),
     brick: _str(j, 'brick'),
     attempt: _int(j, 'attempt'),
@@ -1254,6 +1492,7 @@ EngineMessage? _executionMessage(String type, Map<String, dynamic> j) => switch 
     next: _str(j, 'next'),
   ),
   'brick_gate' => BrickGateMessage(
+    liveSeq: _liveSeq(j),
     req: _optStr(j, 'req'),
     run: _str(j, 'run'),
     brick: _str(j, 'brick'),

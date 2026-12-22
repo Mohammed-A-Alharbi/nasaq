@@ -24,6 +24,8 @@ import 'dart:async';
 
 import 'fake_planning.dart';
 
+part 'fake_coordinator.dart';
+
 Map<String, dynamic> _error(Object? req, String message, [String code = 'failed']) => {
   'type': 'error',
   'req': req,
@@ -67,6 +69,12 @@ class FakeExecution {
 
   /// The pause between a build's steps (none in tests).
   Duration stepDelay = Duration.zero;
+
+  /// The cap of a waves run of the whole plan (tool/fake_coordinator.dart).
+  double wavesCap = 2.0;
+
+  /// Waves runs of the whole plan, by Al-Munassiq (M9).
+  late final coordinator = FakeCoordinator(this);
 
   /// The runs, newest first, as `run.yaml` has them.
   final runs = <Map<String, dynamic>>[];
@@ -189,6 +197,8 @@ class FakeExecution {
 
   /// The reply to an execution command, or null when [cmd] isn't one.
   Map<String, dynamic>? answer(String cmd, Map<String, Object?> f, Object? req) {
+    final waves = coordinator.answer(cmd, f, req);
+    if (waves != null) return waves;
     switch (cmd) {
       case 'run_start':
         last[cmd] = f;
@@ -220,6 +230,7 @@ class FakeExecution {
             for (final r in runs)
               {
                 'id': r['id'],
+                'mode': r['mode'],
                 'status': r['status'],
                 'bricks': [for (final b in r['bricks'] as List) (b as Map)['brick']],
                 'cost_usd': r['cost_usd'],

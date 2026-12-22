@@ -55,6 +55,11 @@
 // 1.2.1.1 fails its check, is blocked by the secret scan and passes on retry, 1.1.2.1 waits at
 // approve_before and asks before a command (FAKE_NASAQ_ONE_MODEL=1: one model is connected, so
 // every review runs on the builder's model and raises the gate).
+// `run_start` with `plan: true` (and `run_pause`, `run_resume`, `decide_run_budget`, `attach_run`,
+// `detach_run`, `get_run_journal`, `get_run_graph`) plays a waves run by Al-Munassiq: W1 builds two
+// bricks side by side and one conflicts (rebase-resolve), W2 falls back from a model that is gone,
+// the run pauses at 80 % of a $2 cap, the engine restarts in W3 and recovers the run, one brick is
+// escalated then sent back to the planner, the other waits for review (tool/fake_coordinator.dart).
 // All are kept in memory (tool/fake_execution.dart, tool/fake_existing.dart, tool/fake_requests.dart, tool/fake_planning.dart, tool/fake_assign.dart,
 // tool/fake_env.dart; the desktop tests use the same code).
 

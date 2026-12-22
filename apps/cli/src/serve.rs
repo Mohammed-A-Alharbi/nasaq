@@ -559,6 +559,8 @@ pub async fn run(http: &reqwest::Client, opts: ChatOpts) -> Result<()> {
         live: Arc::new(Live::new(cwd.clone(), emit, http.clone())),
     };
     emit(eng.ready());
+    // Waves runs cut off by a crash, a kill or a reboot go on (ADR 0025).
+    eng.live.resume_runs();
     // Read commands only after `ready`, so every message (bad lines included) follows it; lines
     // sent earlier wait in the pipe.
     let (tx, mut rx) = mpsc::unbounded_channel::<Value>();

@@ -22,8 +22,12 @@ first line chooses:
 |---|---|
 | `{"cmd":"open","dir":"<folder>"}` | The connection is an engine for that folder: the same messages and commands as `--stdio`, starting with `ready`. Closing the connection ends that engine |
 | `{"cmd":"ping"}` | `{"type":"pong","protocol","version","pid"}`, then the connection closes |
+| `{"cmd":"host_run","dir":"<folder>","run":"RUN-0003"}` | The service hosts that waves run in its own process ([Where a run lives](#where-a-run-lives)): `{"type":"ok","host":{"kind":"service","pid","since_unix"}}`, or `error` (`busy` when another live process hosts it; `failed` when there is no such run), then the connection closes |
 
 `nasaq serve --socket --status` reports whether the service is running (exit code 1 when it isn't).
+`NASAQ_SOCKET` names another endpoint than `nasaqd` (tests, a second service); every `nasaq`
+process reads it, so engines and terminals find the same service. On start the service resumes the
+waves runs of the registered projects whose host died (a crash, a reboot).
 Every engine records into its folder's event log, so `subscribe_events` shows work from any engine,
 service or terminal, in that folder. The desktop app still starts `--stdio` engines itself; moving it
 to the service is a later step.
@@ -97,7 +101,7 @@ to the service is a later step.
 | Assignment messages | see [Assignment](#assignment-al-muwazzi) | `assignment`, `brick_assignment`, `assign_revisions`, `assign_diff`, `assign_edited`, `assign_stale`, `assign_gate` |
 | Environment messages | see [Environment](#environment-al-muassis) | `env_detection`, `env_plan`, `env_gate`, `env_step`, `env_applied`, `readiness`, `env_files`, `env_drift` |
 | Existing-project messages | see [Existing projects](#existing-projects) | `reconcile`, `classification`, `impact`, `flow_step`, `flow`, `adopt_proposal`, `adopted`, `timeline`, `timeline_state`, `revision_compare`, `plan_facets` |
-| Execution messages | see [Execution](#execution-al-banna-al-mudaqqiq) | `run`, `runs`, `run_preflight`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `brick_run`, `evidence`, `review_queue` |
+| Execution messages | see [Execution](#execution-al-banna-al-mudaqqiq) | `run`, `runs`, `run_preflight`, `brick_state`, `build_step`, `budget`, `check_result`, `verdict`, `brick_gate`, `brick_run`, `evidence`, `review_queue`; for waves runs also `run_attached`, `run_wave`, `run_lanes`, `run_budget`, `run_integration`, `run_failure`, `run_decision`, `run_recovered`, `run_send_back`, `run_journal`, `run_graph` |
 | `ok` | `req` | A command without a list reply succeeded |
 | `error` | `req` (if any), `code` (`busy`, `bad_json`, `unknown_command`, `warning`, `startup`, `failed`, `not_allowed`, `conflict`), `message` | Something failed; the engine keeps running. `warning`: saving or recording failed; `conflict`: a plan patch or an assignment edit was made against a revision that is no longer current |
 
@@ -167,7 +171,7 @@ to the service is a later step.
 | Assignment commands | see [Assignment](#assignment-al-muwazzi) | `assign_plan`, `get_assignment`, `list_assign_revisions`, `diff_assignment`, `pin_assign_model`, `unpin_assign_model`, `reassign_brick`, `choose_assign_option`, `list_assign_stale`, `get_assign_gate`, `decide_assign_gate` |
 | Environment commands | see [Environment](#environment-al-muassis) | `env_detect`, `env_plan`, `get_env_plan`, `get_env_gate`, `decide_env_gate`, `env_apply`, `env_stop`, `retry_env_step`, `skip_env_step`, `get_readiness`, `get_env`, `set_isolation`, `env_drift` |
 | Existing-project commands | see [Existing projects](#existing-projects) | `reconcile`, `classify_task`, `get_impact`, `run_flow`, `adopt_discover`, `get_adopt_proposal`, `decide_adopt`, `timeline`, `timeline_at`, `compare_revisions`, `plan_facets` |
-| Execution commands | see [Execution](#execution-al-banna-al-mudaqqiq) | `run_start`, `get_run`, `run_status`, `list_runs`, `run_stop`, `get_brick_run`, `decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick`, `approve_build_step`, `get_evidence`, `list_review_queue` |
+| Execution commands | see [Execution](#execution-al-banna-al-mudaqqiq) | `run_start`, `get_run`, `run_status`, `list_runs`, `run_stop`, `get_brick_run`, `decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick`, `approve_build_step`, `get_evidence`, `list_review_queue`; for waves runs also `run_pause`, `run_resume`, `decide_run_budget`, `attach_run`, `detach_run`, `get_run_journal`, `get_run_graph` |
 | `shutdown` | | Saves and exits |
 
 ## Intake (Istilam)
@@ -1272,9 +1276,12 @@ its lane, `nasaq task classify "<text>"` previews it; `nasaq impact <REQ> [--jso
 Stage 4 ([execution.md](execution.md)): a ready brick is built by **Al-Banna** in its own Git
 worktree, verified by **Al-Mudaqqiq** (deterministic checks in a clean checkout, then a review on a
 different model), reviewed by a person when its gate says so, and merged into the **run branch**.
-M8 runs **one brick at a time, with no coordinator model** (`mode: "single"`); M9 adds waves,
-parallel builders, pause and resume (`run_pause`, `run_resume` and `mode: "waves"` are reserved for
-it and not accepted yet). Storage and rules: ADR 0024.
+A run of one brick is `mode: "single"` (M8): one brick, no coordinator model, as below. A run of a
+whole plan or of several bricks is `mode: "waves"` (M9): **Al-Munassiq**, the coordinator, runs its
+bricks in waves with parallel builders, integrates them into the run branch in dependency order,
+meters the budget, and survives a closed front end and a killed engine; see
+[Waves and the coordinator](#waves-and-the-coordinator-al-munassiq). Everything below holds for
+both modes unless that section says otherwise. Storage and rules: ADR 0024 and ADR 0025.
 
 | File | What | Committed |
 |---|---|---|
@@ -1312,7 +1319,7 @@ bricks `ready` itself.
   "run_state": 1,                         // schema
   "id": "RUN-0001",
   "mode": "single",                       // single (M8); waves (M9)
-  "status": "waiting",                    // running | waiting (a gate waits) | stopped | done | blocked | failed
+  "status": "waiting",                    // running | waiting (a gate waits) | paused (waves only) | stopped | done | blocked | failed
   "snapshot": { "request": "REQ-0001", "plan_rev": 2, "assign_rev": 3, "env_plan": 1,
                 "env_lock": "sha256:…",   // null without env.lock
                 "target": "main", "base": "4be1c2d9…", "branch": "nasaq/run-0001" },
@@ -1332,7 +1339,7 @@ bricks `ready` itself.
 ```jsonc
 {
   "brick": "1.1.1.1", "title": "Login rate-limit middleware",
-  "state": "in_review",        // ready | dispatched | building | verifying | in_review | done | rework | blocked | skipped
+  "state": "in_review",        // ready | dispatched | building | verifying | in_review | integrating (waves only) | done | rework | blocked | skipped
   "attempt": 1, "max_attempts": 3,
   "branch": "nasaq/run-0001-1.1.1.1",
   "base": "4be1c2d9…",         // the run branch commit the attempt started from
@@ -1364,6 +1371,7 @@ bricks `ready` itself.
 | `rework` | A check failed, the review said `rework`, or a person sent it back; the next attempt starts (automatically while attempts are left) |
 | `blocked` | Attempts used up, a touch-set violation, a secret or a false fix the builder couldn't fix, a limit reached on the last attempt, or a stop. `retry_brick` starts again |
 | `skipped` | A person took it out of the run (`skip_brick`); the plan shows it `ready` again |
+| `integrating` | Waves runs only: verified (and approved when a `review` gate applies), waiting for or being merged into the run branch by the coordinator |
 
 A brick that is `dispatched` or later is frozen for the planner (validator rule E09), as the plan
 reads its status from `.nasaq/runs/bricks.yaml`.
@@ -1430,7 +1438,7 @@ continues from the last good state. Whatever is left uncommitted at hand-over is
 no build artefacts), each check a **check result**:
 
 ```jsonc
-{ "id": "acceptance:1",          // acceptance:<n> | project:<n> | touch_set | forbidden_paths | secret_scan | false_fix | diff_size
+{ "id": "acceptance:1",          // acceptance:<n> | project:<n> | touch_set | forbidden_paths | secret_scan | false_fix | diff_size | conflict_markers
   "kind": "acceptance",          // acceptance | project | touch_set | forbidden_paths | secret_scan | false_fix | diff_size
   "text": "6th try gets 429",    // the acceptance item, or what the check is
   "command": "cargo test",       // null for checks that read the diff
@@ -1449,6 +1457,7 @@ no build artefacts), each check a **check result**:
 | `secret_scan` | An added line looks like a secret (private keys, `sk-…`, `sk-ant-…`, `ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, `AIza…`, a long literal assigned to a `key`/`secret`/`token`/`password`) |
 | `false_fix` | The diff weakens tests: a test file deleted; a test or assertion removed with fewer added back; a skip marker added (`#[ignore]`, `@pytest.mark.skip`, `.skip(`, `xit(`, `t.Skip(`, `@Disabled`…); a trivially true assertion added (`assert!(true)`, `assert True`, `expect(true)`, `assert_eq!(x, x)`). Downgraded to a warning when the brick's deliverable or acceptance says to remove or skip tests |
 | `diff_size` | Never: a warning above 400 changed lines (mimar.md 1·1·1) |
+| `conflict_markers` | An added line starts with a merge conflict marker (`<<<<<<< `, `>>>>>>> `): a conflict left unresolved after a rebase (M9) |
 
 A failed acceptance, project, false-fix or review result sends the brick to `rework` (the next
 attempt gets the findings); a touch-set, forbidden-path or secret finding blocks it (a person
@@ -1534,7 +1543,7 @@ run gives `busy` too).
 | `build_step` | `run`, `brick`, `attempt`, `step` (below) | Live builder progress |
 | `budget` | `run`, `brick`, `attempt`, `turns`, `max_turns`, `brick_usd`, `brick_cap_usd`, `run_usd`, `run_cap_usd`, `secs`, `max_secs`, `unpriced` | After each model call |
 | `check_result` | `run`, `brick`, `attempt`, `layer` (a string: `"self"` for the builder's self-check, `"1"` for verification), `check` (a check result) | Each check as it ends |
-| `verdict` | `run`, `brick`, `attempt`, `ok` (layer 1 and the review passed), `review` (the review, `skipped` when it didn't run), `next` (`in_review`, `done`, `rework`, `blocked`) | After verification |
+| `verdict` | `run`, `brick`, `attempt`, `ok` (layer 1 and the review passed), `review` (the review, `skipped` when it didn't run), `next` (`in_review`, `done`, `rework`, `blocked`; in a waves run `integrating` instead of `done`: verified and waiting to merge) | After verification |
 | `brick_gate` | `req?`, `run`, `brick`, `gate` (a B-gate above) | A B-gate opens or is decided |
 | `brick_run` | `req`, `run`, `brick` (the brick run), `contract` (the plan's brick node), `assignment` (MIMAR+ or `null`), `checks` (latest), `review`, `report`, `commits`, `context` | Reply to `get_brick_run` |
 | `evidence` | `req`, `brick`, `path`, `evidence` (the pack, or `null`), `files` (in the folder), `diff?` (text, with `diff: true`) | Reply to `get_evidence` |
@@ -1597,6 +1606,329 @@ In a terminal: `nasaq run <brick> [--dry-run] [--json]`, `nasaq run status [RUN]
 ```
 
 (The messages above are shortened; each carries every field in the tables.)
+
+### Waves and the coordinator (Al-Munassiq)
+
+A **waves run** (`mode: "waves"`, M9) builds many bricks: a whole plan, or a list of bricks.
+**Al-Munassiq** is code: it queues the bricks in wave order, dispatches up to `max_parallel` builders
+at once, never runs two bricks whose touch sets overlap at the same time, merges verified bricks
+into the run branch one at a time, handles merge conflicts and failures, meters the budget, and
+writes every step to a durable journal so a restart continues where it stopped. A model is asked
+only for judgement calls, and only on plans larger than S (below). Each brick still goes through
+its own pulse exactly as above (worktree, builder, verification on another model, B-gates); the
+messages above are the same, with `live_seq` added (below). Rules and reasons: ADR 0025.
+
+| File | What | Committed |
+|---|---|---|
+| `.nasaq/local/runs/RUN-NNNN/journal.jsonl` | The durable journal (below): appended and flushed to disk (`fsync`) before each step runs and after it ends | no |
+| `.nasaq/local/runs/RUN-NNNN/live.jsonl` | Every live message of the run, numbered (`live_seq`), for engines attached to it | no |
+| `.nasaq/local/runs/RUN-NNNN/inbox/` | Commands for the run's host from other engines (one file per command, removed once applied) | no |
+| `.nasaq/local/runs/RUN-NNNN/host.json` | The process hosting the run: `{"kind","pid","since_unix"}` | no |
+
+#### Where a run lives
+
+A waves run is advanced by exactly one **host** process at a time, never by a window:
+
+| Host `kind` | When |
+|---|---|
+| `service` | The engine service (`nasaq serve --socket`) is running: `run_start` and `run_resume` hand the run to it (`host_run`), so closing the desktop app or the terminal never stops the run |
+| `engine` | No service is reachable: the `nasaq serve --stdio` engine that started or resumed the run hosts it itself. Closing that engine leaves the run `running` with no live host; the next engine or service to start in that folder resumes it (below) |
+| `terminal` | `nasaq run` in a terminal with no service, until it is interrupted (the same as `engine`) |
+
+Front ends **attach** to a run to see it live and **detach** without touching it. An engine attaches
+by itself to a run it starts or resumes. Commands that change a waves run (`run_pause`,
+`run_resume`, `run_stop`, `decide_run_budget`, `decide_brick_gate`, `send_back_brick`,
+`retry_brick`, `skip_brick`, `approve_build_step`) go to its host through the inbox, whichever
+engine receives them; the host applies them in order and its messages say what happened. A command
+for a run with no live host makes the engine (or the service) host it first.
+
+**Resume after a crash or a reboot.** Every engine and the service look, when they start, for waves
+runs of their folder (the service: of every registered project) whose status is `running` or
+`paused` and whose host is dead, and host them again. The host rebuilds the run from `run.yaml`,
+the journal and Git: `done` bricks are never built again; a merge the journal started is looked up
+in Git (a brick head already in the run branch is never merged twice); a brick verified but not yet
+merged goes straight to integration; a brick cut off mid-build or mid-check starts its attempt again
+from its last checkpoint commit, and the cut attempt doesn't count against `max_attempts`. Then it
+sends `run_recovered`.
+
+#### Starting a waves run
+
+`run_start` with `plan: true` (every brick of the live plan that isn't `done`, `superseded` or in
+another unfinished run) or `bricks` with two or more codes starts a waves run. `brick` alone, or
+`bricks` with one code, is a single run as in M8.
+
+| Field | Meaning |
+|---|---|
+| `plan` | `true`: the whole live plan |
+| `bricks` | Codes; two or more make a waves run |
+| `max_parallel?` | Builders at once, 1 to 16 (default MIMAR+ `budget.max_parallel_agents`, else 2) |
+| `dry_run?` | `run_preflight` only, nothing written |
+| `by?` | `user:local` by default |
+
+The start rules are M8's for the run (Git, G1–G3, no drift, a current assignment) and for each
+brick (Definition of Ready, an assignment that isn't stale, a model). A brick whose dependency is in
+the same run counts as ready. Bricks assigned to a person or below autonomy 2 are left out and
+listed in `excluded`, with the bricks that depend on them; any other problem refuses the run
+(`error` `failed`, every problem in `message`). Reply: `ok` with `run`, `mode: "waves"` and `host`,
+then `run_attached`, then the run's live messages.
+
+`run_preflight` for a waves run (with `dry_run`) has `mode: "waves"`, `brick: null`, and also:
+
+```jsonc
+{ "type": "run_preflight", "req": "p1", "ok": true, "mode": "waves", "brick": null,
+  "problems": [], "warnings": ["2 uncommitted changes in your branch aren't in the run"],
+  "run_branch": "nasaq/run-0003", "max_parallel": 2,
+  "waves": [{ "id": "W1", "kind": "parallel", "bricks": ["1.1.1.1", "1.1.1.2"] },
+            { "id": "W2", "kind": "serial", "bricks": ["1.1.2.1"] }],
+  "bricks": [{ "brick": "1.1.1.1", "title": "The limiter", "wave": "W1", "ok": true, "problems": [],
+               "builder": { "model": "anthropic:claude-haiku-5-5", "route": "fast", "autonomy": 3, "mode": "auto" },
+               "verifier": { "model": "anthropic:claude-sonnet-5-5", "same_model": false, "reason": null },
+               "gates": [], "limits": { "turns": 14, "cost_usd": 0.3, "minutes": 30 }, "estimate_usd": 0.1 }],
+  "excluded": [{ "brick": "1.2.1.1", "reason": "assigned to a person" }],
+  "coordinator": { "route": null, "model": null, "reason": "S-size plan: 6 bricks, no coordinator model" },
+  "budget": { "cap_usd": 5.0, "estimated_usd": 1.2, "pause_at_usd": 4.0, "stop_at_usd": 5.0 },
+  "review": { "minutes_per_day": 90 } }
+```
+
+#### The run, in waves mode
+
+The run object (`run.yaml`, same schema `run_state: 1`) has these fields as well; in a single run
+they are empty (`[]`, `null`, `0`), so one parser reads both:
+
+```jsonc
+{ "mode": "waves",
+  "status": "running",            // running | waiting | paused | stopped | done | blocked | failed
+  "pause": null,                  // or why no new brick starts (below)
+  "max_parallel": 2,
+  "waves": [{ "id": "W1", "kind": "parallel", "bricks": ["1.1.1.1", "1.1.1.2"], "status": "done" },   // pending | active | done
+            { "id": "W2", "kind": "serial", "bricks": ["1.1.2.1"], "status": "active" }],
+  "lanes": [{ "lane": 1, "brick": "1.1.2.1", "since_unix": 1766300200 },
+            { "lane": 2, "brick": null, "since_unix": null }],                // one per parallel builder
+  "budget": { "cap_usd": 5.0, "spent_usd": 3.1, "live_usd": 0.02,  // live: calls of attempts still running
+              "ratio": 0.624, "pause_at": 0.8, "stop_at": 1.0,
+              "state": "ok",              // ok | paused (80 % reached) | exhausted (100 % reached)
+              "acknowledged": false,      // the 80 % pause was resumed: it doesn't pause again
+              "cheap_only": false,        // after `cheap_only`: only cheap bricks are dispatched
+              "raised": [{ "from": 4.0, "to": 5.0, "by": "user:local", "unix": 1766300150 }] },
+  "review": { "minutes_per_day": 90, "reviewed_today_min": 10, "waiting_min": 15,
+              "held": ["1.1.1.4"] },     // bricks not dispatched yet because their review wouldn't fit today
+  "coordinator": { "route": null, "model": null, "calls": 0, "cost_usd": 0.0,
+                   "reason": "S-size plan: 6 bricks, no coordinator model" },   // as in the preflight
+  "host": { "kind": "service", "pid": 4120, "since_unix": 1766300000, "alive": true },   // null: none; `alive` always present
+  "integration": { "merging": null, "queue": ["1.1.1.2"], "merged": 3, "conflicts": 1 },
+  "excluded": [{ "brick": "1.2.1.1", "reason": "assigned to a person" }],
+  "send_backs": [{ "brick": "1.1.2.3", "proposal": "P-0004", "unix": 1766300300 }],
+  "journal": { "records": 212, "recoveries": 1 } }
+```
+
+`run.cost_usd` counts the coordinator's model calls too. **A brick run** in a waves run also has:
+
+```jsonc
+{ "wave": "W2", "lane": 1,                // lane: null when not in flight
+  "kind": "plan",                         // plan | integration (a brick the coordinator added, below)
+  "integrates": null,                     // for an integration brick: { "brick": "1.1.1.3", "files": ["src/shared.rs"] }
+  "integration": null,                    // { "status": "queued" | "merging" | "merged" | "conflict", "files": [], "conflicts": 1, "unix" }
+  "rebase": null,                         // set for an attempt that rebases and resolves: { "from_base", "from_head", "onto", "files" }
+  "models_tried": ["anthropic:claude-haiku-5-5"],
+  "failures": [{ "attempt": 1, "kind": "provider", "model": "anthropic:claude-haiku-5-5",
+                 "error": "provider error (HTTP 404): model not found", "action": "fallback", "unix": 1766300120 }],
+  "escalated": null,                      // { "from_route": "fast", "to_route": "balanced", "model", "after_failures": 2 }
+  "sent_back": null,                      // { "proposal": "P-0004", "unix" }
+  "verified": false }                     // verification passed for the current head (survives a restart)
+```
+
+Run `status` in waves mode: `running` while a brick is in flight or can start; `waiting` when
+nothing can move until a person decides a gate; `paused` (see `pause`); `stopped`; `done` when every
+brick is `done` or `skipped`; `blocked` when nothing is left to run and a brick is `blocked`.
+
+**`pause`**:
+
+```jsonc
+{ "reason": "budget_80",     // person | budget_80 | budget_100 | provider (repeated provider outages)
+  "by": "code",              // code, or the person who paused
+  "note": "80 % of the $5.00 cap is spent ($4.02)",
+  "options": ["resume", "raise_cap", "stop"],   // budget_100: raise_cap, cheap_only, stop
+  "unix": 1766300180 }
+```
+
+#### How the coordinator decides
+
+Code decides all of this; a model is never asked:
+
+- **Queue.** Bricks in wave order (MIMAR+ `waves`), then by WSJF-lite (mimar.md §6.4: priority and
+  risk over review minutes), then by code. Waves roll: a brick of a later wave starts as soon as it
+  is dispatchable, without waiting for the whole earlier wave.
+- **Dispatchable** when: `ready` or `rework` with attempts left; every `depends_on` brick is `done`
+  (merged); its `approve_before` gate (if any) is approved; no brick **in flight** (`dispatched`,
+  `building`, `verifying`, or `integrating` while it merges) has a touch set that overlaps its own,
+  glob-aware, whatever the waves say; a lane is free; the run isn't paused; and, for a brick with a
+  `review` gate, its `review_min` fits: the review minutes of bricks waiting for or heading to a
+  person, plus this brick's, are at most `[review] minutes_per_day` (90) minus the minutes reviewed
+  today (a brick alone that is larger than a day still runs when nothing else waits).
+  MIMAR+ `added_dependencies` order the waves only; the touch-set rule keeps overlapping bricks apart
+  at run time. A brick waiting for a person (`in_review`) holds no lane and no touch set.
+- **Integration.** A verified brick (approved when it has a `review` gate) becomes `integrating` and
+  is merged into the run branch, one brick at a time, in queue order, with the M8 merge commit
+  (trailers `Nasaq-Brick:`, `Nasaq-Run:`, `Nasaq-Evidence:`). Its dependencies are always merged
+  first, as a brick starts only after them.
+- **Conflicts.** A merge that doesn't apply cleanly is never forced and nothing is overwritten. The
+  first time, the brick goes back to its builder to **rebase and resolve**: the next attempt starts
+  from the run branch's head with the brick's own changes applied on top three-way, the conflicting
+  files listed and marked; it is verified again (and reviewed again when it has a `review` gate). If
+  the brick conflicts again, or the conflict is in files outside its touch set, code adds an
+  **integration brick** `<code>-int`: its touch set is the brick's own and the conflicting files
+  (set by code; no agent widens a touch set), its acceptance is both bricks' acceptance checks, it builds on the
+  run branch with the brick's changes applied, and a person reviews it (`review` gate, source
+  `plan`). The original brick stays `integrating` with `integration.by` set to the integration brick's code
+  and becomes `done` (with the same `merge`) when the integration brick is merged. An integration
+  brick that conflicts again becomes `blocked` for a person.
+  Layer 1 fails any added line that is still a conflict marker (`<<<<<<< `, `>>>>>>> `): check
+  `conflict_markers`.
+- **Failures.** A transient model error (rate limit, overload, network) is retried by the agent loop
+  (three times) and then once more by the coordinator on the same model; a provider failure moves
+  the brick to the next model in its assignment's `fallback` list (`models_tried`); after
+  `escalate.after_failures` failed attempts the brick moves one route up (`escalate.to`); attempts
+  used up → `blocked`. A blocked brick whose attempts all failed verification is **sent back to the
+  planner** (with a coordinator model, the model decides between that and a last rework): the
+  planner proposes a plan revision under the M7 delta rules (E09, E10: frozen bricks are followed,
+  not changed) as an open proposal (`plan_proposals`); nothing changes until a person accepts it,
+  and the new revision goes through G1 (and G2) again before a new run builds it. Three provider
+  outages in a row across bricks pause the run (`pause.reason: "provider"`).
+- **Budget.** Every model call (builder, reviewer, coordinator) is metered against the run's cap
+  (`budget.cap_usd`, from MIMAR+ `budget.ai_cost_usd_cap`). At 80 % no new brick starts
+  (`budget_80`); running bricks go on. `run_resume` continues to the cap. At 100 % running builders
+  stop after their current step (the attempt doesn't count; its checkpoint commits stay) and the
+  run pauses (`budget_100`) until `decide_run_budget`. Unpriced calls can't be metered: the run says
+  `unpriced: true` and the cap is not enforced for them. Each brick still stops at its own
+  `limits.cost_usd`.
+- **Coordinator model** (MIMAR+ `coordinator.resolved`; none for XS–S plans, up to 10 bricks): asked
+  only to choose between rebase-and-resolve and an integration brick on a conflict, whether to
+  escalate a brick or give it one more attempt on its route, and whether to send a blocked brick to
+  the planner. It answers with structured output from a short summary (never the code); the answer
+  only picks among the options code offers, and code applies it. Every call is a `run_decision`.
+  When it fails or isn't set, code's default applies.
+
+#### Commands
+
+| `cmd` | Fields | Effect |
+|---|---|---|
+| `run_start` | `plan: true` or `bricks` (2+), `max_parallel?`, `dry_run?`, `by?` | Starts a waves run (above) → `ok` with `run`, `mode`, `host`, then `run_attached` and the live messages |
+| `run_pause` | `run?` (default the newest unfinished waves run), `note?`, `by?` | No new brick starts; bricks in flight finish their pulse → `ok`, then `run` (`change: "paused"`, `pause.reason: "person"`) |
+| `run_resume` | `run?`, `by?` | A `paused` run continues (also after an 80 % pause, which then doesn't pause again); a `stopped` run reopens (bricks blocked by the stop go to `rework`); a run with no live host gets one → `ok` with `host`, then `run` (`change: "resumed"`). A 100 % pause needs `decide_run_budget` instead (`conflict`) |
+| `run_stop` | `run?` | As in M8, for every brick in flight: builders stop after their current step and those bricks become `blocked` (`outcome: "stopped"`); the run becomes `stopped`. `run_resume` or `retry_brick` goes on |
+| `decide_run_budget` | `run?`, `option` (`raise_cap` with `cap_usd` above what is spent, `cheap_only`, `stop`), `by?` | At a budget pause; only a person (`user:<name>`, else `not_allowed`). `raise_cap`: the new cap, dispatch continues; `cheap_only`: only bricks on the cheapest route whose estimate fits continue, the cap is raised by exactly their estimates; `stop`: as `run_stop` → `ok`, `run_budget`, then `run` |
+| `attach_run` | `run?` (default the newest unfinished waves run), `after?` (a `live_seq`: replays the messages after it; default: only new ones) | → `run_attached`, then the run's live messages in order until `detach_run` or the end of the engine. Several engines may attach to one run (also while busy) |
+| `detach_run` | `run?` (default: every attached run) | → `ok`; the run goes on (also while busy) |
+| `get_run_journal` | `run?`, `after?` (record number, default 0), `limit?` (200, at most 2000) | → `run_journal` (also while busy) |
+| `get_run_graph` | `run?` | → `run_graph`: the run branch and each brick's branch, for a Git graph (also while busy) |
+
+`get_run`, `run_status`, `list_runs` (which now has `mode` in each item), `get_brick_run`,
+`get_evidence` and `list_review_queue` work for waves runs as for single runs. For a waves run,
+`decide_brick_gate`, `send_back_brick`, `retry_brick`, `skip_brick` and `approve_build_step` reply
+`ok` with `queued: true` once the command is in the host's inbox; the host's reply (`brick_gate`
+with the same `req`, or `error` with the same `req`: `conflict`, `not_allowed`) arrives as a live
+message. Such an `error` also has `cmd` (the command's name), `brick` (or `null`) and `run`, so a
+front end can tell which queued command it refuses. A person's decision is checked (`user:<name>`) before it is queued. These commands no
+longer take the execution slot for a waves run: the host's lanes replace it.
+A queued command stays in the inbox until its host has applied it, so a host that dies in between
+leaves it for the next host. A command sent to an engine that dies before it replies may never
+have reached the inbox: after reattaching, a front end sends again the commands it has no reply
+for; a repeat that is no longer valid (a gate already decided) comes back as an `error`, changing
+nothing.
+
+#### Messages
+
+In a waves run, every run message (`run`, `brick_state`, `build_step`, `budget`, `check_result`,
+`verdict`, `brick_gate`, and the `run_*` messages below) reaches an engine through the run's live
+log and carries `live_seq` (1, 2, … per run), so a front end that reattaches with `after` misses
+nothing and sees nothing twice. Messages of different bricks interleave; group them by `brick`.
+A `run` message always carries the **full** run object and a `run_budget` message the full budget
+object (every field above), never a part; the `host` in an `ok` reply and in `run_recovered` always
+has `alive`.
+
+| `type` | Fields | When |
+|---|---|---|
+| `run_attached` | `req?`, `run` (the full run), `host` (as in the run, or `null`), `live_seq` (the newest `live_seq` written so far, whether or not messages are replayed: the replayed ones are the `replayed` messages up to and including it), `replayed` (how many messages follow from `after`) | Reply to `attach_run`; also after `run_start` / `run_resume` of a waves run |
+| `run_wave` | `run`, `live_seq`, `wave` (`{"id","kind","bricks","status"}`) | A wave becomes `active` or `done` |
+| `run_lanes` | `run`, `live_seq`, `max_parallel`, `lanes` (as in the run) | A lane is taken or freed |
+| `run_budget` | `run`, `live_seq`, `budget` (the full budget object, as in the run), `threshold` (`pause_80`, `stop_100`, `raised`, `cheap_only`, `stop`), `options`, `by` | A threshold is crossed, or `decide_run_budget` decided |
+| `run_integration` | `run`, `live_seq`, `brick`, `step` (`queued`, `merging`, `merged`, `already_merged`, `conflict`, `rebase`, `integration_brick`), `into` (the run branch), `merge?` (sha), `files?` (conflicting paths), `integration_brick?` (code), `by` (`code` or `coordinator`), `reason?` | Each integration step |
+| `run_failure` | `run`, `live_seq`, `brick`, `attempt`, `kind` (`transient`, `provider`, `verification`, `limit`, `interrupted`, `budget`), `action` (`retry`, `fallback`, `escalate`, `blocked`, `send_back`, `again`), `from_model`, `to_model`, `error` (secrets hidden), `unix` | The failure policy acted |
+| `run_decision` | `run`, `live_seq`, `brick?`, `question` (`conflict`, `escalate`, `send_back`), `options`, `choice`, `by` (`coordinator` or `code`), `model` (`null` for code), `reason`, `cost_usd` | A judgement call was made |
+| `run_recovered` | `run`, `live_seq`, `host` (with `alive`), `interrupted` (`[{"brick","state","attempt","action"}]`; `action`: `again`, `integrate`, `merged`), `merges_confirmed` (bricks whose journaled merge was found in Git), `journal_records` | A host resumed the run after a crash, a kill or a reboot |
+| `run_send_back` | `run`, `live_seq`, `brick`, `proposal` (`P-0004`, or `null` when the planner failed), `instruction`, `plan_rev` (the live revision the proposal is based on), `gate` (`"G1"`: the revision an accepted proposal makes needs G1 again), `error?` | A blocked brick was sent back to the planner |
+| `run_journal` | `req`, `run`, `items` (journal records with `n`, their line number from 1), `total` | Reply to `get_run_journal` |
+| `run_graph` | `req`, `run`, `branch`, `base`, `head`, `bricks` (`[{"brick","branch","base","head","state","merge","commits":[{"sha","message","unix"}]}]`), `merges` (`[{"sha","brick","parents":[…],"unix"}]`, oldest first) | Reply to `get_run_graph` |
+
+`run` messages have these `change` values as well: `paused`, `resumed`, `recovered`, `budget`.
+
+**A journal record** (one JSON object per line; written before a step runs and after it ends, and
+flushed to disk each time):
+
+```jsonc
+{ "journal": 1, "unix": 1766300150, "activity": "merge", "phase": "start", "brick": "1.1.1.2",
+  "key": "merge:1.1.1.2@9f3e1a27", "detail": { "into": "nasaq/run-0003", "head": "9f3e1a27…", "run_head": "4be1c2d9…" } }
+```
+
+`activity`: `run`, `host`, `dispatch`, `attempt`, `transition`, `verify`, `merge`, `conflict`,
+`failure`, `budget`, `pause`, `resume`, `stop`, `decision`, `send_back`, `command`, `recover`;
+`phase`: `start` or `end` (`end` has `detail.ok` and the result). `key` names a step that must
+happen once (a merge, a dispatch); a step whose `start` has no `end` is checked against Git and the
+run before it is done again. A line cut off by a crash is ignored.
+
+Events in the folder's log, besides M8's: `run.paused`, `run.resumed`, `run.recovered` (`run`,
+`host`, `interrupted`), `run.budget` (`run`, `threshold`, `spent_usd`, `cap_usd`),
+`brick.integrating`, `brick.conflict` (`files`, `action`), `brick.fallback` (`from`, `to`),
+`brick.escalated` (`from_route`, `to_route`), `brick.sent_back` (`proposal`),
+`coordinator.decision` (`question`, `choice`, `model`).
+
+In a terminal: `nasaq run` (the whole plan), `nasaq run --bricks 1.1.1.1,1.1.1.2`,
+`nasaq run --max-parallel 3`, `nasaq run --dry-run`, `nasaq run --detach` (hand it to the service and
+return); `nasaq run status [RUN]`, `nasaq run pause [RUN]`, `nasaq run resume [RUN]`,
+`nasaq run stop [RUN]`, `nasaq run attach [RUN]` (live progress until Ctrl+C, which only detaches),
+`nasaq run budget [RUN] --raise-cap 8 | --cheap-only | --stop`, `nasaq run journal [RUN]`.
+`nasaq run <brick>` is still the M8 single run.
+
+```jsonl
+← {"cmd":"run_start","plan":true,"max_parallel":2,"req":"w1"}
+→ {"type":"ok","req":"w1","run":"RUN-0003","mode":"waves","host":{"kind":"engine","pid":5012,"since_unix":1766300000,"alive":true}}
+→ {"type":"run_attached","req":"w1","run":{"id":"RUN-0003","mode":"waves","status":"running","…":"every field of the run"},"host":{"kind":"engine","pid":5012,"since_unix":1766300000,"alive":true},"live_seq":1,"replayed":0}
+→ {"type":"run_wave","run":"RUN-0003","live_seq":2,"wave":{"id":"W1","kind":"parallel","bricks":["1.1.1.1","1.1.1.2"],"status":"active"}}
+→ {"type":"brick_state","run":"RUN-0003","live_seq":3,"brick":"1.1.1.1","from":"ready","to":"dispatched","attempt":1,"unix":1766300001}
+→ {"type":"brick_state","run":"RUN-0003","live_seq":4,"brick":"1.1.1.2","from":"ready","to":"dispatched","attempt":1,"unix":1766300001}
+→ {"type":"run_lanes","run":"RUN-0003","live_seq":5,"max_parallel":2,"lanes":[{"lane":1,"brick":"1.1.1.1","since_unix":1766300001},{"lane":2,"brick":"1.1.1.2","since_unix":1766300001}]}
+→ {"type":"budget","run":"RUN-0003","live_seq":9,"brick":"1.1.1.2","attempt":1,"turns":1,"max_turns":14,"brick_usd":0.002,"brick_cap_usd":0.3,"run_usd":0.004,"run_cap_usd":5.0,"secs":3,"max_secs":1800,"unpriced":false}
+→ {"type":"brick_state","run":"RUN-0003","live_seq":30,"brick":"1.1.1.2","from":"verifying","to":"integrating","attempt":1,"unix":1766300040}
+→ {"type":"run_integration","run":"RUN-0003","live_seq":31,"brick":"1.1.1.2","step":"merged","into":"nasaq/run-0003","merge":"77ab02c1…","by":"code"}
+→ {"type":"brick_state","run":"RUN-0003","live_seq":32,"brick":"1.1.1.2","from":"integrating","to":"done","attempt":1,"unix":1766300041}
+→ {"type":"run_integration","run":"RUN-0003","live_seq":40,"brick":"1.1.1.1","step":"conflict","into":"nasaq/run-0003","files":["src/shared.rs"],"by":"code","reason":"first conflict: rebase and resolve"}
+→ {"type":"brick_state","run":"RUN-0003","live_seq":41,"brick":"1.1.1.1","from":"integrating","to":"rework","attempt":1,"reason":"merge conflict in src/shared.rs: rebase onto the run branch and resolve","unix":1766300060}
+→ {"type":"run_failure","run":"RUN-0003","live_seq":55,"brick":"1.1.2.1","attempt":1,"kind":"provider","action":"fallback","from_model":"local:fake-small","to_model":"local:fake-model","error":"provider error (HTTP 404): model not found","unix":1766300120}
+→ {"type":"run_budget","run":"RUN-0003","live_seq":80,"budget":{"cap_usd":5.0,"spent_usd":4.02,"live_usd":0.0,"ratio":0.804,"pause_at":0.8,"stop_at":1.0,"state":"paused","acknowledged":false,"cheap_only":false,"cheap_bricks":[],"raised":[]},"threshold":"pause_80","options":["resume","raise_cap","stop"],"by":"code"}
+→ {"type":"run","run":{"id":"RUN-0003","status":"paused","pause":{"reason":"budget_80","by":"code","note":"80 % of the $5.00 cap is spent ($4.02)","options":["resume","raise_cap","stop"],"unix":1766300180},"…":"every field of the run"},"change":"paused","live_seq":81}
+← {"cmd":"run_resume","req":"w2"}
+→ {"type":"ok","req":"w2","run":"RUN-0003","host":{"kind":"engine","pid":5012,"since_unix":1766300000,"alive":true}}
+→ {"type":"run","run":{"id":"RUN-0003","status":"running","pause":null,"…":"every field of the run, budget.acknowledged: true"},"change":"resumed","live_seq":82}
+… the engine is killed; another starts in the folder …
+→ {"type":"run_recovered","run":"RUN-0003","live_seq":120,"host":{"kind":"engine","pid":6230,"since_unix":1766300400,"alive":true},"interrupted":[{"brick":"1.1.3.1","state":"building","attempt":1,"action":"again"}],"merges_confirmed":["1.1.2.2"],"journal_records":188}
+← {"cmd":"attach_run","run":"RUN-0003","after":119,"req":"a1"}
+→ {"type":"run_attached","req":"a1","run":{"id":"RUN-0003","status":"running","…":"every field of the run"},"host":{"kind":"engine","pid":6230,"since_unix":1766300400,"alive":true},"live_seq":121,"replayed":2}
+→ {"type":"run_send_back","run":"RUN-0003","live_seq":150,"brick":"1.1.2.3","proposal":"P-0004","instruction":"Brick 1.1.2.3 failed verification 3 times: …","plan_rev":3,"gate":"G1"}
+→ {"type":"run_decision","run":"RUN-0003","live_seq":151,"brick":"1.1.2.3","question":"send_back","options":["send_back","again"],"choice":"send_back","by":"code","model":null,"reason":"every attempt failed verification","cost_usd":0}
+→ {"type":"run","run":{"id":"RUN-0003","status":"blocked","…":"every field of the run"},"change":"finished","live_seq":200}
+← {"cmd":"get_run_graph","run":"RUN-0003","req":"g1"}
+→ {"type":"run_graph","req":"g1","run":"RUN-0003","branch":"nasaq/run-0003","base":"4be1c2d9…","head":"c3d4e5f6…","bricks":[{"brick":"1.1.1.2","branch":"nasaq/run-0003-1.1.1.2","base":"4be1c2d9…","head":"9f3e1a27…","state":"done","merge":"77ab02c1…","commits":[{"sha":"9f3e1a27…","message":"nasaq(1.1.1.2): add the counter","unix":1766300030}]}],"merges":[{"sha":"77ab02c1…","brick":"1.1.1.2","parents":["4be1c2d9…","9f3e1a27…"],"unix":1766300041}]}
+← {"cmd":"get_run_journal","run":"RUN-0003","after":0,"limit":2,"req":"j1"}
+→ {"type":"run_journal","req":"j1","run":"RUN-0003","items":[{"n":1,"journal":1,"unix":1766300000,"activity":"run","phase":"start","brick":null,"key":"run:RUN-0003","detail":{"bricks":6}},{"n":2,"journal":1,"unix":1766300000,"activity":"host","phase":"start","brick":null,"key":null,"detail":{"kind":"engine","pid":5012}}],"total":212}
+← {"cmd":"decide_run_budget","option":"raise_cap","cap_usd":8,"req":"b1"}
+→ {"type":"ok","req":"b1","run":"RUN-0003"}
+→ {"type":"run_budget","run":"RUN-0003","live_seq":95,"budget":{"cap_usd":8.0,"spent_usd":5.01,"live_usd":0.0,"ratio":0.626,"pause_at":0.8,"stop_at":1.0,"state":"ok","acknowledged":false,"cheap_only":false,"cheap_bricks":[],"raised":[{"from":5.0,"to":8.0,"by":"user:local","unix":1766300190}]},"threshold":"raised","options":[],"by":"user:local"}
+← {"cmd":"detach_run","req":"d1"}
+→ {"type":"ok","req":"d1"}
+```
+
+(`"…"` marks where a full run object is left out of this example for space; on the wire every
+`run` message carries the whole run, and every message every field in the tables.)
 
 ## Defaults and projects
 

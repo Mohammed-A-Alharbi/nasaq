@@ -8,28 +8,52 @@
 //! - `{"cmd":"open","dir":"<folder>"}`: from then on the connection is an engine for that folder,
 //!   exactly as if `nasaq serve --stdio -C <folder>` had been started;
 //! - `{"cmd":"ping"}`: the reply is `{"type":"pong",…}` and the connection closes.
+//! - `{"cmd":"host_run","dir":"<folder>","run":"RUN-0002"}`: the service hosts that waves run (ADR
+//!   0025), replies `ok` with the host, and the connection closes; the run goes on in the service.
+//!
+//! At start the service hosts again the waves runs of its registered projects left with no host.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use nasaq_banna::RunStore;
+use nasaq_munassiq::live;
 use nasaq_platform::ipc::{self, Endpoint};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-/// The socket for `name` (default: the user's nasaqd endpoint).
+use crate::exec::Slot;
+use crate::exec::waves;
+
+/// The socket for `name` (default: `NASAQ_SOCKET` if set, else the user's nasaqd endpoint).
 pub fn endpoint(name: Option<&str>) -> Result<Endpoint> {
-    Ok(match name {
-        Some(n) => Endpoint::named(n)?,
+    let env = std::env::var("NASAQ_SOCKET").ok().filter(|s| !s.trim().is_empty());
+    Ok(match name.map(String::from).or(env) {
+        Some(n) => Endpoint::named(&n)?,
         None => Endpoint::daemon()?,
     })
 }
 
 /// Serves connections until stopped. `engine_args` are passed to each folder's engine.
-pub async fn run(name: Option<&str>, engine_args: Vec<String>) -> Result<()> {
+/// Waves runs (ADR 0025) can be hosted here (`host_run`), so closing a front end never stops one;
+/// on start, the service hosts again those of every registered project left with no live host.
+pub async fn run(http: &reqwest::Client, name: Option<&str>, engine_args: Vec<String>) -> Result<()> {
     let ep = endpoint(name)?;
     let listener = ipc::listen(&ep).await.with_context(|| format!("can't listen on {}", ep.path().display()))?;
     eprintln!("nasaq engine service listening on {}", ep.path().display());
+    let slot = Arc::new(Slot::default());
+    if let Ok(projects) = crate::store::registry().and_then(|r| r.list().map_err(anyhow::Error::from)) {
+        for p in projects {
+            let root = PathBuf::from(&p.path);
+            if root.is_dir() {
+                for id in waves::resume_orphans(&root, http, &slot, "service", quiet).await {
+                    eprintln!("hosting {id} of {} again", root.display());
+                }
+            }
+        }
+    }
     loop {
         let conn = match listener.accept().await {
             Ok(c) => c,
@@ -39,15 +63,21 @@ pub async fn run(name: Option<&str>, engine_args: Vec<String>) -> Result<()> {
             }
         };
         let args = engine_args.clone();
+        let (http, slot) = (http.clone(), slot.clone());
         tokio::spawn(async move {
-            if let Err(e) = connection(conn, args).await {
+            if let Err(e) = connection(conn, args, &http, &slot).await {
                 eprintln!("connection ended: {e:#}");
             }
         });
     }
 }
 
-async fn connection(conn: ipc::Connection, engine_args: Vec<String>) -> Result<()> {
+async fn connection(
+    conn: ipc::Connection,
+    engine_args: Vec<String>,
+    http: &reqwest::Client,
+    slot: &Arc<Slot>,
+) -> Result<()> {
     let (read, mut write) = tokio::io::split(conn);
     let mut read = BufReader::new(read);
     let mut first = String::new();
@@ -66,6 +96,13 @@ async fn connection(conn: ipc::Connection, engine_args: Vec<String>) -> Result<(
             let pong = json!({ "type": "pong", "protocol": crate::serve::PROTOCOL,
                                "version": env!("CARGO_PKG_VERSION"), "pid": std::process::id() });
             write.write_all(reply(pong).as_bytes()).await?;
+            Ok(())
+        }
+        Some("host_run") => {
+            let dir = PathBuf::from(hello["dir"].as_str().unwrap_or(""));
+            let id = hello["run"].as_str().unwrap_or("").to_string();
+            let msg = host_run(&dir, &id, http, slot).await;
+            write.write_all(reply(msg).as_bytes()).await?;
             Ok(())
         }
         Some("open") => {
@@ -136,4 +173,28 @@ pub async fn status(name: Option<&str>) -> Result<Value> {
     BufReader::new(read).read_line(&mut line).await?;
     let pong: Value = serde_json::from_str(line.trim()).context("the service answered with something else")?;
     Ok(json!({ "running": true, "socket": ep.path(), "version": pong["version"], "pid": pong["pid"] }))
+}
+
+/// Live messages of runs the service hosts go to their live logs only.
+fn quiet(_: Value) {}
+
+/// `host_run`: the service hosts waves run `id` of `dir` in its own process.
+async fn host_run(dir: &Path, id: &str, http: &reqwest::Client, slot: &Arc<Slot>) -> Value {
+    let store = RunStore::new(dir);
+    match store.load(id) {
+        Ok(r) if r.waves_mode() => {}
+        Ok(_) => return json!({ "type": "error", "code": "failed", "message": format!("{id} is a single run") }),
+        Err(e) => return json!({ "type": "error", "code": "failed", "message": e.to_string() }),
+    }
+    if let Some(h) = live::live_host(&store, id) {
+        return json!({ "type": "error", "code": "busy", "message": format!("{id} is hosted by {} {}", h.kind, h.pid) });
+    }
+    waves::host_here(dir, http, slot, id, "service", quiet);
+    for _ in 0..60 {
+        if let Some(h) = live::live_host(&store, id) {
+            return json!({ "type": "ok", "host": h.info() });
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    json!({ "type": "error", "code": "failed", "message": format!("{id} couldn't be hosted") })
 }

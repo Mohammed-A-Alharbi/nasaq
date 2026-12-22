@@ -11,6 +11,7 @@ part 'protocol_execution.dart';
 part 'protocol_existing.dart';
 part 'protocol_intake.dart';
 part 'protocol_plan.dart';
+part 'protocol_waves.dart';
 
 /// The protocol version this app speaks.
 const int protocolVersion = 1;
@@ -90,6 +91,8 @@ sealed class EngineMessage {
     if (existing != null) return existing;
     final execution = _executionMessage(type, j);
     if (execution != null) return execution;
+    final waves = _wavesMessage(type, j);
+    if (waves != null) return waves;
     return switch (type) {
       'ready' => ReadyMessage.fromJson(j),
       'state' => StateMessage.fromJson(j),
@@ -264,6 +267,9 @@ sealed class EngineMessage {
         removed: _strings(j, 'removed'),
         pin: j['pin'] is Map ? HirfaPin.fromJson((j['pin'] as Map).cast<String, dynamic>()) : null,
         stopping: j['stopping'] is bool ? j['stopping'] as bool : null,
+        mode: _optText(j, 'mode'),
+        host: RunHost.parse(j['host']),
+        queued: _bool(j, 'queued'),
       ),
       'error' => ErrorMessage(
         req: _optStr(j, 'req'),
@@ -1768,7 +1774,17 @@ final class RoleFinished extends EngineMessage {
 
 /// A command without a list reply succeeded.
 final class OkMessage extends EngineMessage {
-  const OkMessage(this.req, {this.run, this.from, this.removed = const [], this.pin, this.stopping});
+  const OkMessage(
+    this.req, {
+    this.run,
+    this.from,
+    this.removed = const [],
+    this.pin,
+    this.stopping,
+    this.mode,
+    this.host,
+    this.queued = false,
+  });
   @override
   final String? req;
 
@@ -1786,6 +1802,13 @@ final class OkMessage extends EngineMessage {
 
   /// In the reply to `run_stop`: whether the run was running.
   final bool? stopping;
+
+  /// In the reply to `run_start` and `run_resume` of a waves run: its mode and the process hosting it.
+  final String? mode;
+  final RunHost? host;
+
+  /// A command for a waves run is in its host's inbox; the host's answer arrives as a live message.
+  final bool queued;
 }
 
 /// A command failed; the engine keeps running.
@@ -2371,6 +2394,57 @@ final class EngineCommand {
 
   /// The bricks waiting for a person → `review_queue`.
   factory EngineCommand.listReviewQueue() => const EngineCommand('list_review_queue');
+
+  // ---- Waves (Al-Munassiq) ----
+
+  /// Start a waves run of the whole live plan ([plan]) or of [bricks] (two or more), with up to
+  /// [maxParallel] builders at once → `ok` with `run`, `mode` and `host`, then `run_attached` and
+  /// the run's live messages; [dryRun] → `run_preflight` with the waves, budget and review capacity.
+  factory EngineCommand.runStartWaves({
+    bool plan = false,
+    List<String>? bricks,
+    int? maxParallel,
+    bool dryRun = false,
+    String? by,
+  }) => EngineCommand('run_start', {
+    if (plan) 'plan': true,
+    if (!plan && bricks != null) 'bricks': bricks,
+    'max_parallel': ?maxParallel,
+    if (dryRun) 'dry_run': true,
+    'by': ?by,
+  });
+
+  /// No new brick of [run] starts; bricks in flight finish their pulse → `ok`, then `run`
+  /// (`change: "paused"`).
+  factory EngineCommand.runPause({String? run, String? note, String? by}) => EngineCommand('run_pause', {
+    'run': ?run,
+    if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    'by': ?by,
+  });
+
+  /// A paused or stopped [run] continues, or gets a host → `ok` with `host`, then `run`
+  /// (`change: "resumed"`). A 100 % budget pause needs [EngineCommand.decideRunBudget].
+  factory EngineCommand.runResume({String? run, String? by}) => EngineCommand('run_resume', {'run': ?run, 'by': ?by});
+
+  /// A person's decision at a budget pause: [option] `raise_cap` (with [capUsd]), `cheap_only` or
+  /// `stop` → `ok`, `run_budget`, then `run`.
+  factory EngineCommand.decideRunBudget(String option, {String? run, double? capUsd, String? by}) =>
+      EngineCommand('decide_run_budget', {'run': ?run, 'option': option, 'cap_usd': ?capUsd, 'by': ?by});
+
+  /// See [run] live (the newest unfinished waves run when null), replaying the messages after
+  /// [after] → `run_attached`, then its live messages.
+  factory EngineCommand.attachRun({String? run, int? after}) =>
+      EngineCommand('attach_run', {'run': ?run, 'after': ?after});
+
+  /// Stop seeing [run] live (every attached run when null); the run goes on → `ok`.
+  factory EngineCommand.detachRun({String? run}) => EngineCommand('detach_run', {'run': ?run});
+
+  /// Ask for [run]'s journal records after [after] → `run_journal`.
+  factory EngineCommand.getRunJournal({String? run, int? after, int? limit}) =>
+      EngineCommand('get_run_journal', {'run': ?run, 'after': ?after, 'limit': ?limit});
+
+  /// Ask for [run]'s branches and merges, for a Git graph → `run_graph`.
+  factory EngineCommand.getRunGraph({String? run}) => EngineCommand('get_run_graph', {'run': ?run});
 
   /// Ask for events after [after].
   factory EngineCommand.events({int after = 0, int limit = 200}) =>

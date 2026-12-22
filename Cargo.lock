@@ -1711,6 +1711,7 @@ dependencies = [
  "nasaq-model-gateway",
  "nasaq-muassis",
  "nasaq-mudaqqiq",
+ "nasaq-munassiq",
  "nasaq-pipeline",
  "nasaq-planner",
  "nasaq-platform",
@@ -1885,6 +1886,29 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+]
+
+[[package]]
+name = "nasaq-munassiq"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "nasaq-assign",
+ "nasaq-banna",
+ "nasaq-domain",
+ "nasaq-intake",
+ "nasaq-mimar",
+ "nasaq-mudaqqiq",
+ "nasaq-platform",
+ "nasaq-policy",
+ "nasaq-storage",
+ "nasaq-tools",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "toml",
 ]
 
 [[package]]

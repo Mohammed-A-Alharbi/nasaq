@@ -169,8 +169,9 @@ impl Git {
     /// Adds a worktree at `path` on a new branch `branch` from `start`, or on `branch` when it
     /// exists already (a rework); an old worktree left at `path` is removed first.
     pub async fn worktree_add(&self, path: &Path, branch: &str, start: &str) -> Result<(), ExecError> {
+        let _lock = self.worktree_lock().await;
         if path.exists() {
-            self.worktree_remove(path).await;
+            self.remove_worktree(path).await;
         }
         let _ = self.run(&["worktree", "prune"]).await;
         if let Some(parent) = path.parent() {
@@ -186,8 +187,9 @@ impl Git {
 
     /// Adds a clean, detached worktree of `commit` at `path` (the verifier's checkout).
     pub async fn worktree_detached(&self, path: &Path, commit: &str) -> Result<(), ExecError> {
+        let _lock = self.worktree_lock().await;
         if path.exists() {
-            self.worktree_remove(path).await;
+            self.remove_worktree(path).await;
         }
         let _ = self.run(&["worktree", "prune"]).await;
         if let Some(parent) = path.parent() {
@@ -200,6 +202,58 @@ impl Git {
     /// Removes the worktree at `path`, however it is: `git worktree remove --force`, retried while
     /// Windows still holds files open, then the folder itself and `git worktree prune`.
     pub async fn worktree_remove(&self, path: &Path) {
+        let _lock = self.worktree_lock().await;
+        self.remove_worktree(path).await;
+    }
+
+    /// Holds the repository's worktree lock while worktrees are added, removed or pruned.
+    /// Builders in parallel lanes do this at the same time, and `git worktree prune` deletes the
+    /// records of a worktree another lane is still adding (its `gitdir` isn't written yet), which
+    /// fails that `git worktree add`. The lock is a file in Git's common folder, made with
+    /// `create_new`, so it holds across processes too. It names its process: a lock whose process
+    /// is gone (an engine killed while holding it) is stale at once, any lock after two minutes.
+    async fn worktree_lock(&self) -> WorktreeLock {
+        let common = self.run(&["rev-parse", "--git-common-dir"]).await.unwrap_or_else(|_| ".git".into());
+        let common = PathBuf::from(common.trim());
+        let path = if common.is_absolute() { common } else { self.dir.join(common) }.join("nasaq-worktrees.lock");
+        let start = std::time::Instant::now();
+        loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(mut f) => {
+                    use std::io::Write;
+                    let _ = f.write_all(std::process::id().to_string().as_bytes());
+                    return WorktreeLock { path: Some(path) };
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let age = std::fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .ok()
+                        .and_then(|t| t.elapsed().ok())
+                        .unwrap_or_default();
+                    let owner = std::fs::read_to_string(&path).ok().and_then(|t| t.trim().parse::<u32>().ok());
+                    let gone = match owner {
+                        Some(pid) => pid != std::process::id() && !nasaq_platform::process::is_running(pid),
+                        // Just made, its process id not written yet.
+                        None => age > Duration::from_secs(5),
+                    };
+                    let stale = gone || age > Duration::from_secs(120);
+                    if stale {
+                        let _ = std::fs::remove_file(&path);
+                        continue;
+                    }
+                    if start.elapsed() > Duration::from_secs(180) {
+                        // Better to go on than to stall a run on a lock nobody releases.
+                        return WorktreeLock { path: None };
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                // No lock possible (a read-only Git folder): go on unlocked, as before.
+                Err(_) => return WorktreeLock { path: None },
+            }
+        }
+    }
+
+    async fn remove_worktree(&self, path: &Path) {
         let p = path.to_string_lossy().to_string();
         for i in 0..3 {
             if self.run(&["worktree", "remove", "--force", "--force", &p]).await.is_ok() || !path.exists() {
@@ -237,6 +291,98 @@ impl Git {
             .await?;
         Ok(merge)
     }
+
+    /// The best common ancestor of `a` and `b`.
+    pub async fn merge_base(&self, a: &str, b: &str) -> Result<String, ExecError> {
+        Ok(self.run(&["merge-base", a, b]).await?.trim().to_string())
+    }
+
+    /// Whether commit `a` is `b` or an ancestor of it.
+    pub async fn is_ancestor(&self, a: &str, b: &str) -> bool {
+        self.raw(&["merge-base", "--is-ancestor", a, b], 60).await.is_ok_and(|o| o.ok())
+    }
+
+    /// The files that conflict when `theirs` is merged into `ours` (empty: it merges cleanly).
+    pub async fn conflicts(&self, ours: &str, theirs: &str) -> Result<Vec<String>, ExecError> {
+        let out = self.raw(&["merge-tree", "--write-tree", "--name-only", "--no-messages", ours, theirs], 120).await?;
+        if out.ok() {
+            return Ok(Vec::new());
+        }
+        if out.timed_out || out.stdout.trim().is_empty() {
+            return Err(ExecError::Git(format!("git merge-tree: {}", out.tail(400))));
+        }
+        let mut files: Vec<String> =
+            out.stdout.lines().skip(1).map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+        files.dedup();
+        Ok(files)
+    }
+
+    /// The merge commit on `branch` whose second parent is `head`, if `head` was merged into it.
+    pub async fn merge_of(&self, branch: &str, head: &str) -> Option<String> {
+        let out = self.run(&["log", "--merges", "--format=%H %P", branch]).await.ok()?;
+        out.lines().find_map(|l| {
+            let mut p = l.split_whitespace();
+            let sha = p.next()?;
+            p.any(|x| x == head).then(|| sha.to_string())
+        })
+    }
+
+    /// The merge commits on `branch` after `base`, oldest first: `(sha, parents, unix, brick)` with
+    /// the brick from the `Nasaq-Brick:` trailer.
+    pub async fn merges(&self, base: &str, branch: &str) -> Vec<(String, Vec<String>, u64, String)> {
+        let range = format!("{base}..{branch}");
+        let fmt = "--format=%H%x09%P%x09%ct%x09%(trailers:key=Nasaq-Brick,valueonly,separator=%x20)";
+        let Ok(out) = self.run(&["log", "--merges", "--reverse", fmt, &range]).await else { return Vec::new() };
+        out.lines()
+            .filter_map(|l| {
+                let mut p = l.splitn(4, '\t');
+                let sha = p.next()?.to_string();
+                let parents = p.next()?.split_whitespace().map(String::from).collect();
+                let unix = p.next()?.parse().unwrap_or(0);
+                Some((sha, parents, unix, p.next().unwrap_or("").trim().to_string()))
+            })
+            .collect()
+    }
+
+    /// In this worktree: moves the branch to `onto` and applies the changes from `from_base` to
+    /// `from_head` on top, three-way; returns the files left with conflict markers. `patch` is a
+    /// scratch file outside the worktree.
+    pub async fn rebase_apply(
+        &self,
+        from_base: &str,
+        from_head: &str,
+        onto: &str,
+        patch: &Path,
+    ) -> Result<Vec<String>, ExecError> {
+        let diff = self.run(&["diff", "--binary", "--no-color", "--no-ext-diff", from_base, from_head]).await?;
+        self.run(&["reset", "-q", "--hard", onto]).await?;
+        if diff.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        nasaq_storage::write_atomic(patch, diff.as_bytes()).map_err(|e| ExecError::Git(e.to_string()))?;
+        let p = patch.to_string_lossy().to_string();
+        let out = self.raw(&["apply", "--3way", "--whitespace=nowarn", &p], 120).await?;
+        let _ = std::fs::remove_file(patch);
+        let unmerged = self.run(&["diff", "--name-only", "--diff-filter=U"]).await.unwrap_or_default();
+        let files: Vec<String> = unmerged.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+        if !out.ok() && files.is_empty() {
+            return Err(ExecError::Git(format!("git apply --3way: {}", out.tail(400))));
+        }
+        Ok(files)
+    }
+}
+
+/// The repository's worktree lock, released when dropped.
+struct WorktreeLock {
+    path: Option<PathBuf>,
+}
+
+impl Drop for WorktreeLock {
+    fn drop(&mut self) {
+        if let Some(p) = &self.path {
+            let _ = std::fs::remove_file(p);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -257,6 +403,91 @@ mod tests {
 
     async fn git_show_has(g: &Git, rev: &str, path: &str) -> bool {
         g.run(&["ls-tree", "-r", "--name-only", rev]).await.unwrap().lines().any(|l| l == path)
+    }
+
+    #[tokio::test]
+    async fn a_worktree_lock_left_by_a_dead_process_is_taken_over_at_once() {
+        // An engine killed while holding the lock leaves the file behind.
+        let (_dir, g) = repo().await;
+        let mut child =
+            std::process::Command::new("git").arg("--version").stdout(std::process::Stdio::null()).spawn().unwrap();
+        let dead = child.id();
+        child.wait().unwrap();
+        std::fs::write(g.dir().join(".git/nasaq-worktrees.lock"), dead.to_string()).unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let t = std::time::Instant::now();
+        g.worktree_add(&data.path().join("w"), "nasaq/run-0001-w", "main").await.unwrap();
+        assert!(t.elapsed() < Duration::from_secs(20), "not held up by a dead lock: {:?}", t.elapsed());
+        g.worktree_remove(&data.path().join("w")).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn worktrees_added_and_removed_in_parallel_all_succeed() {
+        // Parallel lanes add and remove worktrees at once; an unlocked `git worktree prune` in
+        // one of them deleted the records of a worktree another was still adding.
+        let (_dir, g) = repo().await;
+        let data = tempfile::tempdir().unwrap();
+        for round in 0..3 {
+            let jobs: Vec<_> = (0..6)
+                .map(|i| {
+                    let (g, path) = (g.clone(), data.path().join(format!("w{i}")));
+                    tokio::spawn(async move {
+                        let added = g.worktree_add(&path, &format!("nasaq/run-0001-{i}"), "main").await;
+                        let checkout = path.with_extension("verify");
+                        let detached = g.worktree_detached(&checkout, "main").await;
+                        g.worktree_remove(&checkout).await;
+                        g.worktree_remove(&path).await;
+                        (added, detached)
+                    })
+                })
+                .collect();
+            for j in jobs {
+                let (added, detached) = j.await.unwrap();
+                assert!(added.is_ok() && detached.is_ok(), "round {round}: {added:?} {detached:?}");
+            }
+        }
+        assert!(!g.dir().join(".git/nasaq-worktrees.lock").exists(), "the lock is released");
+    }
+
+    #[tokio::test]
+    async fn conflicts_are_named_rebased_three_way_and_merges_found_once() {
+        let (_dir, g) = repo().await;
+        let base = g.rev("HEAD").await.unwrap();
+        g.create_branch("nasaq/run-0001", &base).await.unwrap();
+        let data = tempfile::tempdir().unwrap();
+        // Two bricks change the same line of a.txt from the same base.
+        let (wa, wb) = (data.path().join("a"), data.path().join("b"));
+        g.worktree_add(&wa, "nasaq/run-0001-a", "nasaq/run-0001").await.unwrap();
+        g.worktree_add(&wb, "nasaq/run-0001-b", "nasaq/run-0001").await.unwrap();
+        std::fs::write(wa.join("a.txt"), "one from a\n").unwrap();
+        std::fs::write(wa.join("only-a.txt"), "a\n").unwrap();
+        let ha = Git::new(&wa).commit_all("a").await.unwrap().unwrap();
+        std::fs::write(wb.join("a.txt"), "one from b\n").unwrap();
+        std::fs::write(wb.join("only-b.txt"), "b\n").unwrap();
+        let hb = Git::new(&wb).commit_all("b").await.unwrap().unwrap();
+        assert!(g.conflicts(&base, &ha).await.unwrap().is_empty(), "a merges cleanly first");
+        let ma = g.merge_into("nasaq/run-0001", "nasaq/run-0001-a", "merge a").await.unwrap();
+        let tip = g.rev("nasaq/run-0001").await.unwrap();
+        assert!(g.is_ancestor(&ha, &tip).await && !g.is_ancestor(&hb, &tip).await);
+        assert_eq!(g.merge_of("nasaq/run-0001", &ha).await.as_deref(), Some(ma.as_str()), "found, not merged again");
+        assert_eq!(g.conflicts(&tip, &hb).await.unwrap(), ["a.txt"]);
+        assert!(g.merge_into("nasaq/run-0001", "nasaq/run-0001-b", "merge b").await.is_err(), "never forced");
+        assert_eq!(g.rev("nasaq/run-0001").await.unwrap(), tip, "the run branch didn't move");
+
+        // Rebase and resolve: b's changes on the run branch's head, the conflict left marked.
+        let w = Git::new(&wb);
+        let files = w.rebase_apply(&base, &hb, &tip, &data.path().join("b.patch")).await.unwrap();
+        assert_eq!(files, ["a.txt"]);
+        let text = std::fs::read_to_string(wb.join("a.txt")).unwrap();
+        assert!(text.contains("<<<<<<<") && text.contains("one from a") && text.contains("one from b"), "{text}");
+        assert!(wb.join("only-a.txt").is_file() && wb.join("only-b.txt").is_file());
+        std::fs::write(wb.join("a.txt"), "one from a and b\n").unwrap();
+        w.commit_all("resolved").await.unwrap();
+        g.merge_into("nasaq/run-0001", "nasaq/run-0001-b", "merge b").await.unwrap();
+        let merges = g.merges(&base, "nasaq/run-0001").await;
+        assert_eq!(merges.len(), 2);
+        g.worktree_remove(&wa).await;
+        g.worktree_remove(&wb).await;
     }
 
     #[tokio::test]

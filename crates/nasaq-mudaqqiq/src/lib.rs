@@ -46,6 +46,8 @@ pub enum CheckKind {
     SecretScan,
     FalseFix,
     DiffSize,
+    /// A merge conflict left unresolved (M9).
+    ConflictMarkers,
 }
 
 impl CheckKind {

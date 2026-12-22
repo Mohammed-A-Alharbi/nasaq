@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use nasaq_intake::state::ProjectState;
 use nasaq_mimar::{Node, NodeType, Status};
 use nasaq_mudaqqiq::evidence::{self, AttemptOutcome, Commits, Cost, DiffSummary, Evidence, Models, Timings};
 use nasaq_mudaqqiq::{Layer1, ReviewerChoice, findings_text, review};
@@ -47,7 +48,8 @@ pub struct Preflight {
     pub max_attempts: u32,
     pub cap_usd: Option<f64>,
     pub per_brick_cap: Option<f64>,
-    snapshot: Snapshot,
+    /// What the run would start from.
+    pub snapshot: Snapshot,
 }
 
 impl Preflight {
@@ -76,27 +78,124 @@ pub struct Decide<'a> {
     pub req: Option<&'a str>,
 }
 
+/// A waves run held in memory by its coordinator and shared with the bricks it runs at once:
+/// each brick's changes are merged into it by code, and it is saved after each change.
+#[derive(Clone, Debug)]
+pub struct Shared(Arc<std::sync::Mutex<Run>>);
+
+impl Shared {
+    /// Shares `run`.
+    pub fn new(run: Run) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(run)))
+    }
+
+    /// A copy of the run now.
+    pub fn get(&self) -> Run {
+        match self.0.lock() {
+            Ok(r) => r.clone(),
+            Err(p) => p.into_inner().clone(),
+        }
+    }
+
+    /// Changes the run with `f` (in memory; [`Exec::save_shared`] saves it).
+    pub fn update<R>(&self, f: impl FnOnce(&mut Run) -> R) -> R {
+        match self.0.lock() {
+            Ok(mut r) => f(&mut r),
+            Err(p) => f(&mut p.into_inner()),
+        }
+    }
+}
+
+/// How a merge into the run branch went.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Merged {
+    /// Merged now: the merge commit.
+    Now(String),
+    /// The brick's head was in the run branch already (a merge done before a restart).
+    Already(String),
+    /// It doesn't merge cleanly: the conflicting files.
+    Conflict(Vec<String>),
+}
+
 /// Execution in one project.
 #[derive(Clone)]
 pub struct Exec {
     root: PathBuf,
     host: Arc<dyn ExecHost>,
     store: RunStore,
+    /// Waves runs: the run the coordinator holds, and its live spend.
+    shared: Option<Shared>,
+    meter: Option<Arc<crate::meter::Meter>>,
 }
 
-fn by_person(by: &str) -> bool {
+/// Whether `by` names a person (`user:<name>`).
+pub fn by_person(by: &str) -> bool {
     by.strip_prefix("user:").is_some_and(|n| !n.trim().is_empty())
 }
 
 impl Exec {
     /// Execution for the project at `root`.
     pub fn new(root: &Path, host: Arc<dyn ExecHost>) -> Self {
-        Self { root: root.to_path_buf(), host, store: RunStore::new(root) }
+        Self { root: root.to_path_buf(), host, store: RunStore::new(root), shared: None, meter: None }
+    }
+
+    /// Execution of a waves run the coordinator holds in `shared`, metering spend in `meter`.
+    pub fn with_shared(mut self, shared: Shared, meter: Arc<crate::meter::Meter>) -> Self {
+        self.shared = Some(shared);
+        self.meter = Some(meter);
+        self
     }
 
     /// The run store.
     pub fn store(&self) -> &RunStore {
         &self.store
+    }
+
+    /// The host.
+    pub fn host(&self) -> &Arc<dyn ExecHost> {
+        &self.host
+    }
+
+    /// The project folder.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Saves `r`. In a waves run only brick `i`'s changes are taken (the coordinator owns the
+    /// rest), the shared run is saved, and `r` becomes a fresh copy of it.
+    fn persist(&self, r: &mut Run, i: Option<usize>) -> Result<(), ExecError> {
+        let Some(shared) = &self.shared else { return self.store.save(r) };
+        let store = self.store.clone();
+        let fresh = shared.update(|s| {
+            if let Some(b) = i.and_then(|i| r.bricks.get(i)) {
+                match s.bricks.iter_mut().find(|x| x.brick == b.brick) {
+                    Some(x) => *x = b.clone(),
+                    None => s.bricks.push(b.clone()),
+                }
+            }
+            store.save(s).map(|_| s.clone())
+        })?;
+        // Bricks keep their places in the shared run, so brick `i` is still at `i`.
+        *r = fresh;
+        Ok(())
+    }
+
+    /// Saves the shared run of a waves run as it is.
+    pub fn save_shared(&self) -> Result<Run, ExecError> {
+        let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
+        let store = self.store.clone();
+        shared.update(|s| store.save(s).map(|_| s.clone()))
+    }
+
+    /// The run `id`: the shared copy in a waves run, else from disk.
+    fn load(&self, id: &str) -> Result<Run, ExecError> {
+        match &self.shared {
+            Some(s) => {
+                let r = s.get();
+                if r.id == id { Ok(r) } else { self.store.load(id) }
+            }
+            None => self.store.load(id),
+        }
     }
 
     fn git(&self) -> Git {
@@ -107,13 +206,25 @@ impl Exec {
 
     /// Checks the start rules for `brick`; writes nothing.
     pub async fn preflight(&self, code: &str) -> Result<Preflight, ExecError> {
+        let state = self.host.snapshot(&self.root).await;
+        self.preflight_in(code, &state, &[]).await
+    }
+
+    /// Checks the start rules for `code` with the project's `state` read once; a dependency in
+    /// `in_run` (the same waves run) counts as ready. Writes nothing.
+    pub async fn preflight_in(
+        &self,
+        code: &str,
+        state: &Result<ProjectState, String>,
+        in_run: &[String],
+    ) -> Result<Preflight, ExecError> {
         let mut p = Preflight { brick: code.to_string(), ..Preflight::default() };
         let mut problems = Vec::new();
         let git = self.git();
         if !git.has_commits().await {
             problems.push("the project isn't a Git repository with a commit".to_string());
         }
-        match self.host.snapshot(&self.root).await {
+        match state {
             Ok(s) => {
                 match &s.plan {
                     Some(pl) if pl.live_rev.is_some() => {
@@ -184,7 +295,7 @@ impl Exec {
                 problems.extend(not_ready(n));
                 let pl = plan.as_ref().expect("node came from the plan");
                 for d in &n.depends_on {
-                    if pl.find(d).is_some_and(|dn| dn.status != Status::Done) {
+                    if !in_run.contains(d) && pl.find(d).is_some_and(|dn| dn.status != Status::Done) {
                         problems.push(format!("it depends on {d}, which isn't done"));
                     }
                 }
@@ -193,7 +304,7 @@ impl Exec {
                     .iter()
                     .map(|s| json!({ "id": s.id, "kind": s.kind, "command": s.command }))
                     .chain(
-                        ["touch_set", "forbidden_paths", "secret_scan", "false_fix", "diff_size"]
+                        ["touch_set", "forbidden_paths", "secret_scan", "false_fix", "diff_size", "conflict_markers"]
                             .iter()
                             .map(|id| json!({ "id": id, "kind": id, "command": null })),
                     )
@@ -379,7 +490,7 @@ impl Exec {
         let unix = run::now();
         b.history.push(HistoryItem { state: to, attempt: b.attempt, unix, note: reason.clone().unwrap_or_default() });
         let (code, attempt) = (b.brick.clone(), b.attempt);
-        self.store.save(r)?;
+        self.persist(r, Some(i))?;
         self.store.journal(&r.id, "transition", "end", Some(&code), json!({ "from": from.name(), "to": to.name() }));
         let mut msg = json!({ "type": "brick_state", "run": r.id, "brick": code, "from": from.name(), "to": to.name(), "attempt": attempt, "unix": unix });
         if let Some(why) = &reason {
@@ -403,8 +514,10 @@ impl Exec {
         let Some(g) = r.bricks[i].gate_mut(kind) else { return Ok(()) };
         g.status = GateStatus::Awaiting;
         let g = g.clone();
-        r.status = RunStatus::Waiting;
-        self.store.save(r)?;
+        if self.shared.is_none() {
+            r.status = RunStatus::Waiting;
+        }
+        self.persist(r, Some(i))?;
         self.emit_gate(r, &code, &g, None);
         self.event(
             r,
@@ -456,6 +569,8 @@ impl Exec {
                     }
                 }
                 BrickState::InReview => return self.wait(r),
+                // Single runs never leave a brick here; merge it if one is found.
+                BrickState::Integrating => self.merge(&mut r, i, None).await?,
                 BrickState::Dispatched | BrickState::Building | BrickState::Verifying => {
                     // A process stopped mid-attempt: the attempt is lost, its commits are kept.
                     self.transition(&mut r, i, BrickState::Rework, Some("the attempt was interrupted".into()))?;
@@ -504,30 +619,101 @@ impl Exec {
         let settings = settings::load(&self.root);
         let code = r.bricks[i].brick.clone();
         let plan = nasaq_mimar::PlanStore::new(&self.root).live()?;
-        let Some(node) = plan.as_ref().and_then(|p| p.find(&code)).cloned() else {
+        // An integration brick carries its own contract; a plan brick's comes from the plan.
+        let node = r.bricks[i].contract.clone().or_else(|| plan.as_ref().and_then(|p| p.find(&code)).cloned());
+        let Some(node) = node else {
             return self.transition(r, i, BrickState::Blocked, Some("the brick is no longer in the live plan".into()));
         };
         r.bricks[i].attempt += 1;
         r.bricks[i].outcome = None;
+        r.bricks[i].verified = false;
         let attempt = r.bricks[i].attempt;
         let started = run::now();
-        self.store.journal(&r.id, "attempt", "start", Some(&code), json!({ "attempt": attempt }));
+        let model = r.bricks[i].builder.model.clone();
+        if r.bricks[i].models_tried.last() != Some(&model) {
+            r.bricks[i].models_tried.push(model);
+        }
+        self.store.journal_keyed(
+            &r.id,
+            "attempt",
+            "start",
+            Some(&code),
+            Some(&format!("attempt:{code}:{attempt}")),
+            json!({ "attempt": attempt, "model": r.bricks[i].builder.model }),
+        )?;
         let dir = worktrees_dir(&self.root)?;
         let wt = dir.join(format!("{}-{code}", r.id));
         let checkout = dir.join(format!("{}-{code}-verify", r.id));
-        let base = git.rev(&r.snapshot.branch).await?;
-        r.bricks[i].base = Some(base.clone());
+        let tip = git.rev(&r.snapshot.branch).await?;
         let branch = r.bricks[i].branch.clone();
+        // A later attempt goes on from the brick branch (its last checkpoint), which starts where
+        // the brick branched off; the run branch may have moved on since (other bricks merged,
+        // a waves run), so the brick's own changes are measured from the common ancestor.
+        let mut base =
+            if git.branch_exists(&branch).await { git.merge_base(&branch, &tip).await? } else { tip.clone() };
         if let Err(e) = git.worktree_add(&wt, &branch, &r.snapshot.branch).await {
             return self.transition(r, i, BrickState::Blocked, Some(format!("the worktree couldn't be made: {e}")));
         }
+        // Rebase and resolve (a merge conflict, ADR 0025): the brick's own changes, applied
+        // three-way on the run branch's head; the builder resolves what is left marked.
+        if let Some(rb) = r.bricks[i].rebase.take() {
+            let patch = dir.join(format!("{}-{code}.rebase.patch", r.id));
+            // The worktree is reset onto the run branch's head: the brick's changes count from there.
+            base = tip.clone();
+            let note = match Git::new(&wt).rebase_apply(&rb.from_base, &rb.from_head, &base, &patch).await {
+                Ok(files) if files.is_empty() => {
+                    "Your changes were reapplied on the run branch's head without conflicts; check they still fit."
+                        .to_string()
+                }
+                Ok(files) => format!(
+                    "Your changes were reapplied on the run branch's head; these files still have conflict markers \
+                     (<<<<<<< / ======= / >>>>>>>) to resolve, keeping both sides' intent: {}",
+                    files.join(", ")
+                ),
+                Err(e) => format!(
+                    "Your earlier changes couldn't be reapplied ({e}); build the brick again on the run branch."
+                ),
+            };
+            let b = &mut r.bricks[i];
+            b.rework_input =
+                Some(format!("{}\n\n{note}", b.rework_input.clone().unwrap_or_default()).trim().to_string());
+        }
+        r.bricks[i].base = Some(base.clone());
         self.transition(r, i, BrickState::Dispatched, None)?;
 
         let result = self.build_and_verify(r, i, &node, &wt, &checkout, &base, &settings, started).await;
         git.worktree_remove(&wt).await;
         git.worktree_remove(&checkout).await;
-        self.store.journal(&r.id, "attempt", "end", Some(&code), json!({ "attempt": attempt }));
+        let state = r.brick(&code).map(|b| b.state.name()).unwrap_or("");
+        self.store.journal_keyed(
+            &r.id,
+            "attempt",
+            "end",
+            Some(&code),
+            Some(&format!("attempt:{code}:{attempt}")),
+            json!({ "attempt": attempt, "ok": result.is_ok(), "state": state }),
+        )?;
         result
+    }
+
+    /// A failed attempt in a waves run, for the coordinator's failure policy. `counted: false`:
+    /// the attempt isn't the brick's fault (the model, the budget) and doesn't use one up.
+    fn fail(&self, r: &mut Run, i: usize, kind: &str, error: &str, counted: bool) {
+        if self.shared.is_none() {
+            return;
+        }
+        let b = &mut r.bricks[i];
+        b.failures.push(run::Failure {
+            attempt: b.attempt,
+            kind: kind.into(),
+            model: b.builder.model.clone(),
+            error: nasaq_mudaqqiq::secrets::redact(error).chars().take(600).collect(),
+            action: None,
+            unix: run::now(),
+        });
+        if !counted {
+            b.max_attempts += 1;
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -558,7 +744,13 @@ impl Exec {
             Ok(m) => m,
             Err(e) => {
                 r.bricks[i].outcome = Some("failed".into());
-                return self.transition(r, i, BrickState::Blocked, Some(format!("the builder's model {binding}: {e}")));
+                let why = format!("the builder's model {binding}: {e}");
+                if self.shared.is_some() {
+                    // Waves: the coordinator moves the brick to a fallback model.
+                    self.fail(r, i, "provider", &why, false);
+                    return self.transition(r, i, BrickState::Rework, Some(why));
+                }
+                return self.transition(r, i, BrickState::Blocked, Some(why));
             }
         };
         let unpriced = model.price.is_none();
@@ -579,11 +771,15 @@ impl Exec {
             model,
             mode,
             limits: &limits,
-            run_usd: r.cost_usd,
+            run_usd: self.meter.as_ref().map_or(r.cost_usd, |m| m.total()),
             run_cap: r.cap_usd,
             check_timeout: settings.timeout_secs,
+            meter: self.meter.clone(),
         })
         .await;
+        if let Some(m) = &self.meter {
+            m.clear(&code);
+        }
         {
             let u = &mut r.bricks[i].used;
             u.turns += res.turns;
@@ -620,6 +816,7 @@ impl Exec {
         if res.outcome != "handed_over" {
             let why = match res.outcome.as_str() {
                 "stopped" => "the run was stopped".to_string(),
+                "budget" => "the run's budget ran out during the attempt; its commits are kept".to_string(),
                 "self_check_failed" => format!(
                     "the acceptance checks still failed after {} rounds:\n{}",
                     builder::SELF_CHECK_ROUNDS,
@@ -629,6 +826,30 @@ impl Exec {
                 other => format!("the attempt reached a limit ({other})"),
             };
             ev.checks = res.self_checks.clone();
+            if self.shared.is_some() {
+                // Waves: the model's or the budget's fault doesn't use up an attempt, and the
+                // coordinator decides what comes next (retry, fallback, a budget pause).
+                let kind = match (res.outcome.as_str(), res.model_error) {
+                    ("budget", _) => Some("budget"),
+                    ("failed", Some(true)) => Some("transient"),
+                    ("failed", Some(false)) => Some("provider"),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    self.fail(r, i, kind, &why, false);
+                    self.save_evidence(r, i, ev, "failed", Some(&why), "")?;
+                    r.bricks[i].rework_input = Some(match kind {
+                        "budget" => {
+                            "The run's budget ran out during your last attempt. Continue from your commits.".to_string()
+                        }
+                        _ => "The model failed during your last attempt. Continue from your commits.".to_string(),
+                    });
+                    return self.transition(r, i, BrickState::Rework, Some(why));
+                }
+                if res.outcome != "stopped" && res.outcome != "failed" {
+                    self.fail(r, i, "limit", &why, true);
+                }
+            }
             let blocked = matches!(res.outcome.as_str(), "stopped" | "failed");
             self.save_evidence(r, i, ev, if blocked { "blocked" } else { "failed" }, Some(&why), "")?;
             r.bricks[i].rework_input = Some(why.clone());
@@ -708,7 +929,14 @@ impl Exec {
         } else if v.layer1 == Layer1::Rework {
             (BrickState::Rework, Some(format!("verification failed:\n{}", findings_text(&v.checks))))
         } else if let Some(e) = &v.review_error {
-            (BrickState::Blocked, Some(format!("the review couldn't run: {e}")))
+            if self.shared.is_some() {
+                // Waves: the reviewer's model failed, not the brick; the coordinator retries.
+                let why = format!("the review couldn't run: {e}");
+                self.fail(r, i, "reviewer", &why, false);
+                (BrickState::Rework, Some(why))
+            } else {
+                (BrickState::Blocked, Some(format!("the review couldn't run: {e}")))
+            }
         } else if !v.review.passed() {
             (BrickState::Rework, Some(review_reasons(&v.review)))
         } else if r.bricks[i].gate(GateKind::Review).is_some() {
@@ -716,6 +944,10 @@ impl Exec {
         } else {
             (BrickState::Done, None)
         };
+        if next == BrickState::Rework && v.review_error.is_none() {
+            self.fail(r, i, "verification", why.as_deref().unwrap_or(""), true);
+        }
+        r.bricks[i].verified = matches!(next, BrickState::InReview | BrickState::Done);
         let outcome = match next {
             BrickState::Blocked => "blocked",
             BrickState::Rework => "failed",
@@ -724,13 +956,17 @@ impl Exec {
         self.save_evidence(r, i, ev, outcome, why.as_deref(), &v.patch)?;
         self.host.emit(json!({
             "type": "verdict", "run": r.id, "brick": code, "attempt": attempt, "ok": v.passed(),
-            "review": v.review, "next": next.name(),
+            "review": v.review,
+            // Waves: a verified brick waits for the coordinator to merge it.
+            "next": if self.shared.is_some() && next == BrickState::Done { "integrating" } else { next.name() },
         }));
         match next {
             BrickState::InReview => {
                 self.transition(r, i, BrickState::InReview, None)?;
                 self.open_gate(r, i, GateKind::Review)?;
             }
+            // Waves: the coordinator merges, one brick at a time, in dependency order.
+            BrickState::Done if self.shared.is_some() => self.transition(r, i, BrickState::Integrating, None)?,
             BrickState::Done => self.merge(r, i, None).await?,
             other => {
                 r.bricks[i].rework_input = why.clone();
@@ -738,6 +974,139 @@ impl Exec {
             }
         }
         Ok(())
+    }
+
+    // ---- the coordinator's steps (waves runs) ---------------------------------------------------
+
+    /// One attempt at brick `code` of the shared waves run, from dispatch to its verdict's state.
+    pub async fn attempt_brick(&self, code: &str) -> Result<(), ExecError> {
+        let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
+        let mut r = shared.get();
+        let i = r
+            .bricks
+            .iter()
+            .position(|b| b.brick == code)
+            .ok_or_else(|| ExecError::Conflict(format!("brick {code} isn't in {}", r.id)))?;
+        self.attempt(&mut r, i).await
+    }
+
+    /// Moves brick `code` of the shared waves run to `to`, recording and telling.
+    pub fn move_brick(&self, code: &str, to: BrickState, reason: Option<String>) -> Result<(), ExecError> {
+        let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
+        let mut r = shared.get();
+        let i = r
+            .bricks
+            .iter()
+            .position(|b| b.brick == code)
+            .ok_or_else(|| ExecError::Conflict(format!("brick {code} isn't in {}", r.id)))?;
+        if to == BrickState::Rework || to == BrickState::Blocked {
+            r.bricks[i].rework_input = reason.clone().or(r.bricks[i].rework_input.take());
+        }
+        self.transition(&mut r, i, to, reason)
+    }
+
+    /// Opens brick `code`'s gate `kind` in the shared waves run.
+    pub fn open_brick_gate(&self, code: &str, kind: GateKind) -> Result<(), ExecError> {
+        let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
+        let mut r = shared.get();
+        let i = r
+            .bricks
+            .iter()
+            .position(|b| b.brick == code)
+            .ok_or_else(|| ExecError::Conflict(format!("brick {code} isn't in {}", r.id)))?;
+        self.open_gate(&mut r, i, kind)
+    }
+
+    /// Merges brick `code` (`integrating`) of the shared waves run into the run branch, once: a
+    /// head that is in the run branch already (a merge before a restart) isn't merged again. A
+    /// clean merge moves the brick to `done`; a conflict changes nothing and names the files.
+    pub async fn merge_brick(&self, code: &str) -> Result<Merged, ExecError> {
+        let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
+        let mut r = shared.get();
+        let i = r
+            .bricks
+            .iter()
+            .position(|b| b.brick == code)
+            .ok_or_else(|| ExecError::Conflict(format!("brick {code} isn't in {}", r.id)))?;
+        let git = self.git();
+        let run_branch = r.snapshot.branch.clone();
+        let b = r.bricks[i].clone();
+        let head = git.rev(&b.branch).await?;
+        let run_head = git.rev(&run_branch).await?;
+        let key = format!("merge:{code}@{}", head.get(..12).unwrap_or(&head));
+        self.store.journal_keyed(
+            &r.id,
+            "merge",
+            "start",
+            Some(code),
+            Some(&key),
+            json!({ "into": run_branch, "head": head, "run_head": run_head }),
+        )?;
+        let outcome = if git.is_ancestor(&head, &run_head).await {
+            let sha = git.merge_of(&run_branch, &head).await.unwrap_or_else(|| run_head.clone());
+            Merged::Already(sha)
+        } else {
+            let files = git.conflicts(&run_head, &head).await?;
+            if !files.is_empty() {
+                Merged::Conflict(files)
+            } else {
+                // The approval of the review gate, if any, goes in the message.
+                let by = b
+                    .gate(GateKind::Review)
+                    .and_then(|g| g.decisions.iter().rev().find(|d| d.decision == "approve"))
+                    .map(|d| d.by.clone());
+                let mut msg = format!("nasaq: merge brick {} {}\n\n", b.brick, b.title);
+                if let Some(by) = &by {
+                    msg.push_str(&format!("Approved by {by}.\n\n"));
+                }
+                msg.push_str(&format!("Nasaq-Brick: {}\nNasaq-Run: {}\nNasaq-Evidence: {}", b.brick, r.id, b.evidence));
+                match git.merge_into(&run_branch, &b.branch, &msg).await {
+                    Ok(m) => Merged::Now(m),
+                    Err(ExecError::Conflict(_)) => Merged::Conflict(git.conflicts(&run_head, &head).await?),
+                    Err(e) => return Err(e),
+                }
+            }
+        };
+        let (ok, detail) = match &outcome {
+            Merged::Now(m) | Merged::Already(m) => (true, json!({ "merge": m })),
+            Merged::Conflict(f) => (false, json!({ "conflicts": f })),
+        };
+        let mut d = detail;
+        d["ok"] = json!(ok);
+        self.store.journal_keyed(&r.id, "merge", "end", Some(code), Some(&key), d)?;
+        if let Merged::Now(m) | Merged::Already(m) = &outcome {
+            r.bricks[i].merge = Some(m.clone());
+            r.bricks[i].head = Some(head);
+            r.bricks[i].integration = Some(run::Integration {
+                status: "merged".into(),
+                files: Vec::new(),
+                conflicts: r.bricks[i].integration.as_ref().map_or(0, |x| x.conflicts),
+                by: r.bricks[i].integration.as_ref().and_then(|x| x.by.clone()),
+                unix: run::now(),
+            });
+            self.event(&r, "brick.merged", code, json!({ "merge": m, "branch": run_branch }));
+            self.transition(&mut r, i, BrickState::Done, None)?;
+        }
+        Ok(outcome)
+    }
+
+    /// Changes brick `code` of the shared waves run with `f` and saves it.
+    pub fn update_brick(&self, code: &str, f: impl FnOnce(&mut BrickRun)) -> Result<Run, ExecError> {
+        let Some(shared) = &self.shared else { return Err(ExecError::Failed("not a waves run".into())) };
+        let mut r = shared.get();
+        let i = r
+            .bricks
+            .iter()
+            .position(|b| b.brick == code)
+            .ok_or_else(|| ExecError::Conflict(format!("brick {code} isn't in {}", r.id)))?;
+        f(&mut r.bricks[i]);
+        self.persist(&mut r, Some(i))?;
+        Ok(r)
+    }
+
+    /// Logs event `kind` for brick `code` of run `r`.
+    pub fn brick_event(&self, r: &Run, kind: &str, code: &str, payload: Value) {
+        self.event(r, kind, code, payload);
     }
 
     fn save_evidence(
@@ -799,9 +1168,10 @@ impl Exec {
     // ---- commands --------------------------------------------------------------------------------
 
     fn locate(&self, brick: &str, run: Option<&str>) -> Result<(Run, usize), ExecError> {
-        let r = match run {
-            Some(id) => self.store.load(id)?,
-            None => self
+        let r = match (run, &self.shared) {
+            (Some(id), _) => self.load(id)?,
+            (None, Some(s)) => s.get(),
+            (None, None) => self
                 .store
                 .with_brick(brick)
                 .ok_or_else(|| ExecError::Conflict(format!("brick {brick} isn't in a run")))?,
@@ -814,12 +1184,15 @@ impl Exec {
         Ok((r, i))
     }
 
-    fn reopen(&self, r: &mut Run) -> Result<(), ExecError> {
-        r.status =
-            if r.bricks.iter().any(|b| b.awaiting().is_some()) { RunStatus::Waiting } else { RunStatus::Running };
-        r.finished_unix = None;
-        self.store.save(r)?;
-        Ok(())
+    /// Reopens `r` after a person's command on brick `i`. In a waves run the coordinator sets the
+    /// run's status; only the brick is saved.
+    fn reopen(&self, r: &mut Run, i: usize) -> Result<(), ExecError> {
+        if self.shared.is_none() {
+            r.status =
+                if r.bricks.iter().any(|b| b.awaiting().is_some()) { RunStatus::Waiting } else { RunStatus::Running };
+            r.finished_unix = None;
+        }
+        self.persist(r, Some(i))
     }
 
     /// Decides a B-gate. Returns the run and the gate; `true` when the run should be advanced
@@ -853,7 +1226,7 @@ impl Exec {
             g.decisions.push(d);
         }
         let g = r.bricks[i].gate(gate).cloned().expect("checked above");
-        self.reopen(&mut r)?;
+        self.reopen(&mut r, i)?;
         self.emit_gate(&r, brick, &g, req);
         self.event(
             &r,
@@ -865,7 +1238,12 @@ impl Exec {
         match (gate, new_status) {
             (GateKind::ApproveBefore, GateStatus::Approved) => go_on = true,
             (GateKind::Review, GateStatus::Approved) => {
-                self.merge(&mut r, i, Some(by)).await?;
+                if self.shared.is_some() {
+                    // Waves: the coordinator merges it, in order.
+                    self.transition(&mut r, i, BrickState::Integrating, None)?;
+                } else {
+                    self.merge(&mut r, i, Some(by)).await?;
+                }
                 go_on = true;
             }
             (_, GateStatus::SentBack) => {
@@ -884,7 +1262,7 @@ impl Exec {
             }
             _ => {}
         }
-        Ok((self.store.load(&r.id)?, go_on))
+        Ok((self.load(&r.id)?, go_on))
     }
 
     /// Sends a brick back from `in_review` or `blocked` with `note`.
@@ -940,7 +1318,7 @@ impl Exec {
             );
         }
         self.store.clear_stop(&r.id);
-        self.reopen(&mut r)?;
+        self.reopen(&mut r, i)?;
         if r.bricks[i].state != BrickState::Rework {
             self.transition(&mut r, i, BrickState::Rework, Some(note.unwrap_or("retried").to_string()))?;
         }
@@ -970,7 +1348,7 @@ impl Exec {
         git.worktree_remove(&dir.join(format!("{}-{brick}", r.id))).await;
         git.worktree_remove(&dir.join(format!("{}-{brick}-verify", r.id))).await;
         self.transition(&mut r, i, BrickState::Skipped, Some(reason.to_string()))?;
-        if r.bricks.iter().all(|b| b.state.terminal()) {
+        if self.shared.is_none() && r.bricks.iter().all(|b| b.state.terminal()) {
             let status = if r.bricks.iter().any(|b| b.state == BrickState::Blocked) {
                 RunStatus::Blocked
             } else {

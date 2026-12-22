@@ -1,6 +1,8 @@
-//! The shell that runs commands: PowerShell on Windows, bash (or sh) elsewhere.
+//! The shell that runs commands: PowerShell on Windows, bash (or sh) elsewhere; and the POSIX
+//! shell that runs plan checks the same way on every OS (Git's bash on Windows).
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Which kind of shell [`Shell`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +32,21 @@ impl Shell {
         } else {
             Self { kind: ShellKind::Sh, program: PathBuf::from("/bin/sh") }
         }
+    }
+
+    /// A POSIX shell that runs the same command line on every OS: bash (or sh) on Linux, and on
+    /// Windows the bash that ships with Git for Windows (never WSL's `bash.exe`). `None` when
+    /// Windows has no Git bash.
+    pub fn posix() -> Option<Self> {
+        static FOUND: OnceLock<Option<Shell>> = OnceLock::new();
+        FOUND
+            .get_or_init(|| {
+                if !cfg!(windows) {
+                    return Some(Self::detect());
+                }
+                git_bash().map(|program| Self { kind: ShellKind::Bash, program })
+            })
+            .clone()
     }
 
     /// Which kind of shell this is.
@@ -87,9 +104,52 @@ impl Shell {
     }
 }
 
+/// Git for Windows' bash: `<git>/bin/bash.exe`, found from `git --exec-path`
+/// (`<git>/<mingw64|ucrt64|clangarm64>/libexec/git-core`) or the usual install folders.
+fn git_bash() -> Option<PathBuf> {
+    let mut cmd = std::process::Command::new("git");
+    cmd.arg("--exec-path").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        cmd.creation_flags(crate::process::CREATE_NO_WINDOW);
+    }
+    let mut candidates = Vec::new();
+    if let Ok(out) = cmd.output()
+        && out.status.success()
+    {
+        let exec = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+        if let Some(root) = exec.ancestors().nth(3) {
+            candidates.push(root.join("bin").join("bash.exe"));
+            candidates.push(root.join("usr").join("bin").join("bash.exe"));
+        }
+    }
+    for var in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+        if let Some(base) = std::env::var_os(var) {
+            let base = PathBuf::from(base);
+            candidates.push(base.join("Git").join("bin").join("bash.exe"));
+            candidates.push(base.join("Programs").join("Git").join("bin").join("bash.exe"));
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_posix_shell_runs_plan_checks_where_git_is_installed() {
+        // CI and dev machines have Git, so Windows finds Git's bash and Linux uses its own.
+        let s = Shell::posix().expect("a POSIX shell");
+        assert_ne!(s.kind(), ShellKind::PowerShell);
+        assert!(!s.program().to_string_lossy().to_lowercase().contains("system32"), "never WSL's bash");
+        let out = std::process::Command::new(s.program())
+            .args(s.args("x=$((1+2)); test \"$x\" = 3 && ! false && echo ok | grep -q ok"))
+            .output()
+            .expect("run");
+        assert!(out.status.success(), "{out:?}");
+    }
 
     #[test]
     fn detects_the_os_shell() {

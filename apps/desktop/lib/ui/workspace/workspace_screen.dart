@@ -527,8 +527,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   }
 
   /// Opens the Run view, at brick [brick] when given.
+  /// Opens the Run view at [brick]; an empty [brick] opens the whole waves run.
   void _openRun([String? brick]) {
-    if (brick != null) session.execution.select(brick);
+    if (brick != null) session.execution.select(brick.isEmpty ? null : brick);
     tabs.openView(WorkspaceView.run);
     if (_alertTarget == _AlertTarget.run) _closeAlertToast();
   }

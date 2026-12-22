@@ -249,9 +249,10 @@ enum Command {
     /// The project's history: plan revisions, gate decisions, assignments, environment plans and
     /// flows with their causes; what it looked like at a moment; compare revisions; filter facets.
     History(existing::cli::HistoryArgs),
-    /// Build one brick with Al-Banna in its own Git worktree, verify it with Al-Mudaqqiq (checks
-    /// in a clean checkout, a review on another model) and merge it into the run branch once its
-    /// gates pass; `status`, `list` and `stop` for runs.
+    /// Build the plan with Al-Munassiq: bricks in waves, several builders at once, each in its own
+    /// Git worktree, verified by Al-Mudaqqiq and merged into the run branch in order (`nasaq run`,
+    /// `--bricks`); or one brick (`nasaq run <brick>`). `status`, `list`, `pause`, `resume`,
+    /// `stop`, `attach`, `budget` and `journal` for runs.
     Run(exec::cli::RunArgs),
     /// A brick in its run: show it, retry a blocked one, or skip it.
     #[command(subcommand)]
@@ -656,7 +657,7 @@ async fn run() -> Result<()> {
             if cli.no_command_guard {
                 engine_args.push("--no-command-guard".to_string());
             }
-            daemon::run(socket_name.as_deref(), engine_args).await
+            daemon::run(&http, socket_name.as_deref(), engine_args).await
         }
         Some(Command::Serve { .. }) => bail!("`nasaq serve` needs --stdio or --socket"),
         Some(Command::Project(ProjectCmd::Open { id, path })) => {

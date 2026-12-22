@@ -1,5 +1,7 @@
 //! Acceptance and project checks: a command run by code in a folder (the builder's worktree for
-//! its self-check, a clean checkout for verification), in the platform's shell, with a time limit,
+//! its self-check, a clean checkout for verification), in a POSIX shell on every OS (Git's bash on
+//! Windows, so one plan's checks mean the same everywhere; PowerShell only when Windows has no Git
+//! bash), with a time limit,
 //! without the engine's secret-looking environment variables, and stopped together with
 //! everything it starts.
 
@@ -39,7 +41,7 @@ async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
 /// Runs `spec` in `dir`, at most `timeout` seconds.
 pub async fn run(spec: &CheckSpec, dir: &std::path::Path, timeout: u64) -> CheckResult {
     let started = Instant::now();
-    let shell = Shell::detect();
+    let shell = Shell::posix().unwrap_or_else(Shell::detect);
     let mut cmd = shell.command(&spec.command);
     cmd.current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     for (k, _) in std::env::vars() {
@@ -165,8 +167,10 @@ mod tests {
         assert!(ok.ok && ok.output_tail.contains("git version"), "{ok:?}");
         let bad = run(&spec("git definitely-not-a-command"), dir.path(), 30).await;
         assert!(!bad.ok && bad.exit_code.is_some_and(|c| c != 0), "{bad:?}");
-        let slow = if nasaq_platform::system::family() == "windows" { "Start-Sleep -Seconds 20" } else { "sleep 20" };
-        let t = run(&spec(slow), dir.path(), 1).await;
+        // Checks are bash on every OS (Git's bash on Windows).
+        let sh = run(&spec("x=$((2+3)); test \"$x\" = 5 && grep -q hello a.txt"), dir.path(), 30).await;
+        assert!(sh.ok, "{sh:?}");
+        let t = run(&spec("sleep 20"), dir.path(), 1).await;
         assert!(t.timed_out && !t.ok, "{t:?}");
     }
 

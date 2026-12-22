@@ -100,6 +100,8 @@ pub struct AttemptInput<'a> {
     pub run_usd: f64,
     pub run_cap: Option<f64>,
     pub check_timeout: u64,
+    /// The run's live spend (waves runs): every call is reported, and a reached cap stops the builder.
+    pub meter: Option<Arc<crate::meter::Meter>>,
 }
 
 /// What an attempt did.
@@ -117,6 +119,9 @@ pub struct AttemptResult {
     pub secs: u64,
     pub self_checks: Vec<CheckResult>,
     pub error: Option<String>,
+    /// The model call failed: `Some(true)` for a transient error (rate limit, overload, network),
+    /// `Some(false)` for another provider error.
+    pub model_error: Option<bool>,
 }
 
 struct BuildIo {
@@ -140,6 +145,7 @@ struct BuildIo {
     scope: TouchSet,
     /// Paths already reported as left out of the commits.
     left_out: std::collections::HashSet<String>,
+    meter: Option<Arc<crate::meter::Meter>>,
 }
 
 fn subject_text(s: &Subject) -> String {
@@ -193,7 +199,7 @@ impl BuildIo {
             "type": "budget", "run": self.run, "brick": self.brick, "attempt": self.attempt,
             "turns": self.turns, "max_turns": self.max_turns,
             "brick_usd": round(self.cost), "brick_cap_usd": self.cap,
-            "run_usd": round(self.run_usd + self.cost), "run_cap_usd": self.run_cap,
+            "run_usd": round(self.meter.as_ref().map_or(self.run_usd + self.cost, |m| m.total())), "run_cap_usd": self.run_cap,
             "secs": self.started.elapsed().as_secs(), "max_secs": self.max_secs,
             "unpriced": self.price.is_none(),
         }));
@@ -252,6 +258,9 @@ impl AgentIo for BuildIo {
                 self.turns += 1;
                 if let Some(p) = &self.price {
                     self.cost += nasaq_providers::cost_usd(usage, p);
+                }
+                if let Some(m) = &self.meter {
+                    m.set(&self.brick, self.cost);
                 }
                 self.budget();
             }
@@ -357,7 +366,9 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
         system.push_str("\n\n# Your role: Al-Banna, the builder\n\n");
         system.push_str(&r.instructions);
     }
-    let run_left = input.run_cap.map(|c| (c - input.run_usd).max(0.0));
+    // In a waves run the coordinator meters the run's cap per call (the meter); only the brick's own cap
+    // limits the attempt here.
+    let run_left = if input.meter.is_some() { None } else { input.run_cap.map(|c| (c - input.run_usd).max(0.0)) };
     let cap = run_left.map_or(input.limits.cost_usd, |l| l.min(input.limits.cost_usd));
     let max_secs = u64::from(input.limits.minutes) * 60;
     let cfg = AgentConfig {
@@ -396,6 +407,7 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
         approvals: 0,
         scope,
         left_out: Default::default(),
+        meter: input.meter.clone(),
     };
     let specs = command::acceptance(input.brick);
     let mut prompt = input.pack.to_string();
@@ -404,24 +416,29 @@ pub async fn attempt(input: AttemptInput<'_>) -> AttemptResult {
         if let Ok(mut s) = slot.lock() {
             *s = None;
         }
+        let meter = input.meter.clone();
         let stop = async {
             loop {
                 tokio::time::sleep(Duration::from_millis(400)).await;
                 if store.stop_requested(input.run) {
-                    break;
+                    return "stopped";
+                }
+                if meter.as_ref().is_some_and(|m| m.exhausted()) {
+                    return "budget";
                 }
             }
         };
         let reason = tokio::select! {
             r = agent.run(&prompt, &mut io) => r,
-            _ = stop => {
-                result.outcome = "stopped".into();
+            why = stop => {
+                result.outcome = why.into();
                 break;
             }
         };
         match reason {
             Err(e) => {
                 result.outcome = "failed".into();
+                result.model_error = Some(e.is_transient());
                 result.error = Some(secrets::redact(&e.to_string()));
                 break;
             }

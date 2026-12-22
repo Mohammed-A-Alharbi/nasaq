@@ -22,6 +22,9 @@ use crate::ExecError;
 /// Schema version of `run.yaml`.
 pub const RUN_SCHEMA: u32 = 1;
 
+/// Schema version of a journal record.
+pub const JOURNAL_SCHEMA: u32 = 1;
+
 /// Where a run stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -30,6 +33,8 @@ pub enum RunStatus {
     Running,
     /// A gate waits for a person.
     Waiting,
+    /// Waves runs: no new brick starts (a person, the budget, provider outages).
+    Paused,
     Stopped,
     Done,
     Blocked,
@@ -42,6 +47,7 @@ impl RunStatus {
         match self {
             Self::Running => "running",
             Self::Waiting => "waiting",
+            Self::Paused => "paused",
             Self::Stopped => "stopped",
             Self::Done => "done",
             Self::Blocked => "blocked",
@@ -60,6 +66,8 @@ pub enum BrickState {
     Building,
     Verifying,
     InReview,
+    /// Waves runs: verified (and approved), waiting for or being merged by the coordinator.
+    Integrating,
     Done,
     Rework,
     Blocked,
@@ -75,6 +83,7 @@ impl BrickState {
             Self::Building => "building",
             Self::Verifying => "verifying",
             Self::InReview => "in_review",
+            Self::Integrating => "integrating",
             Self::Done => "done",
             Self::Rework => "rework",
             Self::Blocked => "blocked",
@@ -90,6 +99,7 @@ impl BrickState {
             Self::Building => Status::Building,
             Self::Verifying => Status::Verifying,
             Self::InReview => Status::InReview,
+            Self::Integrating => Status::Verifying,
             Self::Done => Status::Done,
             Self::Rework => Status::Rework,
             Self::Blocked => Status::Blocked,
@@ -277,6 +287,264 @@ pub struct BrickRun {
     #[serde(default)]
     pub history: Vec<HistoryItem>,
     pub evidence: String,
+
+    // Waves runs (M9, ADR 0025); empty in a single run.
+    /// The MIMAR+ wave it belongs to.
+    #[serde(default)]
+    pub wave: Option<String>,
+    /// The parallel lane it builds in, while in flight.
+    #[serde(default)]
+    pub lane: Option<u32>,
+    #[serde(default)]
+    pub kind: BrickKindRun,
+    /// For an integration brick: the brick it integrates and the conflicting files.
+    #[serde(default)]
+    pub integrates: Option<Integrates>,
+    /// Its merge into the run branch.
+    #[serde(default)]
+    pub integration: Option<Integration>,
+    /// The next attempt rebases the brick onto the run branch and resolves.
+    #[serde(default)]
+    pub rebase: Option<Rebase>,
+    /// The contract of a brick that isn't in the plan (an integration brick).
+    #[serde(default)]
+    pub contract: Option<nasaq_mimar::Node>,
+    /// Every builder model used, in order.
+    #[serde(default)]
+    pub models_tried: Vec<String>,
+    #[serde(default)]
+    pub failures: Vec<Failure>,
+    #[serde(default)]
+    pub escalated: Option<Escalated>,
+    #[serde(default)]
+    pub sent_back: Option<SentBack>,
+    /// Verification passed for the current head.
+    #[serde(default)]
+    pub verified: bool,
+}
+
+/// Whether a brick comes from the plan or was added by the coordinator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrickKindRun {
+    #[default]
+    Plan,
+    /// Added by the coordinator to integrate a brick that conflicts.
+    Integration,
+}
+
+/// What an integration brick integrates.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Integrates {
+    pub brick: String,
+    pub files: Vec<String>,
+}
+
+/// Where a brick's merge stands.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Integration {
+    /// `queued`, `merging`, `merged` or `conflict`.
+    pub status: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+    /// Merge conflicts so far.
+    #[serde(default)]
+    pub conflicts: u32,
+    /// The integration brick that took over, if any.
+    #[serde(default)]
+    pub by: Option<String>,
+    pub unix: u64,
+}
+
+/// A rebase the next attempt starts with: the brick's changes from `from_base` to `from_head`,
+/// applied three-way on `onto`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Rebase {
+    pub from_base: String,
+    pub from_head: String,
+    pub onto: String,
+    #[serde(default)]
+    pub files: Vec<String>,
+}
+
+/// A failed attempt and what the coordinator did about it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Failure {
+    pub attempt: u32,
+    /// `transient`, `provider`, `verification`, `limit`, `interrupted`, `budget`, `conflict`.
+    pub kind: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub error: String,
+    /// `retry`, `fallback`, `escalate`, `blocked`, `send_back`, `again` (`None` until decided).
+    #[serde(default)]
+    pub action: Option<String>,
+    pub unix: u64,
+}
+
+/// A brick moved one route up.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Escalated {
+    pub from_route: Option<String>,
+    pub to_route: String,
+    pub model: String,
+    pub after_failures: u32,
+}
+
+/// A brick sent back to the planner.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct SentBack {
+    pub proposal: Option<String>,
+    pub unix: u64,
+}
+
+/// A MIMAR+ wave in a run.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct WaveRun {
+    pub id: String,
+    pub kind: String,
+    pub bricks: Vec<String>,
+    /// `pending`, `active` or `done`.
+    pub status: String,
+}
+
+/// A parallel builder slot.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Lane {
+    pub lane: u32,
+    pub brick: Option<String>,
+    pub since_unix: Option<u64>,
+}
+
+/// A raise of the run's cap.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CapRaise {
+    pub from: Option<f64>,
+    pub to: f64,
+    pub by: String,
+    pub unix: u64,
+}
+
+/// The run's spend against its cap (waves runs).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunBudget {
+    pub cap_usd: Option<f64>,
+    pub spent_usd: f64,
+    /// Calls of attempts still running, not yet in `spent_usd`.
+    pub live_usd: f64,
+    pub ratio: Option<f64>,
+    pub pause_at: f64,
+    pub stop_at: f64,
+    /// `ok`, `paused` (80 % reached) or `exhausted` (100 % reached).
+    pub state: String,
+    /// The 80 % pause was resumed: it doesn't pause again.
+    #[serde(default)]
+    pub acknowledged: bool,
+    #[serde(default)]
+    pub cheap_only: bool,
+    /// The bricks `cheap_only` lets go on.
+    #[serde(default)]
+    pub cheap_bricks: Vec<String>,
+    #[serde(default)]
+    pub raised: Vec<CapRaise>,
+}
+
+impl Default for RunBudget {
+    fn default() -> Self {
+        Self {
+            cap_usd: None,
+            spent_usd: 0.0,
+            live_usd: 0.0,
+            ratio: None,
+            pause_at: 0.8,
+            stop_at: 1.0,
+            state: "ok".into(),
+            acknowledged: false,
+            cheap_only: false,
+            cheap_bricks: Vec::new(),
+            raised: Vec::new(),
+        }
+    }
+}
+
+/// Review capacity for the day (execution.md §14: `[review] minutes_per_day`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ReviewCapacity {
+    pub minutes_per_day: u32,
+    pub reviewed_today_min: u32,
+    pub waiting_min: u32,
+    /// Bricks not dispatched yet because their review wouldn't fit today.
+    #[serde(default)]
+    pub held: Vec<String>,
+}
+
+/// The coordinator model's use in the run.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CoordinatorUse {
+    pub route: Option<String>,
+    pub model: Option<String>,
+    pub calls: u32,
+    pub cost_usd: f64,
+    /// Why there is a coordinator model or not (as in the preflight).
+    #[serde(default)]
+    pub reason: String,
+}
+
+/// The process hosting a waves run.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct HostInfo {
+    /// `service`, `engine` or `terminal`.
+    pub kind: String,
+    pub pid: u32,
+    pub since_unix: u64,
+    #[serde(default)]
+    pub alive: bool,
+}
+
+/// Integration across the run.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct IntegrationInfo {
+    pub merging: Option<String>,
+    #[serde(default)]
+    pub queue: Vec<String>,
+    pub merged: u32,
+    pub conflicts: u32,
+}
+
+/// A brick left out of a waves run.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Excluded {
+    pub brick: String,
+    pub reason: String,
+}
+
+/// A brick of the run sent back to the planner.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct RunSendBack {
+    pub brick: String,
+    pub proposal: Option<String>,
+    pub unix: u64,
+}
+
+/// The journal's size and how often the run was recovered from it.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct JournalInfo {
+    pub records: u64,
+    pub recoveries: u32,
+}
+
+/// Why no new brick starts in a waves run.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Pause {
+    /// `person`, `budget_80`, `budget_100` or `provider`.
+    pub reason: String,
+    pub by: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+    pub unix: u64,
 }
 
 impl BrickRun {
@@ -318,9 +586,40 @@ pub struct Run {
     pub updated_unix: u64,
     pub finished_unix: Option<u64>,
     pub error: Option<String>,
+
+    // Waves runs (M9, ADR 0025); empty in a single run.
+    #[serde(default)]
+    pub pause: Option<Pause>,
+    #[serde(default)]
+    pub max_parallel: u32,
+    #[serde(default)]
+    pub waves: Vec<WaveRun>,
+    #[serde(default)]
+    pub lanes: Vec<Lane>,
+    #[serde(default)]
+    pub budget: Option<RunBudget>,
+    #[serde(default)]
+    pub review: Option<ReviewCapacity>,
+    #[serde(default)]
+    pub coordinator: CoordinatorUse,
+    #[serde(default)]
+    pub host: Option<HostInfo>,
+    #[serde(default)]
+    pub integration: IntegrationInfo,
+    #[serde(default)]
+    pub excluded: Vec<Excluded>,
+    #[serde(default)]
+    pub send_backs: Vec<RunSendBack>,
+    #[serde(default)]
+    pub journal: JournalInfo,
 }
 
 impl Run {
+    /// A waves run (M9).
+    pub fn waves_mode(&self) -> bool {
+        self.mode == "waves"
+    }
+
     /// Brick `code`.
     pub fn brick(&self, code: &str) -> Option<&BrickRun> {
         self.bricks.iter().find(|b| b.brick == code)
@@ -346,9 +645,9 @@ impl Run {
         v
     }
 
-    /// Adds up the bricks' cost.
+    /// Adds up the bricks' cost and the coordinator's.
     pub fn total_cost(&mut self) {
-        self.cost_usd = self.bricks.iter().map(|b| b.used.cost_usd).sum();
+        self.cost_usd = self.bricks.iter().map(|b| b.used.cost_usd).sum::<f64>() + self.coordinator.cost_usd;
         self.unpriced = self.bricks.iter().any(|b| b.used.unpriced);
     }
 }
@@ -452,32 +751,70 @@ impl RunStore {
         let text = serde_yaml::to_string(run)
             .map_err(|e| ExecError::Parse { path: self.path(&run.id), message: e.to_string() })?;
         nasaq_storage::write_atomic(&self.path(&run.id), text.as_bytes())?;
-        for b in &run.bricks {
+        // Integration bricks aren't in the plan.
+        let current = nasaq_mimar::exec::load(&self.root)?;
+        for b in run.bricks.iter().filter(|b| b.kind == BrickKindRun::Plan) {
             let state = b.state.plan_status().map(|status| nasaq_mimar::exec::BrickState {
                 status,
                 run: run.id.clone(),
                 attempt: b.attempt,
                 updated_unix: run.updated_unix,
             });
+            let old = current.bricks.get(&b.brick);
             // A brick another, newer run holds isn't changed by this one.
-            let current = nasaq_mimar::exec::load(&self.root)?;
-            if let Some(other) = current.bricks.get(&b.brick)
-                && other.run > run.id
-            {
+            if old.is_some_and(|o| o.run > run.id) {
                 continue;
             }
-            nasaq_mimar::exec::set(&self.root, &b.brick, state)?;
+            // Unchanged: not written again.
+            let same = match (old, &state) {
+                (Some(o), Some(s)) => o.status == s.status && o.run == s.run && o.attempt == s.attempt,
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                nasaq_mimar::exec::set(&self.root, &b.brick, state)?;
+            }
         }
         Ok(())
     }
 
-    /// Appends an activity to the run's journal (`phase`: `start` or `end`).
+    /// Appends an activity to the run's journal (`phase`: `start` or `end`), flushed to disk.
     pub fn journal(&self, id: &str, activity: &str, phase: &str, brick: Option<&str>, detail: Value) {
-        let Ok(dir) = self.local(id) else { return };
-        let line = json!({ "unix": now(), "activity": activity, "phase": phase, "brick": brick, "detail": detail });
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("journal.jsonl")) {
-            let _ = writeln!(f, "{line}");
-        }
+        let _ = self.journal_keyed(id, activity, phase, brick, None, detail);
+    }
+
+    /// `journal.jsonl` of run `id`.
+    pub fn journal_path(&self, id: &str) -> Result<PathBuf, ExecError> {
+        Ok(self.local(id)?.join("journal.jsonl"))
+    }
+
+    /// Appends a journal record (schema [`JOURNAL_SCHEMA`]) in one write and flushes it to disk
+    /// (`fsync`) before returning, so a record that returned survives a crash. `key` names a step
+    /// that must happen once.
+    pub fn journal_keyed(
+        &self,
+        id: &str,
+        activity: &str,
+        phase: &str,
+        brick: Option<&str>,
+        key: Option<&str>,
+        detail: Value,
+    ) -> Result<(), ExecError> {
+        let path = self.journal_path(id)?;
+        let line = json!({ "journal": JOURNAL_SCHEMA, "unix": now(), "activity": activity, "phase": phase,
+                           "brick": brick, "key": key, "detail": detail });
+        let mut f =
+            std::fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| ExecError::io(&path, e))?;
+        f.write_all(format!("{line}\n").as_bytes()).map_err(|e| ExecError::io(&path, e))?;
+        f.sync_data().map_err(|e| ExecError::io(&path, e))
+    }
+
+    /// The journal of run `id`, oldest first; a line cut off by a crash (not JSON) is left out.
+    pub fn read_journal(&self, id: &str) -> Vec<Value> {
+        let Ok(path) = self.journal_path(id) else { return Vec::new() };
+        std::fs::read_to_string(path)
+            .map(|t| t.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect())
+            .unwrap_or_default()
     }
 
     /// Asks run `id` to stop (any process advancing it stops after its current step).

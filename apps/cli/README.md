@@ -504,6 +504,45 @@ checks = ["cargo test"]   # default: the test commands adoption found
 timeout_secs = 600
 ```
 
+### Running a whole plan (Al-Munassiq)
+
+`nasaq run` with no brick builds the whole plan in waves (execution.md §12 M9, ADR 0025). Bricks
+are dispatched to builders in parallel, merged one at a time in dependency order into the run
+branch, and paused for you when a gate, the budget or a failure needs you.
+
+```text
+nasaq run --dry-run                      # the waves, lanes, budget, coordinator and checks; writes nothing
+nasaq run                                # the whole plan, live; Ctrl+C only stops following
+nasaq run --bricks 1.1.1.1,1.1.1.2 --max-parallel 2 --detach   # some bricks, two builders, no live view
+nasaq run attach [RUN-0002]              # follow a run again, from anywhere
+nasaq run pause [RUN-0002] [--reason "…"] | resume [RUN-0002] | stop [RUN-0002]
+nasaq run budget [RUN-0002] --raise-cap 8 | --cheap-only | --stop   # after the 100 % stop
+nasaq run journal [RUN-0002]             # every step, as recorded before and after it ran
+```
+
+- **Where it runs:** in the engine service when it runs (`nasaq serve --socket`), else in the engine
+  or terminal that started it. Closing the front end doesn't stop it; any front end can attach. After
+  a crash or a reboot the next engine or `nasaq run resume` picks it up from the journal: finished
+  bricks aren't built again and no brick is merged twice.
+- **Dispatch:** at most `[run] max_parallel` builders (default `[assign] max_parallel_agents`); two
+  bricks whose touch sets overlap never build at the same time; bricks that will wait for your review
+  start only while their review minutes fit `[review] minutes_per_day` (90) less today's.
+- **Conflicts:** a brick whose merge conflicts is rebased and resolved by its builder first; if that
+  fails, NASAQ adds an integration brick `<code>-int`. Nothing is overwritten.
+- **Failures:** retry, the route's fallback model, a stronger route, then `blocked`; a brick that
+  fails verification every attempt is sent back to the planner as a plan proposal for you to approve
+  at G1.
+- **Budget:** new bricks pause at 80 % of `[budget] ai_cost_usd_cap` (`nasaq run resume` goes on),
+  and everything stops at 100 % until you raise the cap, stop or continue only cheap bricks.
+
+```toml
+[run]
+max_parallel = 2     # builders at once (at most 16)
+
+[review]
+minutes_per_day = 90
+```
+
 ## Pipeline stages
 
 The pipeline turns a request into a ready project in stages (istilam, plan, assign, init), then builds
