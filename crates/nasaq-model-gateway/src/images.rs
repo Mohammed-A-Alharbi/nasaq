@@ -192,6 +192,8 @@ fn decode(v: &Value) -> Result<Reply, GatewayError> {
             .or_else(|| u["input_tokens_details"]["cached_tokens"].as_u64())
             .unwrap_or(0),
         cache_write_input_tokens: 0,
+        cache_reported: u["prompt_tokens_details"]["cached_tokens"].is_u64()
+            || u["input_tokens_details"]["cached_tokens"].is_u64(),
     };
     Ok(Reply { items, usage, revised_prompt, cost_usd: u["cost"].as_f64() })
 }
@@ -399,7 +401,13 @@ mod tests {
         assert_eq!(out.images[0], GeneratedImage { media_type: "image/png".into(), data: PNG.to_vec() });
         assert_eq!(
             out.usage,
-            Usage { input_tokens: 12, output_tokens: 4160, cached_input_tokens: 0, cache_write_input_tokens: 0 }
+            Usage {
+                input_tokens: 12,
+                output_tokens: 4160,
+                cached_input_tokens: 0,
+                cache_write_input_tokens: 0,
+                cache_reported: false
+            }
         );
         assert_eq!(out.revised_prompt, None);
         assert_eq!(out.cost_usd, None);

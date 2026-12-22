@@ -54,6 +54,9 @@ pub struct ContextSummary {
     /// What was left out to fit.
     #[serde(default)]
     pub cut: Vec<String>,
+    /// Files in the pack holding text written as instructions to an agent (marked as data).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flagged: Vec<String>,
 }
 
 /// The models used.
@@ -74,6 +77,24 @@ pub struct Cost {
     pub output_tokens: u64,
     /// A call had no known price: the sums leave it out.
     pub unpriced: bool,
+    /// The builder's prompt-cache use, from the calls whose provider reported it (`None`: none did).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<nasaq_domain::CacheUse>,
+}
+
+/// One entry of the attempt's security record: a denial, a person's decision, an injection or a
+/// secret found in a tool's output (ADR 0027).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct GuardRecord {
+    pub attempt: u32,
+    /// `denied`, `refused`, `approved`, `declined`, `injection` or `redacted`.
+    pub kind: String,
+    #[serde(default)]
+    pub tool: String,
+    /// The call's path or command (redacted).
+    #[serde(default)]
+    pub subject: String,
+    pub detail: String,
 }
 
 /// How long it took.
@@ -118,6 +139,9 @@ pub struct Evidence {
     pub timings: Timings,
     #[serde(default)]
     pub attempts: Vec<AttemptOutcome>,
+    /// What the guard did in every attempt of this run: nothing an agent was refused goes unrecorded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guard: Vec<GuardRecord>,
     pub created_unix: u64,
 }
 
@@ -164,6 +188,11 @@ pub fn save(root: &Path, mut ev: Evidence, patch: &str) -> Result<Evidence, Veri
         attempts.append(&mut ev.attempts);
         attempts.sort_by_key(|a| a.attempt);
         ev.attempts = attempts;
+        let mut guard: Vec<GuardRecord> =
+            old.guard.into_iter().filter(|g| !ev.guard.iter().any(|n| n.attempt == g.attempt)).collect();
+        guard.append(&mut ev.guard);
+        guard.sort_by_key(|g| g.attempt);
+        ev.guard = guard;
     }
     for c in &mut ev.checks {
         c.output_tail = secrets::redact(&c.output_tail);
@@ -222,6 +251,12 @@ pub fn readme(ev: &Evidence) -> String {
                 f.rule,
                 f.message
             ));
+        }
+    }
+    if !ev.guard.is_empty() {
+        s.push_str("\n## Guard\n\n");
+        for g in &ev.guard {
+            s.push_str(&format!("- attempt {} **{}** `{}` {}: {}\n", g.attempt, g.kind, g.tool, g.subject, g.detail));
         }
     }
     if let Some(r) = &ev.review {

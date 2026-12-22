@@ -181,7 +181,7 @@ enum Command {
     /// Install, turn on or off, pin and remove Hiraf (skill packages), from a folder, .zip or Git URL.
     #[command(subcommand)]
     Hirfa(HirfaCmd),
-    /// Choose which model each role uses (Al-Mukhattit, Al-Muwazzi, Al-Muassis…) and run a role.
+    /// Choose which model each role uses (Al-Mukhattit, Al-Muwazzi, Al-Muassis, Al-Munassiq, Al-Banna, Al-Mudaqqiq) and run a role.
     #[command(subcommand)]
     Role(RoleCmd),
     /// Say which model each route (fast, balanced, smart) stands for.
@@ -191,7 +191,7 @@ enum Command {
     /// provider, model, whether it uses your default permission rules).
     #[command(subcommand)]
     Settings(SettingsCmd),
-    /// List and run the pipeline's stages here (istilam, plan, assign, init; a test stage).
+    /// List and run the pipeline's stages here (istilam, plan, assign, init, build; a test stage).
     #[command(subcommand)]
     Stage(StageCmd),
     /// Hand NASAQ a task with its files: intake (Istilam) reads them, records REQ and SRC
@@ -978,7 +978,8 @@ async fn stage(http: &reqwest::Client, cmd: StageCmd) -> Result<()> {
     use nasaq_domain::stage::StageOutcome;
     use nasaq_pipeline::StageUpdate;
     use style::{p, paint};
-    let pipeline = intake::pipeline(&std::env::current_dir()?, http, std::sync::Arc::new(intake::cli::TerminalGate));
+    let pipeline = intake::pipeline(&std::env::current_dir()?, http, std::sync::Arc::new(intake::cli::TerminalGate))
+        .replace(std::sync::Arc::new(exec::cli::build_stage(http)));
     match cmd {
         StageCmd::List { json } => {
             let list = pipeline.list();

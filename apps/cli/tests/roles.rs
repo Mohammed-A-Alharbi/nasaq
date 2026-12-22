@@ -306,3 +306,25 @@ fn the_budget_cap_has_a_default_for_every_project_and_a_project_value() {
     assert!(env.nasaq(dir.path(), &["settings", "reset", "budget_cap"]).0, "a reset is for this project");
     assert_eq!(cap(&env)["effective"], 20.0, "inherits your default again");
 }
+
+/// `nasaq stage list` lists every pipeline stage as built, `build` (Al-Banna) included.
+#[test]
+fn stage_list_shows_every_stage_built() {
+    let home = tempfile::tempdir().expect("home");
+    std::fs::write(home.path().join("config.json"), r#"{"schema_version":1}"#).expect("config");
+    let project = tempfile::tempdir().expect("project");
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_nasaq"))
+        .args(["stage", "list", "--json"])
+        .current_dir(project.path())
+        .env("NASAQ_DATA", home.path().join("data"))
+        .env("NASAQ_CONFIG", home.path().join("config.json"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("run nasaq");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    for id in ["istilam", "plan", "assign", "init", "build"] {
+        let st = v["stages"].as_array().expect("stages").iter().find(|s| s["id"] == id).expect(id);
+        assert_eq!(st["available"], true, "{id}: {st}");
+    }
+}

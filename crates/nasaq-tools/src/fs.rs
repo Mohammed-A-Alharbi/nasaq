@@ -163,6 +163,9 @@ impl Tool for Write {
     fn subject(&self, args: &Value, ctx: &ToolContext) -> Subject {
         path_subject(args, ctx, "path")
     }
+    fn must_ask(&self, args: &Value, ctx: &ToolContext) -> Option<String> {
+        ctx.write_must_ask(args)
+    }
     fn execute<'a>(&'a self, args: Value, ctx: &'a ToolContext) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
             let raw = try_out!(arg_str(&args, "path"));
@@ -218,6 +221,9 @@ impl Tool for Edit {
     }
     fn subject(&self, args: &Value, ctx: &ToolContext) -> Subject {
         path_subject(args, ctx, "path")
+    }
+    fn must_ask(&self, args: &Value, ctx: &ToolContext) -> Option<String> {
+        ctx.write_must_ask(args)
     }
     fn execute<'a>(&'a self, args: Value, ctx: &'a ToolContext) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {

@@ -119,6 +119,11 @@ fn quiet() -> Sink {
     Arc::new(|_| {})
 }
 
+/// The `build` stage for `nasaq stage`, printing the build's steps in the terminal.
+pub fn build_stage(http: &reqwest::Client) -> nasaq_banna::stage::Banna {
+    nasaq_banna::stage::Banna { host: AppExec::terminal(http, lines()) }
+}
+
 fn exec(http: &reqwest::Client, json: bool) -> Result<Exec> {
     let sink = if json { quiet() } else { lines() };
     Ok(Exec::new(&root()?, AppExec::terminal(http, sink)))
@@ -151,7 +156,7 @@ pub struct RunArgs {
 /// `nasaq run …`.
 #[derive(Subcommand)]
 pub enum RunCmd {
-    /// A run: its bricks, their states, gates and cost (default: the newest run).
+    /// A run: its bricks, their states, gates, cost, cost per done brick and cache hits (default: the newest run).
     Status {
         run: Option<String>,
         #[arg(long)]
@@ -219,6 +224,7 @@ fn print_run(r: &Run) {
         r.cost_usd,
         if r.unpriced { " (some calls unpriced)" } else { "" }
     );
+    println!("  {}", paint(p().muted, r.costs.line()));
     if r.waves_mode() {
         print_waves(r);
     }

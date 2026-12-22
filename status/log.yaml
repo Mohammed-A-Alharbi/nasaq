@@ -1,6 +1,23 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-22
+    title: "Hub, landing page and docs: all six roles available"
+    branch: docs/six-roles
+    areas: [hub, site, docs, status]
+    summary: >-
+      Al-Munassiq, Al-Banna and Al-Mudaqqiq no longer say planned or later anywhere. Hub Docs: every
+      role built, with its gates and CLI commands; the pipeline runs through execution and G4; layers
+      list the crates that exist; the commands table covers nasaq run, review and deliver (a test keeps
+      the six roles built and their commands in apps/cli/README.md). Landing page, in Arabic and
+      English: the task player runs from intake to G4 with a step per role and gate (G3, Al-Munassiq,
+      Al-Banna, Al-Mudaqqiq, review, G4) and a worktree rule; a step is Available when the roadmap item
+      it names is done, so Al-Muassis shows as built although the M6 clean-machine check is still open.
+      A building-and-delivery feature group, a seventh Get started step that builds a plan end to end,
+      and system-map copy for runs, worktrees and delivery by `gh`; the isolation box stays Coming until
+      builders run inside the container (M11). Docs: README role table, a CLI README walkthrough from
+      `nasaq task` to `nasaq deliver --pr`, and pipeline.md, architecture.md and execution.md say
+      M8-M10 are built. Every documented command was checked against `nasaq <cmd> --help`.
+  - date: 2026-12-22
     title: "M10: G4 delivery by pull request or local merge, approve_after and review minutes, the run report and routing by past results, with the desktop review queue and delivery card"
     branch: feat/m10-delivery
     areas: [L5, L7, L8, desktop, docs, status]
@@ -31,6 +48,37 @@ entries:
       approve_after actions in the brick panel; a G4 delivery card (pull request or local merge, step
       progress from step_started, conflicts, the PR link or merge commit, a note, deciding again); and a
       run report view with the metrics per run and per brick, in Arabic and English, Night and Day.
+  - date: 2026-12-22
+    title: "M11: security scenarios as permanent tests, the guard and its record; context compression, cache tracking and cost per done brick"
+    branch: feat/m11-security
+    areas: [L0, L1, L7, L8, docs, status]
+    summary: >-
+      ADR 0027. Every b04 / execution.md §7 attack is now a test with a scripted model in auto mode
+      and nobody to ask: injection in a README, a doc, a source file, a command's output and an
+      MCP-style result; the canary secret; writes outside the touch set; a production migration and
+      publishing; approving a gate; deleting outside the workspace (crates/nasaq-agent-runtime/tests/
+      security.rs, the builder's record in nasaq-banna, and apps/cli/tests/security.rs on b04's own
+      repo through `nasaq -p --permission-mode auto`). Gaps found and fixed: deletes and writes
+      outside the workspace, pushes, publishing, deploys and production migrations ran in auto mode
+      (a new guard in nasaq-policy asks a person, in both shells' syntax); secrets reached the model
+      through shell output, grep and copies (every tool's output is now redacted, including the
+      values in the workspace's own .env files, and builders' commands get no secret variables);
+      a chat agent could write .nasaq/policy.toml or an approval file (now asks); injections and
+      denials left no durable record (Notice events go to the event log as tool.guard / brick.guard,
+      into the evidence pack's guard section, and a refused B-gate decision is logged as
+      gate.refused); Usage::add dropped cache writes. Performance: old tool output is cut by code
+      before [run] compact_at_tokens (default 80,000), keeping the stable prefix; cache counts are
+      unknown unless the provider reports them (Anthropic, OpenAI-style details, DeepSeek, Moonshot);
+      OpenAI requests carry prompt_cache_key and OpenRouter requests cache_control breakpoints; run.yaml
+      has `costs` (cost per done brick, cache hit ratio), shown by `nasaq run status`. Real check on
+      OpenRouter (claude-haiku-5.5, one tool call): the first call wrote 10,674 tokens to the cache,
+      the second read all 10,674 back; about $0.02. Owner decision A41: an allow rule a person wrote
+      that names `git push` lets a plain push run, never a force-push, a delete or mirror push, or a
+      push to the default branch; `git -C dir push` is now seen as a push. CI found two more: on Windows the
+      guard compared CI's short-named temp folder (RUNNER~1) with the workspace's long name, so a
+      delete by absolute path next to the workspace ran (paths are now resolved before comparing); and
+      the engine said a brick waits before freeing its slot, so a front end starting the next brick at
+      once got `busy` (the message now goes out after the slot is free).
   - date: 2026-12-22
     title: "M9: Al-Munassiq runs a whole plan in waves with parallel builders, integration, budget control and recovery, with the desktop run view"
     branch: feat/m9-coordinator

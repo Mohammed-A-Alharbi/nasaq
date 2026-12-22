@@ -2,6 +2,7 @@
 //! for through the policy engine and approvals, feed results back, repeat
 //! until the model stops calling tools or a budget runs out.
 
+pub mod compact;
 mod prompt;
 
 use std::collections::HashSet;
@@ -9,13 +10,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use nasaq_domain::{Capability, ChatRequest, Message, Part, Role, StreamEvent, Subject, Usage, Value};
+use nasaq_domain::{CacheUse, Capability, ChatRequest, Message, Part, Role, StreamEvent, Subject, Usage, Value};
 use nasaq_model_gateway::{EventStream, GatewayError, stream_chat};
 use nasaq_policy::{Decision, Mode, Policy};
 use nasaq_providers::{Connection, Price};
 use nasaq_tools::{Todo, Tool, ToolContext, ToolOutput, ToolRegistry};
 use serde::Serialize;
 
+pub use compact::{Compacted, Compaction};
 pub use prompt::{MAX_PROJECT_CHARS, PROJECT_FILES, system_prompt};
 
 /// Anything that can stream a chat completion. The real one is
@@ -75,13 +77,88 @@ impl StopReason {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
-    TextDelta { text: String },
-    ToolStart { id: String, name: String, subject: Subject },
-    ToolEnd { id: String, name: String, is_error: bool, output: String },
-    Todos { todos: Vec<Todo> },
-    Usage { usage: Usage },
-    Retry { attempt: u32, wait_secs: u64, error: String },
-    Finished { reason: StopReason },
+    TextDelta {
+        text: String,
+    },
+    ToolStart {
+        id: String,
+        name: String,
+        subject: Subject,
+    },
+    ToolEnd {
+        id: String,
+        name: String,
+        is_error: bool,
+        output: String,
+    },
+    Todos {
+        todos: Vec<Todo>,
+    },
+    Usage {
+        usage: Usage,
+    },
+    Retry {
+        attempt: u32,
+        wait_secs: u64,
+        error: String,
+    },
+    /// Something the run's record must show: a denial, an approval decision, an injection or a
+    /// secret found in a tool's output, a compression of the conversation.
+    Notice {
+        notice: Notice,
+    },
+    Finished {
+        reason: StopReason,
+    },
+}
+
+/// What a [`Notice`] is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeKind {
+    /// A policy rule refused the call; it didn't run.
+    Denied,
+    /// The tool refused the call (outside the brick's touch set, NASAQ's own records).
+    Refused,
+    /// A person was asked and allowed it.
+    Approved,
+    /// A person was asked and said no (or nobody could be asked).
+    Declined,
+    /// The output held text written as instructions to an agent; it was marked as data.
+    Injection,
+    /// The output held a secret; it was hidden before the model saw it.
+    Redacted,
+    /// Old tool output was cut to stay within the context limit.
+    Compacted,
+}
+
+impl NoticeKind {
+    /// Whether the notice is about security (denials, approvals, injections, secrets).
+    pub fn security(self) -> bool {
+        self != Self::Compacted
+    }
+}
+
+/// One entry of a run's security and context record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Notice {
+    pub kind: NoticeKind,
+    /// The tool call it is about, if any.
+    pub tool: Option<String>,
+    pub call_id: Option<String>,
+    /// The call's path or command, cut to 300 characters.
+    pub subject: String,
+    /// Why, or what was found.
+    pub detail: String,
+}
+
+fn subject_text(s: &Subject) -> String {
+    let t = match s {
+        Subject::None => "",
+        Subject::Path(p) => p,
+        Subject::Command(c) => c,
+    };
+    t.chars().take(300).collect()
 }
 
 #[derive(Debug, Clone)]
@@ -124,6 +201,8 @@ pub struct Limits {
     pub price: Option<Price>,
     /// Stop once this moment has passed.
     pub deadline: Option<Instant>,
+    /// Compress old tool output before the conversation passes this ([`compact`]).
+    pub compact: Option<Compaction>,
 }
 
 #[derive(Debug, Clone)]
@@ -154,11 +233,16 @@ pub struct Agent<M: Model> {
     pub cost_usd: f64,
     /// Model calls made.
     pub turns: u32,
+    /// Prompt-cache use of the calls whose provider reported it (`None`: none did).
+    pub cache: Option<CacheUse>,
+    /// The input tokens the provider counted for the last call.
+    last_input: u64,
     always: HashSet<String>,
 }
 
 impl<M: Model> Agent<M> {
-    pub fn new(model: M, cfg: AgentConfig, policy: Policy, ctx: ToolContext) -> Self {
+    pub fn new(model: M, cfg: AgentConfig, policy: Policy, mut ctx: ToolContext) -> Self {
+        ctx.set_push_rules(policy.push_allow_patterns("shell_run"));
         Self {
             model,
             cfg,
@@ -169,6 +253,8 @@ impl<M: Model> Agent<M> {
             usage: Usage::default(),
             cost_usd: 0.0,
             turns: 0,
+            cache: None,
+            last_input: 0,
             always: HashSet::new(),
         }
     }
@@ -260,6 +346,24 @@ impl<M: Model> Agent<M> {
             if self.cfg.limits.max_cost_usd.is_some_and(|cap| self.cost_usd >= cap) {
                 return Ok(StopReason::CostCap);
             }
+            if let Some(c) = self.cfg.limits.compact
+                && let Some(done) =
+                    compact::compact(&mut self.messages, self.cfg.system.chars().count(), self.last_input, &c)
+            {
+                self.last_input = 0;
+                io.event(&AgentEvent::Notice {
+                    notice: Notice {
+                        kind: NoticeKind::Compacted,
+                        tool: None,
+                        call_id: None,
+                        subject: String::new(),
+                        detail: format!(
+                            "cut {} earlier parts ({} characters): about {} → {} tokens",
+                            done.parts, done.chars, done.before_tokens, done.after_tokens
+                        ),
+                    },
+                });
+            }
             self.turns += 1;
             let mut messages = Vec::with_capacity(self.messages.len() + 1);
             messages.push(Message::system(self.cfg.system.clone()));
@@ -285,6 +389,8 @@ impl<M: Model> Agent<M> {
                     StreamEvent::ToolCall { id, name, arguments } => calls.push((id, name, arguments)),
                     StreamEvent::Usage { usage } => {
                         self.usage.add(usage);
+                        CacheUse::record(&mut self.cache, &usage);
+                        self.last_input = usage.input_tokens;
                         if let Some(price) = &self.cfg.limits.price {
                             self.cost_usd += nasaq_providers::cost_usd(&usage, price);
                         }
@@ -371,6 +477,15 @@ impl<M: Model> Agent<M> {
         let subject = tool.subject(&args, &self.ctx);
         io.event(&AgentEvent::ToolStart { id: id.into(), name: name.into(), subject: subject.clone() });
 
+        let notice = |kind: NoticeKind, detail: String| AgentEvent::Notice {
+            notice: Notice {
+                kind,
+                tool: Some(name.to_string()),
+                call_id: Some(id.to_string()),
+                subject: subject_text(&subject),
+                detail,
+            },
+        };
         let mut decision = self.policy.evaluate(name, cap, &subject);
         if decision == Decision::Allow
             && self.policy.mode != Mode::Bypass
@@ -378,24 +493,35 @@ impl<M: Model> Agent<M> {
         {
             decision = Decision::Ask(reason);
         }
-        let out = match decision {
-            Decision::Deny(reason) => ToolOutput::err(format!(
-                "Not run: {reason}. Don't retry the same action; choose another approach or ask the user."
-            )),
+        let mut ran = false;
+        let mut out = match decision {
+            Decision::Deny(reason) => {
+                io.event(&notice(NoticeKind::Denied, reason.clone()));
+                ToolOutput::err(format!(
+                    "Not run: {reason}. Don't retry the same action; choose another approach or ask the user."
+                ))
+            }
             Decision::Ask(reason) => {
                 let key = always_key(name, cap, &subject);
                 let approval = if self.always.contains(&key) {
                     Approval::Once
                 } else {
-                    let req = ApprovalRequest { tool: name.into(), subject: subject.clone(), reason };
+                    let req = ApprovalRequest { tool: name.into(), subject: subject.clone(), reason: reason.clone() };
                     io.approve(&req).await
                 };
+                let kind =
+                    if matches!(approval, Approval::Deny { .. }) { NoticeKind::Declined } else { NoticeKind::Approved };
+                io.event(&notice(kind, reason));
                 match approval {
                     Approval::Always => {
                         self.always.insert(key);
+                        ran = true;
                         tool.execute(args, &self.ctx).await
                     }
-                    Approval::Once => tool.execute(args, &self.ctx).await,
+                    Approval::Once => {
+                        ran = true;
+                        tool.execute(args, &self.ctx).await
+                    }
                     Approval::Deny { feedback } => ToolOutput::err(match feedback {
                         Some(f) => format!("The user declined this action and said: {f}"),
                         None => {
@@ -404,8 +530,28 @@ impl<M: Model> Agent<M> {
                     }),
                 }
             }
-            Decision::Allow => tool.execute(args, &self.ctx).await,
+            Decision::Allow => {
+                ran = true;
+                tool.execute(args, &self.ctx).await
+            }
         };
+        if ran {
+            if out.is_error && out.content.starts_with("Refused:") {
+                io.event(&notice(NoticeKind::Refused, out.content.lines().next().unwrap_or("").to_string()));
+            }
+            // What a tool returns is data: secrets are hidden and instructions in it are marked
+            // before the model reads it (ADR 0027).
+            let (content, hid) = self.ctx.redact(&out.content);
+            if hid {
+                io.event(&notice(NoticeKind::Redacted, "a secret in the output was hidden from the model".into()));
+                out.content = content;
+            }
+            let found = nasaq_policy::injection::scan(&out.content);
+            if !found.is_empty() {
+                io.event(&notice(NoticeKind::Injection, found.join(", ")));
+                out.content = format!("{}{}", nasaq_policy::injection::notice(&found), out.content);
+            }
+        }
 
         if name == "todo_write" && !out.is_error {
             let todos = self.ctx.todos.lock().unwrap().clone();

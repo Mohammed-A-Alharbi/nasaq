@@ -1666,6 +1666,7 @@ dependencies = [
  "nasaq-domain",
  "nasaq-intake",
  "nasaq-mimar",
+ "nasaq-model-gateway",
  "nasaq-muassis",
  "nasaq-mudaqqiq",
  "nasaq-pipeline",
@@ -1841,6 +1842,7 @@ dependencies = [
  "nasaq-providers",
  "reqwest",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror",
  "tokio",
 ]
@@ -1875,8 +1877,10 @@ dependencies = [
 name = "nasaq-mudaqqiq"
 version = "0.1.0"
 dependencies = [
+ "nasaq-domain",
  "nasaq-mimar",
  "nasaq-platform",
+ "nasaq-policy",
  "nasaq-storage",
  "nasaq-tools",
  "regex",
@@ -1967,6 +1971,7 @@ version = "0.1.0"
 dependencies = [
  "globset",
  "nasaq-domain",
+ "regex",
  "serde",
  "tempfile",
  "thiserror",
@@ -2050,6 +2055,7 @@ dependencies = [
  "nasaq-domain",
  "nasaq-intake",
  "nasaq-platform",
+ "nasaq-policy",
  "nasaq-storage",
  "nasaq-warsha",
  "regex",

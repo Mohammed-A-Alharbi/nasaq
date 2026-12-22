@@ -303,3 +303,42 @@ async fn the_cost_cap_and_the_deadline_stop_before_the_next_call() {
     assert_eq!(b.run("go", &mut TestIo::answering(vec![])).await.unwrap(), StopReason::TimeLimit);
     assert_eq!(b.turns, 0);
 }
+
+#[tokio::test]
+async fn long_sessions_are_compressed_before_the_limit_and_cache_use_is_counted() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("big.txt"), "line of output\n".repeat(4000)).unwrap();
+    let read = |i: usize| {
+        vec![
+            call(&format!("r{i}"), "fs_read", json!({"path": "big.txt"})),
+            StreamEvent::Usage {
+                usage: Usage { input_tokens: 1000, cached_input_tokens: 800, cache_reported: true, ..Usage::default() },
+            },
+        ]
+    };
+    let mut replies: Vec<Vec<StreamEvent>> = (0..8).map(read).collect();
+    // A local model: no cache counts, so they stay unknown for this call.
+    replies.push(vec![say("Done."), StreamEvent::Usage { usage: Usage { input_tokens: 50, ..Usage::default() } }]);
+    let mut a = agent(&dir, Mode::Auto, replies);
+    a.cfg.limits.compact = Some(crate::Compaction { at_tokens: 40_000, to_tokens: 20_000, keep_steps: 2 });
+    let mut io = TestIo::answering(vec![]);
+    assert_eq!(a.run("read it again and again", &mut io).await.unwrap(), StopReason::Completed);
+
+    let compacted: Vec<&Notice> = io
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Notice { notice } if notice.kind == NoticeKind::Compacted => Some(notice),
+            _ => None,
+        })
+        .collect();
+    assert!(!compacted.is_empty(), "the conversation passed the limit");
+    let reqs = a.model.requests.lock().unwrap();
+    let sizes: Vec<u64> = reqs.iter().map(|r| compact::estimate(0, &r.messages)).collect();
+    assert!(sizes.iter().all(|s| *s < 40_000 + 20_000), "{sizes:?}");
+    // The system prompt and the task open every request: the stable prefix caches read.
+    assert!(reqs.iter().all(|r| r.messages[0].text() == "sys" && r.messages[1].text() == "read it again and again"));
+    let cache = a.cache.unwrap();
+    assert_eq!((cache.calls, cache.input_tokens, cache.read_tokens), (8, 8000, 6400));
+    assert_eq!(a.usage.input_tokens, 8050);
+}

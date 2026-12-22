@@ -8,6 +8,8 @@
 //! replaces this splitter later.)
 
 mod command;
+pub mod guard;
+pub mod injection;
 
 use std::path::Path;
 
@@ -16,6 +18,7 @@ use nasaq_domain::{Capability, Subject};
 use serde::{Deserialize, Serialize};
 
 pub use command::{split_command, wildcard_match};
+pub use guard::{approval_file, command_must_ask, secret_file, secret_var};
 
 /// How much the agent may do without asking.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +119,8 @@ struct RuleSpec {
 
 struct Rule {
     source: String,
+    /// One of NASAQ's built-in rules, not one a person wrote.
+    builtin: bool,
     tool: GlobMatcher,
     commands: Vec<String>,
     paths: Option<GlobSet>,
@@ -140,7 +145,7 @@ impl Rule {
         if !spec.paths.is_empty() {
             source.push_str(&format!(" {:?}", spec.paths));
         }
-        Ok(Self { source, tool, commands: spec.commands.clone(), paths })
+        Ok(Self { source, builtin: false, tool, commands: spec.commands.clone(), paths })
     }
 
     fn unconditional(&self) -> bool {
@@ -268,7 +273,32 @@ impl Policy {
 
     fn from_file(file: PolicyFile, mode: Mode) -> Result<Self, PolicyError> {
         let compile = |v: &[RuleSpec]| v.iter().map(Rule::compile).collect::<Result<Vec<_>, _>>();
-        Ok(Self { mode, allow: compile(&file.allow)?, ask: compile(&file.ask)?, deny: compile(&file.deny)? })
+        let mut policy =
+            Self { mode, allow: compile(&file.allow)?, ask: compile(&file.ask)?, deny: compile(&file.deny)? };
+        // The built-in rules come first in every file (`layered`, `defaults`).
+        let builtin: PolicyFile = toml::from_str(DEFAULT_POLICY).expect("default policy is valid");
+        for (set, n) in [
+            (&mut policy.allow, builtin.allow.len()),
+            (&mut policy.ask, builtin.ask.len()),
+            (&mut policy.deny, builtin.deny.len()),
+        ] {
+            set.iter_mut().take(n).for_each(|r| r.builtin = true);
+        }
+        Ok(policy)
+    }
+
+    /// The command patterns of the allow rules a person wrote (the user's or project's policy
+    /// file, or `--allow`) for `tool` that name `git push`: the command guard lets a plain push
+    /// they match run without asking (ADR 0027). Built-in rules never count.
+    pub fn push_allow_patterns(&self, tool: &str) -> Vec<String> {
+        let tool = normalize_tool(tool);
+        self.allow
+            .iter()
+            .filter(|r| !r.builtin && r.matches_tool(&tool))
+            .flat_map(|r| r.commands.iter())
+            .filter(|p| p.to_ascii_lowercase().split_whitespace().collect::<Vec<_>>().join(" ").starts_with("git push"))
+            .cloned()
+            .collect()
     }
 
     /// Add a rule written on the command line: `tool` or `tool(pattern, pattern…)`.
@@ -473,6 +503,29 @@ mod tests {
         let p = Policy::defaults(Mode::Plan);
         assert!(matches!(p.evaluate("shell_run", Capability::Execute, &cmd("git status")), Decision::Deny(_)));
         assert_eq!(p.evaluate("search_grep", Capability::Read, &Subject::None), Decision::Allow);
+    }
+
+    #[test]
+    fn only_a_persons_rules_that_name_git_push_let_a_push_through() {
+        let mut p = Policy::from_toml(
+            r#"
+            [[allow]]
+            tool = "shell.run"
+            match = ["cargo test*", "git  push origin feat/*", "git *"]
+            [[allow]]
+            tool = "fs_write"
+            "#,
+            None,
+        )
+        .unwrap();
+        assert_eq!(p.push_allow_patterns("shell_run"), ["git  push origin feat/*"]);
+        assert!(p.push_allow_patterns("fs_write").is_empty());
+        p.add_cli_rules(RuleKind::Allow, "shell_run(git push*)").unwrap();
+        assert_eq!(p.push_allow_patterns("shell.run").len(), 2);
+        // The built-in rules never count, nor `ask` rules.
+        assert!(Policy::defaults(Mode::Auto).push_allow_patterns("shell_run").is_empty());
+        let asks = Policy::from_toml("[[ask]]\ntool = \"shell.run\"\nmatch = [\"git push*\"]\n", None).unwrap();
+        assert!(asks.push_allow_patterns("shell_run").is_empty());
     }
 
     #[test]

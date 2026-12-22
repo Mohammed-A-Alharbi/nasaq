@@ -31,6 +31,44 @@ nasaq -p "fix the failing test"         # answer once and exit
 git diff | nasaq -p "review this diff"  # piped text is added to the prompt
 ```
 
+## Build a plan end to end
+
+The six roles take a task from text to a pull request (pipeline.md, execution.md). In a project
+folder under Git, with a provider connected:
+
+```powershell
+cd ~\code\my-app
+nasaq task "Add spend caps per API key" -a .\docs\spec.md   # Istilam: REQ-0001 and its sources
+```
+
+```bash
+cd ~/code/my-app
+nasaq task "Add spend caps per API key" -a ./docs/spec.md    # Istilam: REQ-0001 and its sources
+```
+
+Then, the same in PowerShell and bash:
+
+```text
+nasaq plan                      # Al-Mukhattit: the MIMAR plan; asks only questions that change it
+nasaq plan show --tree          # read it
+nasaq plan gate approve         # G1
+nasaq assign                    # Al-Muwazzi: a model, Hiraf and a wave for each brick, within the budget
+nasaq assign gate approve       # G2
+nasaq env plan                  # Al-Muassis: what this computer and folder are missing
+nasaq env approve               # G3
+nasaq env apply                 # set it up, then the readiness report
+nasaq run --dry-run             # the waves, lanes, budget and checks; writes nothing
+nasaq run                       # Al-Munassiq runs the waves: Al-Banna builds, Al-Mudaqqiq verifies
+nasaq review                    # the bricks waiting for you; approve or send back
+nasaq run report                # first-pass yield, cost and review minutes against the estimates
+nasaq deliver --pr              # G4: a pull request with the report (or --merge)
+```
+
+`nasaq flow "Add spend caps per API key"` does intake to environment in one go and stops at each
+gate that waits for you (`nasaq flow --request REQ-0001` goes on). Every gate can pass on its own
+only under a policy you set, and an agent never decides a gate on a task it submitted. Each step
+is described below, and the desktop app shows the same pipeline on its Board.
+
 ## The interface
 
 In a terminal, `nasaq` takes over the window it was started in (no new window and no full-screen
@@ -221,8 +259,8 @@ goes to the same provider as the rest of the conversation.
 
 ## Roles and their models
 
-Each role (Al-Mukhattit, Al-Muwazzi, Al-Muassis, and a `test` role) has a model you choose
-(pipeline.md §15.1). A choice is a specific model, `provider:model`, or a route, `route:fast`,
+Each role (Istilam, Al-Mukhattit, Al-Muwazzi, Al-Muassis, Al-Banna, Al-Mudaqqiq, Al-Munassiq, and a
+`test` role) has a model you choose (pipeline.md §15.1). A choice is a specific model, `provider:model`, or a route, `route:fast`,
 `route:balanced` or `route:smart`, and you say which model each route stands for:
 
 ```text
@@ -248,7 +286,10 @@ skipped along the role's fallbacks, ending at your default provider and model, a
 says what was skipped and why. Changes are recorded in the folder's events. In a session, `/role`
 picks a role and then its model.
 
-Only the `test` role runs for now; the others get their stages in later milestones. A run returns
+Each role runs inside its stage (`nasaq task`, `nasaq plan`, `nasaq assign`, `nasaq env`,
+`nasaq run`); a brick is built on the model MIMAR+ assigned it, and reviewed on its verifier route,
+which must differ from the builder's model. `nasaq role run` runs a role on its own: the `test` role
+here, to try a model. A run returns
 output checked against the role's JSON schema; if the model's answer doesn't match, the errors go
 back to it and it tries again (up to 3 times):
 
@@ -733,6 +774,22 @@ nasaq --disallowed-tools "shell_run(npm publish*)" --skip-permissions
 
 The same rules can live in `.nasaq/policy.toml` (`[[allow]]`, `[[ask]]`, `[[deny]]` with `tool`, `match`
 and `paths`).
+
+Some commands ask in every mode but `bypass`, whatever an allow rule says
+([ADR 0027](../../docs/adr/0027-guard-audit-context-compression-and-cache-tracking.md)): deletes or
+writes outside the workspace, anything that reads secrets or prints the environment, changes to
+approval records, `nasaq` itself, publishing, deploys, production migrations, DNS and payments.
+One exception: an allow rule you wrote whose pattern names `git push` lets a plain push run.
+
+```toml
+[[allow]]
+tool = "shell.run"
+match = ["git push*"]
+```
+
+That covers `git push`, `git push -u origin feat/x` or `git push origin HEAD`, but a force-push
+(`--force`, `-f`, `+branch`), `--delete`, `--mirror`, `--all` and a push to the default branch (`main`,
+`master`, `trunk` or the remote's `HEAD`, also as `HEAD:main` or while it is checked out) still ask.
 
 ## In a session
 

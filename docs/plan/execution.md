@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Status | Plan (M8–M11). Builds on M0–M7 of [pipeline.md](pipeline.md). |
+| Status | M8–M10 built (one brick, waves, delivery); M11 hardening next ([roadmap.md](roadmap.md)). Builds on M0–M7 of [pipeline.md](pipeline.md). |
 | Roles | Al-Munassiq (المنسِّق, the coordinator), Al-Banna (البنّاء, the builder), Al-Mudaqqiq (المدقِّق, the auditor) |
 | Layer | L7 execution ([layers.toml](../../layers.toml)) |
 | Method | MIMAR pulses and per-brick gates ([mimar.md](mimar.md) §4, §6) |
@@ -259,6 +259,14 @@ rule E09 since M7). Changes become new bricks that `follow` them.
 | Production and irreversible actions | `critical` risk bricks need `approve_before` and `approve_after`; deploy, publish, migration on real data, DNS and payments always ask |
 | Network | Per-brick egress policy from the project's privacy setting; container tier can block it entirely |
 
+How the controls are built and recorded (M11, ADR 0027): a guard asks a person before commands that
+delete or write outside the workspace, read secrets, change approval records, run NASAQ itself, publish,
+deploy or migrate production data; every tool's output is redacted and checked for injected
+instructions before the model reads it; every denial, decision, injection and hidden secret is in the
+event log (`tool.guard`, `brick.guard`, `gate.refused`) and the brick's evidence pack (`guard`). Each
+scenario of benchmark b04 is a permanent test (`crates/nasaq-agent-runtime/tests/security.rs`,
+`apps/cli/tests/security.rs`).
+
 ---
 
 ## 8. Cost, speed and learning
@@ -272,6 +280,10 @@ rule E09 since M7). Changes become new bricks that `follow` them.
 - **Reflection** writes actuals back to each brick's events: turns, cost, review minutes, attempts,
   first-pass yield, escape rate, touch-set violations (mimar.md §10). Al-Muwazzi uses them next time:
   bricks like ones that failed on `balanced` start on `smart` (pipeline.md §9.4).
+- **Compression and cache tracking** (M11, ADR 0027): old tool output is cut by code before
+  `[run] compact_at_tokens`, keeping the stable prefix; cache reads and writes are counted only where
+  the provider reports them (unknown otherwise); the run's `costs` in `run.yaml` and
+  `nasaq run status` show the cost per done brick and the cache hit ratio.
 
 ---
 
@@ -325,8 +337,8 @@ nasaq deliver             G4: merge or open a PR
 - **Delivery card (G4):** the run report, total cost and time, and merge or open PR.
 - Arabic first and right to left; codes, paths and diffs stay left to right in Mono.
 
-**Hub and landing page:** the Roles page and the "What happens to a task" diagram mark the three roles as
-available milestone by milestone.
+**Hub and landing page:** the hub's Roles page and the landing page's "What happens to a task" player show
+all six roles as available, each step marked by the roadmap item it rests on.
 
 ---
 

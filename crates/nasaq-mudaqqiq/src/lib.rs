@@ -2,7 +2,7 @@
 //!
 //! 1. **Deterministic checks** ([`checks`], [`command`]): every acceptance check and the project's
 //!    own checks, run by code in a clean checkout of the brick's commit; and the checks that read
-//!    the diff: the touch set, forbidden paths, a secret scan ([`secrets`]) and false fixes
+//!    the diff: the touch set, forbidden paths, a secret scan ([`secrets`], from `nasaq-tools`) and false fixes
 //!    (tests weakened, skipped or deleted to make a check pass, [`falsefix`]).
 //! 2. **A review on a different model** ([`review`]): the prompt, the structured answer, and the
 //!    rule that the reviewer is never the builder's model ([`review::pick_reviewer`]); with only
@@ -18,7 +18,7 @@ pub mod diff;
 pub mod evidence;
 pub mod falsefix;
 pub mod review;
-pub mod secrets;
+pub use nasaq_tools::secrets;
 
 use serde::{Deserialize, Serialize};
 

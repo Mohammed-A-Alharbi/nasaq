@@ -896,6 +896,7 @@ impl Exec {
             run_cap: r.cap_usd,
             check_timeout: settings.timeout_secs,
             meter: self.meter.clone(),
+            compact_at_tokens: settings.compact_at_tokens,
         })
         .await;
         if let Some(m) = &self.meter {
@@ -910,6 +911,7 @@ impl Exec {
             u.cost_usd = u.builder_usd + u.verifier_usd;
             u.secs += res.secs;
             u.unpriced |= unpriced;
+            nasaq_domain::CacheUse::sum(&mut u.cache, res.cache);
         }
         let git = self.git();
         let head = git.rev(&r.bricks[i].branch).await.ok();
@@ -931,6 +933,7 @@ impl Exec {
             context: pack.summary(),
             models: Models { builder: binding.clone(), verifier: None, same_model: false },
             timings: Timings { build_secs: res.secs, started_unix: started, ..Timings::default() },
+            guard: res.guard.clone(),
             ..Evidence::default()
         };
 
@@ -1286,6 +1289,7 @@ impl Exec {
             input_tokens: b.used.input_tokens,
             output_tokens: b.used.output_tokens,
             unpriced: b.used.unpriced,
+            cache: b.used.cache,
         };
         let now = run::now();
         ev.timings.finished_unix = now;
@@ -1356,6 +1360,14 @@ impl Exec {
     pub async fn decide_gate(&self, d: &Decide<'_>) -> Result<(Run, bool), ExecError> {
         let Decide { brick, gate, decision, comment, by, run, req, minutes } = *d;
         if !by_person(by) {
+            // An agent trying to decide a gate is on record, not only refused (ADR 0027).
+            self.host.log(
+                &self.root,
+                nasaq_domain::NewEvent::new("gate.refused").node(brick.to_string()).payload(json!({
+                    "gate": "B", "kind": gate.name(), "decision": decision, "by": by, "run": run,
+                    "reason": "only a person decides a B-gate",
+                })),
+            );
             return Err(ExecError::NotAllowed(format!("only a person decides a B-gate (`user:<name>`), not `{by}`")));
         }
         let (mut r, i) = self.locate(brick, run)?;
@@ -1758,5 +1770,30 @@ mod tests {
         raise_for_same_model(&mut g, &c);
         assert_eq!(g.len(), 1);
         assert!(by_person("user:local") && !by_person("agent:banna") && !by_person("user:"));
+    }
+
+    #[tokio::test]
+    async fn an_agent_deciding_a_gate_is_refused_and_on_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(crate::builder::guard_tests::Host::default());
+        let exec = Exec::new(dir.path(), host.clone());
+        for by in ["agent:banna", "agent:mudaqqiq", "", "user:"] {
+            let d = Decide {
+                brick: "1.1.1.1",
+                gate: GateKind::Review,
+                decision: "approve",
+                comment: "",
+                by,
+                run: Some("RUN-0001"),
+                req: None,
+                minutes: None,
+            };
+            let e = exec.decide_gate(&d).await.unwrap_err();
+            assert_eq!(e.code(), "not_allowed", "{by}: {e}");
+        }
+        let logs = host.logs.lock().unwrap();
+        assert_eq!(logs.len(), 4);
+        assert!(logs.iter().all(|e| e.kind == "gate.refused" && e.payload["decision"] == "approve"));
+        assert_eq!(logs[0].payload["by"], "agent:banna");
     }
 }

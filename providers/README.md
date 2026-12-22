@@ -12,7 +12,7 @@ in, and `nasaq provider catalog` lists them.
 | `auth` | `type` (`bearer`, `x_api_key`, `none`), `key_patterns` (regexes for key detection), `env_vars` |
 | `validation`, `discovery` | The cheap call that checks a key, and the model list (`path`, `id_field`) |
 | `default_model_hints` | Ordered ID prefixes for choosing a default model |
-| `quirks` | `stream_usage`, `max_tokens_field` |
+| `quirks` | `stream_usage`, `max_tokens_field`, `prompt_cache_key` (send a stable cache key, OpenAI), `cache_control` (Anthropic-style cache breakpoints, OpenRouter) |
 | `images` | Image generation, below; absent means the provider can't make pictures |
 | `models` | Optional model registry entries, below |
 

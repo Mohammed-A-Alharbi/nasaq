@@ -93,6 +93,11 @@ impl AgentIo for Recording<'_> {
                 &self.conversation,
                 json!({ "tool": name, "ok": !is_error, "lines": output.lines().count() }),
             ),
+            AgentEvent::Notice { notice } if notice.kind.security() => self.rec.record(
+                "tool.guard",
+                &self.conversation,
+                json!({ "kind": notice.kind, "tool": notice.tool, "subject": notice.subject, "detail": notice.detail }),
+            ),
             AgentEvent::Retry { attempt, wait_secs, .. } => self.rec.record(
                 "request.retry",
                 &self.conversation,

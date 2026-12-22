@@ -17,14 +17,15 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | [M7 Existing projects and adoption](#m7-existing-projects-and-adoption) | L3-L6 | 5/5 |
 | [M8 Execution: one brick end to end (Al-Banna, Al-Mudaqqiq)](#m8-execution-one-brick-end-to-end-al-banna-al-mudaqqiq) | L7 | 10/10 |
 | [M9 Execution: Al-Munassiq, waves and parallel builders](#m9-execution-al-munassiq-waves-and-parallel-builders) | L7 | 7/7 |
-| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 4/6 |
-| [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 0/5 |
+| [M10 Execution: delivery, review at scale and Reflection](#m10-execution-delivery-review-at-scale-and-reflection) | L7-L8 | 5/6 |
+| [M11 Execution hardening](#m11-execution-hardening) | L6-L7 | 2/5 |
 
 ## Needs the owner
 
 - **A14** First real run against GitHub, Supabase and Cloudflare accounts (Action, Medium priority)
 - **A27** Try nasaq run on a project of yours (Action, Low priority)
 - **A32** M10 delivery and Reflection choices (ADR 0026) (Review, High priority)
+- **A40** On Windows a script that deletes files outside the workspace isn't stopped (Risk, Medium priority)
 
 ## F Foundations
 
@@ -243,7 +244,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Run report and metrics write-back; Al-Muwazzi routes by past results |  |
 | ✅ done | Meter the planner's send-back call against the run budget (A30) |  |
 | ⚪ to do | Benchmarks b01-b10 through the whole pipeline |  |
-| ⚪ to do | Hub, landing page and docs: all six roles available |  |
+| ✅ done | Hub, landing page and docs: all six roles available | Hub Roles with gates and commands; the landing page player runs intake to G4 with a step per role and gate, each marked by its roadmap item; CLI README walkthrough from task to pull request |
 
 ## M11 Execution hardening
 
@@ -253,7 +254,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Status | Deliverable | Note |
 |---|---|---|
 | ⚪ to do | Builders and verifiers inside the project container, with egress policy |  |
-| ⚪ to do | Security scenarios as permanent tests |  |
+| ✅ done | Security scenarios as permanent tests |  |
 | ⚪ to do | Long-running cycles, review capacity per day, notifications |  |
-| ⚪ to do | Context compression, cache-hit tracking, cost per done brick |  |
+| ✅ done | Context compression, cache-hit tracking, cost per done brick |  |
 | ⚪ to do | Clean-machine exit runs for M6-M10 |  |

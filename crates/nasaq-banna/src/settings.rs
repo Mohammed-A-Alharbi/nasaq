@@ -7,6 +7,7 @@
 //! max_turns = 40        # model calls per attempt (default: ai_turns × 1.5 + 5, 10 to 150)
 //! brick_minutes = 30    # wall clock per attempt
 //! context_chars = 120000
+//! compact_at_tokens = 80000  # compress old tool output past this (0: never; ADR 0027)
 //!
 //! [verify]
 //! checks = ["cargo test"]   # the project's checks (default: what adoption discovered)
@@ -33,6 +34,8 @@ pub struct Settings {
     pub max_turns: Option<u32>,
     pub brick_minutes: u32,
     pub context_chars: usize,
+    /// Compress the builder's old tool output before a request passes this many tokens (0: never).
+    pub compact_at_tokens: u64,
     pub checks: Vec<String>,
     pub timeout_secs: u64,
     /// `[review] minutes_per_day`: a person's review capacity (execution.md §14).
@@ -46,6 +49,7 @@ impl Default for Settings {
             max_turns: None,
             brick_minutes: 30,
             context_chars: 120_000,
+            compact_at_tokens: 80_000,
             checks: Vec::new(),
             timeout_secs: nasaq_mudaqqiq::command::DEFAULT_TIMEOUT_SECS,
             minutes_per_day: MINUTES_PER_DAY,
@@ -70,6 +74,9 @@ pub fn load(root: &Path) -> Settings {
     }
     if let Some(v) = int("run", "context_chars") {
         s.context_chars = v.clamp(10_000, 2_000_000) as usize;
+    }
+    if let Some(v) = int("run", "compact_at_tokens") {
+        s.compact_at_tokens = if v <= 0 { 0 } else { v.clamp(8_000, 2_000_000) as u64 };
     }
     if let Some(v) = int("verify", "timeout_secs") {
         s.timeout_secs = v.clamp(5, 7200) as u64;

@@ -75,6 +75,18 @@ impl Tool for Run {
             None => Subject::None,
         }
     }
+    /// The command guard (`nasaq_policy::guard`): deletes and writes outside the workspace,
+    /// secrets, approval records, NASAQ itself, publishing and production actions ask; a plain
+    /// push a person's allow rule names runs.
+    fn must_ask(&self, args: &Value, ctx: &ToolContext) -> Option<String> {
+        let command = args.get("command").and_then(Value::as_str)?;
+        let cwd = args
+            .get("cwd")
+            .and_then(Value::as_str)
+            .and_then(|c| ctx.resolve(c).ok())
+            .unwrap_or_else(|| ctx.root().to_path_buf());
+        nasaq_policy::guard::command_must_ask_allowing(command, ctx.root(), &cwd, &ctx.push_rules)
+    }
     fn execute<'a>(&'a self, args: Value, ctx: &'a ToolContext) -> BoxFuture<'a, ToolOutput> {
         Box::pin(async move {
             let script = match arg_str(&args, "command") {
@@ -94,6 +106,14 @@ impl Tool for Run {
             let shell = Shell::detect();
             let mut cmd = shell.command(script);
             cmd.current_dir(&cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+            if ctx.clean_env {
+                // A builder's commands get no secrets from NASAQ's own environment (ADR 0027).
+                for (k, _) in std::env::vars_os() {
+                    if crate::secrets::secret_var(&k.to_string_lossy()) {
+                        cmd.env_remove(&k);
+                    }
+                }
+            }
             let guard = ctx.write_guard().then(|| WriteGuard::for_project(ctx.root()));
             let GuardedChild { mut child, tree, write_guard } = match process::spawn(&mut cmd, guard.as_ref()) {
                 Ok(g) => g,

@@ -151,7 +151,7 @@ impl Default for Pipeline {
 }
 
 impl Pipeline {
-    /// The planned stages (istilam, plan, assign, init, build; not built yet) and the dummy test stage. The
+    /// The stages as placeholders (istilam, plan, assign, init, build) and the dummy test stage. The
     /// application swaps in the stages it builds with [`Pipeline::replace`].
     pub fn builtin() -> Self {
         let planned = [

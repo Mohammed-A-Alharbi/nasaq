@@ -1565,10 +1565,19 @@ run gives `busy` too).
 { "kind": "report", "report": { /* the completion report */ } }
 { "kind": "limit", "limit": "turns", "used": 28, "max": 28 }
 { "kind": "refused", "tool": "fs_write", "subject": "src/other.rs", "reason": "outside the brick's touch set" }
+{ "kind": "guard", "guard": "declined", "tool": "shell_run", "subject": "rm -rf ../shared", "detail": "it deletes `../shared`, outside the workspace" }
+{ "kind": "compacted", "detail": "cut 12 earlier parts (48210 characters): about 81000 → 40000 tokens" }
 ```
 
 `phase` is `start` or `end` (`ok` and `output` only at the end); `refused` is a write the tool layer
-turned down (also sent as the tool's `end`).
+turned down (also sent as the tool's `end`). `guard` (ADR 0027) is the guard's record: `denied` (a
+policy rule), `approved` / `declined` (a person was asked), `injection` (the output held instructions
+to an agent; marked as data), `redacted` (a secret was hidden from the model); each is also a
+`brick.guard` event and an entry in the evidence pack's `guard`. `compacted` says old tool output was
+cut to stay under `[run] compact_at_tokens`. The run's `costs` (`done_bricks`, `total_usd`,
+`done_usd`, `per_done_brick_usd`, tokens, `cache`, `cache_hit_ratio`, `unpriced`) and each brick's
+`used.cache` are recomputed on every save; `cache` is absent when no provider reported cache counts.
+An agent's refused B-gate decision is logged as `gate.refused`.
 
 Errors use the usual codes: `failed` (a start rule not met, the reasons in `message`), `busy`,
 `not_allowed` (a B-gate decided by anything but a person; a brick of a person or below autonomy 2),

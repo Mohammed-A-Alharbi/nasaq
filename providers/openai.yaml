@@ -9,7 +9,7 @@ auth:
 validation: { method: GET, path: /models }
 discovery: { path: /models, id_field: id }
 default_model_hints: ["gpt-5", "gpt-4.1", "gpt-4o"]
-quirks: { stream_usage: true, max_tokens_field: max_completion_tokens }
+quirks: { stream_usage: true, max_tokens_field: max_completion_tokens, prompt_cache_key: true }
 docs_url: https://platform.openai.com/docs
 # Image generation: https://developers.openai.com/api/reference/resources/images/methods/generate
 # (GPT image models always return base64, so no response_format); input images go to /images/edits.

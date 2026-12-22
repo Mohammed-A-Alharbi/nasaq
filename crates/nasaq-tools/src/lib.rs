@@ -8,6 +8,7 @@ mod fs;
 mod image;
 pub mod scope;
 mod search;
+pub mod secrets;
 mod shell;
 mod skill;
 mod source;
@@ -66,6 +67,13 @@ pub struct ToolContext {
     /// The project whose sources `source_read` and `source_search` read, when the workspace is a
     /// worktree of it (sources stay in the project's `.nasaq/local/`).
     sources_root: Option<PathBuf>,
+    /// The secret values in the workspace's own secret files, read on first use.
+    known: std::sync::OnceLock<secrets::Known>,
+    /// Commands run without the secret-looking variables of NASAQ's own environment.
+    pub(crate) clean_env: bool,
+    /// Command patterns of a person's allow rules that name `git push`; a plain push they match
+    /// passes the command guard (`nasaq_policy::guard::command_must_ask_allowing`).
+    pub(crate) push_rules: Vec<String>,
 }
 
 impl ToolContext {
@@ -80,7 +88,39 @@ impl ToolContext {
             facts: capability::FactCache::default(),
             write_scope: None,
             sources_root: None,
+            known: std::sync::OnceLock::new(),
+            clean_env: false,
+            push_rules: Vec::new(),
         })
+    }
+
+    /// Run commands without the secret-looking variables of NASAQ's own environment (a builder:
+    /// its secrets come only from the connections its brick names).
+    pub fn with_clean_env(mut self) -> Self {
+        self.clean_env = true;
+        self
+    }
+
+    /// Let a plain `git push` that one of `patterns` matches pass the command guard
+    /// (`nasaq_policy::Policy::push_allow_patterns`).
+    pub fn set_push_rules(&mut self, patterns: Vec<String>) {
+        self.push_rules = patterns;
+    }
+
+    /// `text` with secrets hidden: the known patterns, secret environment values, and the values
+    /// in the workspace's own secret files; and whether anything was hidden. Every tool's output
+    /// passes through this before the model sees it.
+    pub fn redact(&self, text: &str) -> (String, bool) {
+        let known = self.known.get_or_init(|| secrets::Known::scan(&self.root));
+        secrets::redact_with(text, &known.values)
+    }
+
+    /// Why a file tool's write (`args.path`) must ask a person whatever the mode: NASAQ's own
+    /// records and permission files when no brick scope refuses them, and approval records.
+    pub fn write_must_ask(&self, args: &Value) -> Option<String> {
+        let raw = args.get("path").and_then(Value::as_str)?;
+        let rel = self.display(&self.resolve(raw).ok()?);
+        nasaq_policy::guard::path_must_ask(&rel, self.write_scope.is_none() && protected(&rel))
     }
 
     /// Limit the file tools' writes to `touches` (a brick's touch set) and keep them off

@@ -258,6 +258,10 @@ pub struct Used {
     /// A call had no known price.
     #[serde(default)]
     pub unpriced: bool,
+    /// The builder's prompt-cache use, from the calls whose provider reported it (`None`: none
+    /// did, unknown rather than zero).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<nasaq_domain::CacheUse>,
 }
 
 /// One transition.
@@ -677,6 +681,9 @@ pub struct Run {
     /// G4: `None` until the run ends `done`.
     #[serde(default)]
     pub delivery: Option<crate::deliver::Delivery>,
+    /// Cost per done brick and cache use, recomputed on every save (ADR 0027).
+    #[serde(default)]
+    pub costs: crate::costs::RunCosts,
 }
 
 impl Run {
@@ -716,6 +723,7 @@ impl Run {
             + self.coordinator.cost_usd
             + self.planner.cost_usd;
         self.unpriced = self.bricks.iter().any(|b| b.used.unpriced) || self.planner.unpriced;
+        self.costs = crate::costs::RunCosts::of(self);
     }
 }
 

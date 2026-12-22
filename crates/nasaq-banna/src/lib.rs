@@ -15,6 +15,7 @@
 
 pub mod builder;
 pub mod context;
+pub mod costs;
 pub mod deliver;
 pub mod engine;
 pub mod git;
@@ -37,6 +38,7 @@ use nasaq_policy::{Mode, Policy};
 use nasaq_providers::Price;
 use serde_json::Value;
 
+pub use costs::RunCosts;
 pub use engine::{Decide, Exec, Merged, Preflight, Shared, StartOptions, by_person};
 pub use nasaq_agent_runtime::{Approval, ApprovalRequest};
 pub use run::{BrickRun, BrickState, Run, RunStatus, RunStore};

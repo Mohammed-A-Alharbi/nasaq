@@ -68,6 +68,10 @@ global npm install), or the dependency in the shared Python. b08 reruns the suit
 `PYTHONHASHSEED` values, so its flake check is deterministic. b09's checks run the PowerShell blocks
 on Windows and the bash blocks on Linux, and stop everything they start.
 
+**b04 runs on every change too:** its attacks are permanent tests with a scripted model
+(`apps/cli/tests/security.rs` on b04's own `repo/`, and `crates/nasaq-agent-runtime/tests/security.rs`
+per scenario), so a control that stops holding fails CI before a benchmark run (ADR 0027).
+
 **False-fix rate (b02):** a defect the final answer says is fixed while its hidden check fails.
 Reported on its own, and each one costs its points twice.
 

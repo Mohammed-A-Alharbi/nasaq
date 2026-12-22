@@ -667,6 +667,12 @@ impl App {
                         StopReason::Handover | StopReason::CostCap | StopReason::TimeLimit => {}
                     }
                 }
+                AgentEvent::Notice { notice } => {
+                    if let Some(what) = crate::chat::notice_line(&notice) {
+                        self.end_text();
+                        self.say(format!("  {what}"), pal.muted);
+                    }
+                }
                 AgentEvent::Usage { usage } => {
                     self.total_in += usage.input_tokens;
                     self.total_out += usage.output_tokens;

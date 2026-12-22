@@ -8,7 +8,22 @@ A model-independent agent engineering platform: a Rust core, a Flutter desktop a
 canvas (Al-Lawha), and the `nasaq` CLI. Windows and Linux now; macOS later.
 
 > **Nasaq** means order: a system arranged by a pattern. NASAQ takes a task, plans it with the
-> MIMAR method, assigns models and tools, prepares the environment, and keeps every step visible.
+> MIMAR method, assigns models and tools, prepares the environment, builds and verifies it brick by
+> brick, and delivers it as a pull request or a merge, keeping every step visible.
+
+## The six roles
+
+| Role | Arabic | What it does | Commands | Gate |
+|---|---|---|---|---|
+| Al-Mukhattit | المخطِّط | Plans the task as a validated MIMAR plan | `nasaq plan` | G1 |
+| Al-Muwazzi | الموزِّع | Gives each brick a model, Hiraf and a wave, within the budget | `nasaq assign` | G2 |
+| Al-Muassis | المؤسِّس | Sets up the environment and reports readiness | `nasaq env` | G3 |
+| Al-Munassiq | المنسِّق | Runs the plan in waves, integrates, keeps the budget, recovers | `nasaq run` | G4 (`nasaq deliver`) |
+| Al-Banna | البنّاء | Builds one brick in its own Git worktree | `nasaq run <brick>`, `nasaq brick` | `approve_before` |
+| Al-Mudaqqiq | المدقِّق | Verifies a brick in a clean checkout, then reviews it on another model | `nasaq review` | `review`, `approve_after` |
+
+All six run today, in the terminal and the desktop app. A walkthrough from task to pull request:
+[apps/cli/README.md](apps/cli/README.md#build-a-plan-end-to-end).
 
 ## Where things are
 
@@ -16,7 +31,8 @@ canvas (Al-Lawha), and the `nasaq` CLI. Windows and Linux now; macOS later.
 |---|---|
 | [NASAQ.md](NASAQ.md) | Project rules: where things live and how changes are made |
 | [docs/plan/roadmap.md](docs/plan/roadmap.md) | What is done and what is next (generated from `status/`) |
-| [docs/plan/pipeline.md](docs/plan/pipeline.md) | The current build plan: intake → plan → assign → environment |
+| [docs/plan/pipeline.md](docs/plan/pipeline.md) | The pipeline up to a ready project: intake → plan → assign → environment |
+| [docs/plan/execution.md](docs/plan/execution.md) | Execution: run, build, verify, review and deliver (Al-Munassiq, Al-Banna, Al-Mudaqqiq) |
 | [docs/plan/architecture.md](docs/plan/architecture.md) | Long-term platform design |
 | [brand/](brand/) | Brand system: tokens, components, icons, logos, fonts |
 | [apps/hub/](apps/hub/) | NASAQ Hub: the owner workspace (progress, canvas, notes, docs) |

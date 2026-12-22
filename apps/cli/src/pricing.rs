@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn saved_conversations_without_costs_are_unknown() {
-        let used = Usage { input_tokens: 5, output_tokens: 1, cached_input_tokens: 0, cache_write_input_tokens: 0 };
+        let used = Usage { input_tokens: 5, output_tokens: 1, ..Usage::default() };
         assert_eq!(CostTally::of_saved(None, &used).total(), None);
         assert_eq!(CostTally::of_saved(None, &Usage::default()).total(), Some(0.0));
         let saved = CostTally { usd: 0.5, priced: 2, unpriced: 0 };
@@ -255,6 +255,7 @@ mod tests {
             output_tokens: 0,
             cached_input_tokens: 500_000,
             cache_write_input_tokens: 0,
+            cache_reported: true,
         };
         {
             let mut io = Costing { inner: &mut sink, info: Some(&info), tally: &mut tally };

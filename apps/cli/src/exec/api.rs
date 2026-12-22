@@ -7,7 +7,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use nasaq_agent_runtime::Approval;
@@ -65,14 +65,41 @@ fn take(env: &Env, req: &Value) -> bool {
     true
 }
 
+/// Messages saying a run now waits or has ended, held back until the slot is free.
+type Held = Arc<std::sync::Mutex<Vec<Value>>>;
+
+/// The engine's execution for `root`, holding back the message that a run waits or ended, so a
+/// front end that starts the next brick on that message never finds the slot still taken.
+fn slot_exec(env: &Env) -> (Exec, Held) {
+    let (emit, held) = (env.emit, Held::default());
+    let keep = held.clone();
+    let sink = move |m: Value| {
+        let settles = m["type"] == "run" && matches!(m["change"].as_str(), Some("waiting" | "finished" | "stopped"));
+        match keep.lock() {
+            Ok(mut k) if settles => k.push(m),
+            _ => emit(m),
+        }
+    };
+    (Exec::new(env.root, AppExec::serve(env.http, Arc::new(sink), env.slot.clone())), held)
+}
+
+/// Frees the slot, then sends the held messages.
+fn release(running: &AtomicBool, held: &Held, emit: Emit) {
+    running.store(false, Ordering::SeqCst);
+    let msgs = held.lock().map(|mut h| std::mem::take(&mut *h)).unwrap_or_default();
+    for m in msgs {
+        emit(m);
+    }
+}
+
 /// Advances run `id` in the background, holding the slot (already taken) until it waits or ends.
 fn advance(env: &Env, id: String) {
-    let (exec, emit, running) = (exec(env), env.emit, env.slot.running.clone());
+    let ((exec, held), emit, running) = (slot_exec(env), env.emit, env.slot.running.clone());
     tokio::spawn(async move {
         if let Err(e) = exec.advance(&id).await {
             error(emit, &Value::Null, e.code(), format!("{id}: {e}"));
         }
-        running.store(false, Ordering::SeqCst);
+        release(&running, &held, emit);
     });
 }
 
@@ -123,6 +150,7 @@ fn start(env: &Env, cmd: &Value, req: &Value) -> Result<Value> {
         return Ok(Value::Null);
     }
     let (emit, req, running, who) = (env.emit, req.clone(), env.slot.running.clone(), by(cmd));
+    let (exec, held) = slot_exec(env);
     tokio::spawn(async move {
         match exec.start(&StartOptions { brick, by: who }).await {
             Ok(id) => {
@@ -134,7 +162,7 @@ fn start(env: &Env, cmd: &Value, req: &Value) -> Result<Value> {
             }
             Err(e) => exec_error(emit, &req, &e),
         }
-        running.store(false, Ordering::SeqCst);
+        release(&running, &held, emit);
     });
     Ok(Value::Null)
 }
@@ -425,4 +453,26 @@ pub fn handle(env: &Env, cmd: &Value) -> Option<Result<Value>> {
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    static RUNNING: AtomicBool = AtomicBool::new(true);
+    static FREE_WHEN_SENT: AtomicBool = AtomicBool::new(false);
+
+    fn emit(_: Value) {
+        FREE_WHEN_SENT.store(!RUNNING.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+
+    /// A front end that starts the next brick on "the run waits" must find the slot free.
+    #[test]
+    fn the_slot_is_free_before_the_run_says_it_waits() {
+        let held = Held::default();
+        held.lock().unwrap().push(json!({ "type": "run", "change": "waiting" }));
+        release(&RUNNING, &held, emit);
+        assert!(FREE_WHEN_SENT.load(Ordering::SeqCst));
+        assert!(held.lock().unwrap().is_empty());
+    }
 }

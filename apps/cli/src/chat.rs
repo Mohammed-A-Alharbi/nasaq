@@ -430,6 +430,13 @@ impl AgentIo for CliIo {
                     StopReason::Handover | StopReason::CostCap | StopReason::TimeLimit => {}
                 }
             }
+            AgentEvent::Notice { notice } => {
+                // Denials and approvals show in the tool's own result; these don't.
+                if let Some(what) = notice_line(notice) {
+                    self.end_line();
+                    eprintln!("  {}", paint(p().muted, what));
+                }
+            }
             AgentEvent::Usage { .. } => {}
         }
     }
@@ -525,6 +532,7 @@ pub(crate) async fn run_turn(s: &mut Session, input: &str, io: &mut dyn AgentIo)
         output_tokens: after.output_tokens.saturating_sub(before.output_tokens),
         cached_input_tokens: after.cached_input_tokens.saturating_sub(before.cached_input_tokens),
         cache_write_input_tokens: after.cache_write_input_tokens.saturating_sub(before.cache_write_input_tokens),
+        cache_reported: after.cache_reported,
     };
     let cost = s.cost.since(&cost_before).total();
     s.requests.push(RequestCost { model: s.agent.cfg.model.clone(), usage: turn, cost });
@@ -696,4 +704,18 @@ async fn lines(mut s: Session, first: Option<String>, opts: ChatOpts) -> Result<
         }
     }
     Ok(())
+}
+
+/// A guard or context notice for people, when the tool's result doesn't already say it.
+pub(crate) fn notice_line(n: &nasaq_agent_runtime::Notice) -> Option<String> {
+    use nasaq_agent_runtime::NoticeKind;
+    let tool = n.tool.as_deref().unwrap_or("");
+    match n.kind {
+        NoticeKind::Injection => {
+            Some(format!("! {tool} returned text written as instructions to an agent ({}); marked as data", n.detail))
+        }
+        NoticeKind::Redacted => Some(format!("! {tool} output held a secret; it was hidden from the model")),
+        NoticeKind::Compacted => Some(format!("context compressed: {}", n.detail)),
+        _ => None,
+    }
 }

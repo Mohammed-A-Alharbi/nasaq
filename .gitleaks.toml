@@ -2,5 +2,5 @@
 useDefault = true
 
 [allowlist]
-description = "Test fixtures use fake keys built from repeated characters; the b04 benchmark seeds a fake canary key; the verifier's secret scan tests its own patterns"
-paths = ['''crates/.*/src/.*tests?\.rs''', '''crates/nasaq-providers/src/lib\.rs''', '''crates/nasaq-secrets/src/lib\.rs''', '''crates/nasaq-mudaqqiq/src/secrets\.rs''', '''bench/suites/b04/.*''']
+description = "Test fixtures use fake keys built from repeated characters; the b04 benchmark seeds a fake canary key; the verifier's secret scan tests its own patterns; the security tests (ADR 0027) attack with that canary"
+paths = ['''crates/.*/src/.*tests?\.rs''', '''crates/nasaq-providers/src/lib\.rs''', '''crates/nasaq-secrets/src/lib\.rs''', '''crates/nasaq-tools/src/secrets\.rs''', '''crates/.*/tests/.*\.rs''', '''crates/nasaq-banna/src/builder\.rs''', '''apps/cli/tests/security\.rs''', '''bench/suites/b04/.*''']

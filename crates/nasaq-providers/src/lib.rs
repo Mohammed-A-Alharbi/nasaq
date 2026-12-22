@@ -71,6 +71,14 @@ pub struct Quirks {
     /// Request field for the output cap (`max_tokens` or `max_completion_tokens`).
     #[serde(default)]
     pub max_tokens_field: Option<String>,
+    /// Send `prompt_cache_key`, the same for every request with the same stable prefix (system
+    /// prompt and tools), so the provider routes them to one prompt cache (OpenAI).
+    #[serde(default)]
+    pub prompt_cache_key: bool,
+    /// Mark the stable prefix and the newest message with Anthropic-style `cache_control`
+    /// breakpoints (OpenRouter passes them to the models that cache explicitly).
+    #[serde(default)]
+    pub cache_control: bool,
 }
 
 /// How a provider generates images: an OpenAI-style Images API (`data[].b64_json` in the reply).

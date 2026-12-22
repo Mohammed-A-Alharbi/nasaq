@@ -2,7 +2,7 @@
 
 ## From Task Intake to a Ready Environment
 
-**Scope of this document:** everything that happens from the moment a task arrives until the project is planned, assigned, and its environment is ready. Execution, validation, and approval of individual bricks come after this and are planned in [execution.md](execution.md).
+**Scope of this document:** everything that happens from the moment a task arrives until the project is planned, assigned, and its environment is ready. Execution, verification, review and delivery come after this and are specified in [execution.md](execution.md) (built in M8–M10).
 
 | | |
 |---|---|
@@ -78,9 +78,9 @@ A role is a **versioned configuration**, not a model. You choose which model eac
 | **Al-Mukhattit** | المخطِّط | The planner | Turns a task and its sources into a MIMAR plan | 1 |
 | **Al-Muwazzi** | الموزِّع | The distributor | Assigns models, skills, tools, and waves; writes MIMAR+ | 2 |
 | **Al-Muassis** | المؤسِّس | The founder (one who lays foundations) | Initializes the project and its environment | 3 |
-| **Al-Munassiq** | المنسِّق | The coordinator | Runs execution: dispatches bricks, resolves conflicts | Execution (later) |
-| **Al-Banna** | البنّاء | The builder | Builds a brick | Execution (later) |
-| **Al-Mudaqqiq** | المدقِّق | The auditor | Independently verifies a brick | Execution (later) |
+| **Al-Munassiq** | المنسِّق | The coordinator | Runs execution: dispatches bricks in waves, integrates them, resolves conflicts | 4 · Execution ([execution.md](execution.md)) |
+| **Al-Banna** | البنّاء | The builder | Builds a brick in its own worktree | 4 · Execution |
+| **Al-Mudaqqiq** | المدقِّق | The auditor | Independently verifies a brick, on a different model | 4 · Execution |
 
 Al-Munassiq shares its root with NASAQ (ن-س-ق), which suits the role that keeps everything in order.
 
@@ -111,7 +111,7 @@ Each layer depends **only on the layers below it**. You can build, test, and shi
 
 ```text
 L8  Al-Lawha (canvas) · Desktop UI · CLI            presentation
-L7  Execution: Munassiq · Banna · Mudaqqiq          (later, out of scope here)
+L7  Execution: Munassiq · Banna · Mudaqqiq          (execution.md)
 L6  Initialization: Al-Muassis · env · isolation
 L5  Assignment: Al-Muwazzi · MIMAR+ · waves
 L4  Planning: Al-Mukhattit · MIMAR · validator
@@ -1553,8 +1553,10 @@ Each milestone ends with something usable, and each one only needs the milestone
 ## After M7 — Execution (M8–M11)
 
 Al-Munassiq, Al-Banna and Al-Mudaqqiq, from a ready project to verified, reviewed and merged work, are
-planned in [execution.md](execution.md): M8 one brick end to end, M9 the coordinator with waves and
-parallel builders, M10 delivery and Reflection, M11 hardening. It replaces the parked milestone X.
+specified in [execution.md](execution.md) and built: M8 one brick end to end, M9 the coordinator with
+waves and parallel builders, M10 delivery, the review queue and the run report. M11 (hardening:
+container-tier execution, permanent security tests, long-running cycles) is next. It replaces the
+parked milestone X.
 
 ## Cross-cutting, from M0 onward
 

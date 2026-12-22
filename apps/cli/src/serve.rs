@@ -88,7 +88,8 @@ impl AgentIo for ServeIo {
                 emit(json!({ "type": "retry", "attempt": attempt, "wait_secs": wait_secs, "error": error }))
             }
             AgentEvent::Finished { reason } => self.stop = Some(*reason),
-            AgentEvent::Usage { .. } => {}
+            // Recorded in the event log (record.rs); not a protocol message.
+            AgentEvent::Usage { .. } | AgentEvent::Notice { .. } => {}
         }
     }
 

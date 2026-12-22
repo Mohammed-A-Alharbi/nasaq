@@ -15,7 +15,7 @@
 | **Models** | Any major provider, set up by pasting an API key (OpenRouter, OpenAI, Anthropic, Google, and others), plus local models |
 | **Environments** | Development, Staging, Production |
 
-> **How to read this document (v2.1).** This is the long-term platform design. What to build *now* is set by [`pipeline.md`](pipeline.md) §16 (milestones M0–M7, from task intake to a ready environment) and [`execution.md`](execution.md) (M8–M11: Al-Munassiq, Al-Banna, Al-Mudaqqiq), tracked in [`roadmap.md`](roadmap.md). Execution topics here (agent runtime §12, multi-agent §18, inference §19, sandboxing §21, Phases 2–5 in §32) remain the long-term direction; execution.md is what gets built. Where this document and `pipeline.md` disagree, `pipeline.md` wins. Visual identity lives in [`../../brand/DESIGN-GUIDE.md`](../../brand/DESIGN-GUIDE.md).
+> **How to read this document (v2.1).** This is the long-term platform design. What to build *now* is set by [`pipeline.md`](pipeline.md) §16 (milestones M0–M7, from task intake to a ready environment) and [`execution.md`](execution.md) (M8–M11: Al-Munassiq, Al-Banna, Al-Mudaqqiq; M8–M10 built), tracked in [`roadmap.md`](roadmap.md). Execution topics here (agent runtime §12, multi-agent §18, inference §19, sandboxing §21, Phases 2–5 in §32) remain the long-term direction; execution.md is what is built. Where this document and `pipeline.md` disagree, `pipeline.md` wins. Visual identity lives in [`../../brand/DESIGN-GUIDE.md`](../../brand/DESIGN-GUIDE.md).
 
 > **NASAQ (نَسَق)** means *order, harmony, a system arranged by a pattern*. The platform takes many models, agents, and tools and runs them as one coordinated, verifiable system.
 

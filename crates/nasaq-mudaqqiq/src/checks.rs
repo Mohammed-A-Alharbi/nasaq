@@ -12,13 +12,7 @@ use crate::{CheckKind, CheckResult, Finding, Severity, falsefix, secrets};
 pub const DIFF_WARN_LINES: u32 = 400;
 
 /// Files no brick may change besides NASAQ's own records: environment files and keys.
-pub fn secret_file(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
-    name == ".env"
-        || (name.starts_with(".env.") && !name.ends_with(".example") && !name.ends_with(".sample"))
-        || ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".netrc", ".npmrc", ".pypirc"].contains(&name.as_str())
-        || [".pem", ".key", ".p12", ".pfx", ".keystore"].iter().any(|e| name.ends_with(e))
-}
+pub use nasaq_policy::secret_file;
 
 /// `touch_set`: every changed path matches the brick's `touches`.
 pub fn touch_set(diff: &Diff, touches: &[String]) -> CheckResult {

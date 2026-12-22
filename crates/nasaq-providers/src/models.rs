@@ -527,7 +527,7 @@ mod tests {
     }
 
     fn usage(input: u64, cached: u64, output: u64) -> Usage {
-        Usage { input_tokens: input, output_tokens: output, cached_input_tokens: cached, cache_write_input_tokens: 0 }
+        Usage { input_tokens: input, output_tokens: output, cached_input_tokens: cached, ..Usage::default() }
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -596,6 +596,7 @@ mod tests {
             output_tokens: 0,
             cached_input_tokens: 6_000,
             cache_write_input_tokens: 3_000,
+            cache_reported: true,
         };
         assert!(close(cost_usd(&u, &p), (1_000.0 * 0.10 + 6_000.0 * 0.01 + 3_000.0 * 0.125) / 1e6));
         p.cache_write_input = None;

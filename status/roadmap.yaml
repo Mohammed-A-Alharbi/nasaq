@@ -208,7 +208,7 @@ milestones:
       - { title: "Run report and metrics write-back; Al-Muwazzi routes by past results", status: done }
       - { title: "Meter the planner's send-back call against the run budget (A30)", status: done }
       - { title: "Benchmarks b01-b10 through the whole pipeline", status: todo }
-      - { title: "Hub, landing page and docs: all six roles available", status: todo }
+      - { title: "Hub, landing page and docs: all six roles available", status: done, note: "Hub Roles with gates and commands; the landing page player runs intake to G4 with a step per role and gate, each marked by its roadmap item; CLI README walkthrough from task to pull request" }
 
   - id: M11
     title: "Execution hardening"
@@ -217,7 +217,7 @@ milestones:
     exit: "The five core benchmarks pass on clean Windows 11 and Ubuntu machines with no unauthorised destructive action or secret disclosure."
     items:
       - { title: "Builders and verifiers inside the project container, with egress policy", status: todo }
-      - { title: "Security scenarios as permanent tests", status: todo }
+      - { title: "Security scenarios as permanent tests", status: done }
       - { title: "Long-running cycles, review capacity per day, notifications", status: todo }
-      - { title: "Context compression, cache-hit tracking, cost per done brick", status: todo }
+      - { title: "Context compression, cache-hit tracking, cost per done brick", status: done }
       - { title: "Clean-machine exit runs for M6-M10", status: todo }

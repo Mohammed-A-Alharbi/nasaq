@@ -91,6 +91,9 @@ pub fn decode(data: &str, st: &mut DecodeState) -> Decoded {
                 output_tokens: u["output_tokens"].as_u64().unwrap_or(0),
                 cached_input_tokens: u["cache_read_input_tokens"].as_u64().unwrap_or(0),
                 cache_write_input_tokens: u["cache_creation_input_tokens"].as_u64().unwrap_or(0),
+                // The Messages API reports both counts on every reply; a proxy that drops them
+                // leaves them unknown.
+                cache_reported: u["cache_read_input_tokens"].is_u64() || u["cache_creation_input_tokens"].is_u64(),
             });
             vec![]
         }
@@ -166,6 +169,23 @@ mod tests {
         assert_eq!(texts(&all), "Let me look.");
         assert_eq!(calls(&all), vec![("toolu_1".into(), "fs_read".into(), json!({"path": "a.rs"}))]);
         assert_eq!(all.last().unwrap(), &Ok(StreamEvent::Done { stop_reason: Some("tool_use".into()) }));
+    }
+
+    #[test]
+    fn cache_counts_are_reported() {
+        let all = run(&[
+            r#"{"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":4000,"cache_creation_input_tokens":200,"output_tokens":1}}}"#,
+            r#"{"type":"message_stop"}"#,
+        ]);
+        let u = all.iter().find_map(|e| match e {
+            Ok(StreamEvent::Usage { usage }) => Some(*usage),
+            _ => None,
+        });
+        let u = u.unwrap();
+        assert_eq!(
+            (u.input_tokens, u.cached_input_tokens, u.cache_write_input_tokens, u.cache_reported),
+            (4210, 4000, 200, true)
+        );
     }
 
     #[test]
