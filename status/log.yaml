@@ -1,6 +1,34 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "Bench port test no longer races other tests"
+    branch: fix/bench-open-ports-race
+    areas: [xtask, status]
+    summary: >-
+      open_ports_finds_a_listening_server_and_nothing_else freed a port and expected it closed, but a
+      parallel test could take it first (it failed once on Linux CI). It now tries up to five freed
+      ports and needs one to read as closed.
+  - date: 2026-12-23
+    title: "The PR title check accepts Dependabot's titles"
+    branch: ci/pr-title-dependabot
+    areas: [ci, status]
+    summary: >-
+      Dependabot writes "chore(deps): Bump x from a to b" with a capital B and can't be told otherwise, so
+      every Dependabot PR failed pr-title. The summary pattern now allows a leading "Bump " and still
+      rejects other capitalised summaries.
+  - date: 2026-12-23
+    title: "Repository recreated without the hub and the landing page"
+    branch: ci/gitleaks-history
+    areas: [ci, status]
+    summary: >-
+      github.com/Mohammed-A-Alharbi/nasaq was recreated from the rewritten history (ADR 0030): main and
+      v0.2.0 pushed, v0.2.0 published again with the same archives, merge settings, labels, Actions
+      permissions and Dependabot restored, and secret scanning, push protection and private vulnerability
+      reporting turned on. The first push scanned the whole history, and gitleaks flagged the fake AWS
+      key in the verifier's old secret-scan tests (crates/nasaq-mudaqqiq/src/secrets.rs, removed later
+      together with its allowlist entry); the path is allowlisted again. The owner re-applied the
+      ruleset the same day (A59 resolved).
+  - date: 2026-12-23
     title: "NASAQ Hub and the landing page leave this repository and its history"
     branch: chore/move-hub-site-out
     areas: [repo, ci, xtask, docs, status]

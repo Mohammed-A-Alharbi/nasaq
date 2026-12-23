@@ -28,7 +28,6 @@ Updated 2026-12-23. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A46** Run the real-container tests on this machine once there is disk space (Action, Low priority)
 - **A57** The pipeline still loses whole runs to its reviewer, and costs about 10x the plain agent (Risk, Medium priority)
 - **A58** Run the M11 exit run on a fresh Windows 11 and a fresh Ubuntu machine (Action, High priority)
-- **A59** Re-apply the main ruleset on the recreated repository (Action, High priority)
 
 ## F Foundations
 
