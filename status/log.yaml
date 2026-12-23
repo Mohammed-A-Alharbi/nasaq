@@ -1,6 +1,14 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "The PR title check accepts Dependabot's titles"
+    branch: ci/pr-title-dependabot
+    areas: [ci, status]
+    summary: >-
+      Dependabot writes "chore(deps): Bump x from a to b" with a capital B and can't be told otherwise, so
+      every Dependabot PR failed pr-title. The summary pattern now allows a leading "Bump " and still
+      rejects other capitalised summaries.
+  - date: 2026-12-23
     title: "Repository recreated without the hub and the landing page"
     branch: ci/gitleaks-history
     areas: [ci, status]
