@@ -698,3 +698,19 @@ items:
       person take a blocked unit whose checks all pass, or delivering a blocked unit's verified work
       for the person to judge. Time (about 5x) and cost (10-13x) are planning, a clean-checkout
       verification and a review per unit, on a reviewer priced 10x the builder.
+  - id: A58
+    kind: action
+    priority: high
+    status: open
+    title: "Run the M11 exit run on a fresh Windows 11 and a fresh Ubuntu machine"
+    detail: >-
+      The last M11 item. On each machine (a new VM is fine): clone the repository, then
+      `powershell -ExecutionPolicy Bypass -File scripts\exit-run.ps1` on Windows or
+      `scripts/exit-run.sh` on Ubuntu (`-DryRun` / `--dry-run` first: it costs nothing). It checks the
+      prerequisites and says what to install, installs NASAQ, asks once for a model key through
+      `nasaq provider add` if none is connected, and takes the b07 fixture from intake through G1-G4 to
+      a local merge with a $1.00 cap, approving the gates for you and logging each one. A builder may
+      ask before a command: y + Enter allows it once. Send back the two result files it prints
+      (no keys or personal paths in them). `-Benchmarks` / `--benchmarks` adds the five core
+      benchmarks (b01-b05, about $1, needs Anthropic). docs/process/exit-runs.md has the details and
+      fresh-VM tips (the Ubuntu keychain needs a desktop login or the headless keyring line).

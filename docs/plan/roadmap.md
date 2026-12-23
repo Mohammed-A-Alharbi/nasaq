@@ -27,6 +27,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A45** Check one real toast and one container build on this machine (Action, Low priority)
 - **A46** Run the real-container tests on this machine once there is disk space (Action, Low priority)
 - **A57** The pipeline still loses whole runs to its reviewer, and costs about 10x the plain agent (Risk, Medium priority)
+- **A58** Run the M11 exit run on a fresh Windows 11 and a fresh Ubuntu machine (Action, High priority)
 
 ## F Foundations
 
@@ -258,4 +259,4 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Security scenarios as permanent tests |  |
 | ✅ done | Long-running cycles, review capacity per day, notifications |  |
 | ✅ done | Context compression, cache-hit tracking, cost per done brick |  |
-| ⚪ to do | Clean-machine exit runs for M6-M10 |  |
+| 🟡 in progress | Clean-machine exit runs for M6-M10 | The script is ready: scripts/exit-run.ps1 and exit-run.sh take a bench fixture from install to a delivered run with a real model and a $1 cap, and write a result file (docs/process/exit-runs.md); dry run passes on Windows. The runs on a fresh Windows 11 and Ubuntu machine are the owner's (A58) |

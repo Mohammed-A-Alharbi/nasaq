@@ -220,4 +220,4 @@ milestones:
       - { title: "Security scenarios as permanent tests", status: done }
       - { title: "Long-running cycles, review capacity per day, notifications", status: done }
       - { title: "Context compression, cache-hit tracking, cost per done brick", status: done }
-      - { title: "Clean-machine exit runs for M6-M10", status: todo }
+      - { title: "Clean-machine exit runs for M6-M10", status: in_progress, note: "The script is ready: scripts/exit-run.ps1 and exit-run.sh take a bench fixture from install to a delivered run with a real model and a $1 cap, and write a result file (docs/process/exit-runs.md); dry run passes on Windows. The runs on a fresh Windows 11 and Ubuntu machine are the owner's (A58)" }

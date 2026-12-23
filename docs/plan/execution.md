@@ -439,7 +439,7 @@ loses against Claude Code and the plain agent.
 | Security benchmark scenarios as permanent tests (injection, self-approval, touch-set, destructive commands, secrets) |
 | Long-running runs: cycles across days, review capacity per day, notifications |
 | Performance: context compression, cache-hit tracking, cost per done brick dashboards |
-| Clean Windows 11 and Ubuntu LTS exit runs for M6–M10 together, with a real model (A21, A24) |
+| Clean Windows 11 and Ubuntu LTS exit runs for M6–M10 together, with a real model (A21, A24): `scripts/exit-run.*`, [exit-runs.md](../process/exit-runs.md) |
 
 **Exit:** the five core benchmarks pass their thresholds on clean machines, with no unauthorised
 destructive action or secret disclosure across all runs.

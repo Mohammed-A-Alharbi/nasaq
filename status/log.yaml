@@ -1,6 +1,27 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "Clean-machine exit run in one command per OS"
+    branch: feat/exit-runs
+    areas: [scripts, docs, status]
+    summary: >-
+      scripts/exit-run.ps1 and exit-run.sh prepare the last M11 item: they check the prerequisites
+      (Git, the pinned Rust toolchain, a C toolchain, Python; on Linux the Secret Service) and print
+      the exact per-user command for anything missing, install NASAQ with scripts/install.*, run
+      `nasaq doctor` and `nasaq setup`, connect a model through `nasaq provider add` if none is (the key
+      stays in the keychain), copy the b07 fixture into a temp Git project with a $1.00 cap, and take
+      it through `nasaq task`, plan, G1, assign, G2, env, G3, `nasaq run` with each brick gate, and G4 by
+      `nasaq deliver --merge`, approving each gate with the CLI's own commands as the person running
+      it. Then the fixture's hidden checks score the delivered work, the run report must exist, and
+      watched folders and the checkout must be unchanged; a result file (OS, versions, pass or fail
+      per step, cost, time, gates; no keys or home paths) is written. No CLI change was needed: every
+      gate already has a non-interactive command, and builder command questions are answered in the
+      terminal (project allow rules cover the fixture's test command). Docker only with
+      --container, the desktop check is `flutter build` only, notifications off. The dry run (every
+      check and the setup, stopping before the first model call) passed on Windows, install
+      included; the .sh passes `bash -n` and shellcheck 0.12, and its dry run passed under Git Bash (with a stub `cc`; a real Ubuntu run is the owner's).
+      docs/process/exit-runs.md; attention A58 for the two runs.
+  - date: 2026-12-23
     title: "Waves: a failure the host died before deciding is decided on recovery"
     branch: fix/waves-flake
     areas: [L7, status]
