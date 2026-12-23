@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "Release PRs bump Cargo.lock too"
+    branch: ci/release-lockfile
+    areas: [ci, docs, status]
+    summary: >-
+      The 0.2.0 release PR failed CI because release-please bumped the workspace version in
+      Cargo.toml but not the workspace crates in Cargo.lock, and CI builds with --locked. The
+      release-please config now also updates Cargo.lock with a TOML path that selects the workspace
+      crates (no source) except xtask; tested against release-please 17.13.1's updater on the real
+      lock file (25 crates bumped, nothing else changed). releases.md notes that the release PR needs a
+      close and reopen to run its checks.
+  - date: 2026-12-23
     title: "Clean-machine exit run in one command per OS"
     branch: feat/exit-runs
     areas: [scripts, docs, status]

@@ -13,6 +13,9 @@
 
 1. Conventional Commit PR titles land on `main`.
 2. **release-please** keeps a release PR open with the next version and the generated `CHANGELOG.md`.
+   It bumps the workspace version in `Cargo.toml` and the workspace crates in `Cargo.lock` together
+   (`release-please-config.json`), so CI's `--locked` builds pass on the release PR. Its pushes use
+   the workflow token, which starts no CI: close and reopen the release PR to run the checks.
 3. The owner merges the release PR when ready. release-please tags `vX.Y.Z` and creates a GitHub Release.
 4. The `release` workflow builds the CLI on Windows and Linux and attaches:
    - `nasaq-vX.Y.Z-x86_64-pc-windows-msvc.zip`
