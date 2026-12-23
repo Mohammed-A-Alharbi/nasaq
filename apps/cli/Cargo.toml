@@ -51,6 +51,7 @@ anstream.workspace = true
 anstyle.workspace = true
 crossterm.workspace = true
 arboard.workspace = true
+png.workspace = true
 unicode-width.workspace = true
 unicode-bidi.workspace = true
 rpassword.workspace = true

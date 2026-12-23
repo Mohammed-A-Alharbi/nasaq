@@ -59,17 +59,25 @@ pub struct AppExec {
     slot: Arc<Slot>,
     /// Approvals are asked in the terminal (else they wait for `approve_build_step`).
     terminal: bool,
+    /// The run sounds (never the same one twice within 300 ms).
+    player: nasaq_platform::sound::Player,
 }
 
 impl AppExec {
     /// For the engine protocol: messages go to `sink`, approvals wait in `slot`.
     pub fn serve(http: &reqwest::Client, sink: Sink, slot: Arc<Slot>) -> Arc<Self> {
-        Arc::new(Self { http: http.clone(), sink, slot, terminal: false })
+        Arc::new(Self { http: http.clone(), sink, slot, terminal: false, player: Default::default() })
     }
 
     /// For a terminal command.
     pub fn terminal(http: &reqwest::Client, sink: Sink) -> Arc<Self> {
-        Arc::new(Self { http: http.clone(), sink, slot: Arc::new(Slot::default()), terminal: true })
+        Arc::new(Self {
+            http: http.clone(),
+            sink,
+            slot: Arc::new(Slot::default()),
+            terminal: true,
+            player: Default::default(),
+        })
     }
 }
 
@@ -243,6 +251,10 @@ impl ExecHost for AppExec {
             return "off".into();
         }
         nasaq_platform::notify::show(&notice.title, &notice.body).name().into()
+    }
+
+    fn sound(&self, root: &Path, name: &str) -> String {
+        crate::settings_api::play_sound(&self.player, root, name).name().into()
     }
 }
 

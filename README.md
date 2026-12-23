@@ -210,8 +210,8 @@ in the project.
 **Runs across days** — Runs live in the engine service (`nasaq serve --socket`), so closing a front end
 never stops one. A durable journal resumes a run after a crash or reboot without rebuilding finished
 bricks. Review minutes per day (`[review] minutes_per_day`) pace the bricks that need you; a run that
-used today's minutes waits for tomorrow. OS notifications tell you when a run needs you
-(`nasaq settings set notify …`).
+used today's minutes waits for tomorrow. OS notifications and gentle sounds tell you when a run needs
+you or is done (`nasaq settings set notify …`, `nasaq settings set sound off`).
 
 **Review and delivery** — Bricks that wait for you sit in a review queue with the diff, evidence pack
 and review minutes. At G4 you get a run report (first-pass yield, cost, review minutes against the

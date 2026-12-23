@@ -165,10 +165,32 @@ pub fn valid(value: &str) -> bool {
     matches!(v.as_str(), "on" | "off" | "all" | "none") || v.split(',').all(|k| KINDS.contains(&k.trim()))
 }
 
+/// The interface sound a run message calls for (brand/sounds/README.md): `approval_needed` when
+/// a brick or gate waits for the person, `run_complete` when the run is done or ready to deliver,
+/// `error` when it failed, `warning` for the budget and other pauses, `checkpoint` when a brick is
+/// merged (`brick_state` to `done`).
+pub fn sound_for(msg: &Value, notice: Option<&Notice>) -> Option<&'static str> {
+    if let Some(n) = notice {
+        return match n.kind.as_str() {
+            "gate" | "review" | "approval" => Some("approval_needed"),
+            "delivery" | "finished" => Some("run_complete"),
+            "failed" => Some("error"),
+            "budget" | "blocked" | "paused" => Some("warning"),
+            _ => None,
+        };
+    }
+    (msg["type"] == "brick_state" && msg["to"] == "done").then_some("checkpoint")
+}
+
 /// Sends `run_notice` (and an OS notification through `host`) for `msg` when it needs a person,
-/// recorded as `run.notice`; returns the `run_notice` message, if any.
+/// recorded as `run.notice`, and plays the sound it calls for through `host`; returns the
+/// `run_notice` message, if any.
 pub fn handle(host: &dyn ExecHost, root: &Path, msg: &Value) -> Option<Value> {
-    let n = from_message(msg)?;
+    let n = from_message(msg);
+    if let Some(name) = sound_for(msg, n.as_ref()) {
+        host.sound(root, name);
+    }
+    let n = n?;
     let os = host.notify(root, &n);
     let mut ev = NewEvent::new("run.notice")
         .payload(json!({ "id": n.id, "run": n.run, "brick": n.brick, "kind": n.kind, "os": os }));
@@ -243,6 +265,9 @@ impl ExecHost for Noticing {
     fn notify(&self, root: &Path, notice: &Notice) -> String {
         self.inner.notify(root, notice)
     }
+    fn sound(&self, root: &Path, name: &str) -> String {
+        self.inner.sound(root, name)
+    }
 }
 
 #[cfg(test)]
@@ -308,6 +333,31 @@ mod tests {
         let fd = from_message(&d("failed", "failed")).unwrap();
         let fr = from_message(&run("finished", json!({ "id": "R", "status": "failed" }))).unwrap();
         assert_eq!((fd.source.as_str(), fr.source.as_str()), ("delivery", "run"), "failed says what failed");
+    }
+
+    #[test]
+    fn the_run_host_plays_the_sound_a_message_calls_for() {
+        let host = crate::builder::guard_tests::Host::default();
+        let root = Path::new(".");
+        let msgs = [
+            json!({ "type": "brick_gate", "run": "R", "brick": "1.1.1.1", "gate": { "gate": "review", "status": "awaiting" } }),
+            json!({ "type": "build_step", "run": "R", "brick": "1.1.1.1", "step": { "kind": "approval", "tool": "shell_run" } }),
+            json!({ "type": "brick_state", "run": "R", "brick": "1.1.1.1", "from": "integrating", "to": "done" }),
+            json!({ "type": "run_budget", "run": "R", "threshold": "pause_80", "budget": {} }),
+            json!({ "type": "run", "change": "finished", "run": { "id": "R", "status": "done" } }),
+            json!({ "type": "run", "change": "finished", "run": { "id": "R", "status": "failed" } }),
+            json!({ "type": "delivery", "run": "R", "change": "opened", "delivery": { "status": "awaiting", "target": "main" } }),
+            json!({ "type": "brick_state", "run": "R", "brick": "1.1.1.2", "to": "verifying" }),
+        ];
+        for m in &msgs {
+            handle(&host, root, m);
+        }
+        assert_eq!(
+            *host.sounds.lock().unwrap(),
+            ["approval_needed", "approval_needed", "checkpoint", "warning", "run_complete", "error", "run_complete"],
+            "a quiet message plays nothing"
+        );
+        assert_eq!(host.emitted.lock().unwrap().len(), 0, "handle returns the notice; the caller sends it");
     }
 
     #[test]

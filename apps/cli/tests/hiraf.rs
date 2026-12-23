@@ -49,6 +49,7 @@ impl Env {
             .current_dir(self.project.path())
             .env("NASAQ_DATA", self.home.path().join("data"))
             .env("NASAQ_NOTIFY", "off")
+            .env("NASAQ_SOUND", "off")
             .env("NASAQ_CONFIG", self.home.path().join("config.json"))
             .env_remove("NASAQ_HIRAF");
         c

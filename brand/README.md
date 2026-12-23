@@ -17,6 +17,7 @@ Open `index.html` in a browser. It is the live brand guide: switch Arabic/Englis
 | `assets/app-icons/` | Windows, macOS, Linux, iOS, Android and web icon sizes |
 | `assets/headers/` | Social, GitHub and store banners in Arabic and English |
 | `fonts/` | IBM Plex Sans Arabic and IBM Plex Mono as WOFF2, with the OFL licence |
+| `sounds/` | 16 interface sounds (WAV) and when each plays |
 
 ## Use on a web page
 

@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-export NO_COLOR=1 NASAQ_NOTIFY=off
+export NO_COLOR=1 NASAQ_NOTIFY=off NASAQ_SOUND=off
 started=$(date +%s)
 stamp=$(date -u +%Y%m%d-%H%M%S)
 run_dir="${TMPDIR:-/tmp}/nasaq-exit-$stamp"

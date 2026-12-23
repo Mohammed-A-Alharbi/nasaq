@@ -663,6 +663,8 @@ pub(crate) mod guard_tests {
     pub(crate) struct Host {
         pub(crate) logs: Mutex<Vec<NewEvent>>,
         pub(crate) emitted: Mutex<Vec<Value>>,
+        /// The sounds asked for, in order (none plays).
+        pub(crate) sounds: Mutex<Vec<String>>,
     }
 
     impl ExecHost for Host {
@@ -696,6 +698,10 @@ pub(crate) mod guard_tests {
         ) -> BoxFuture<'a, Approval> {
             // The person says no.
             Box::pin(async { Approval::Deny { feedback: None } })
+        }
+        fn sound(&self, _root: &Path, name: &str) -> String {
+            self.sounds.lock().unwrap().push(name.to_string());
+            "off".into()
         }
     }
 

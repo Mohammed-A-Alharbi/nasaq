@@ -9,6 +9,9 @@
 #>
 param([string[]]$Parts = @('rust', 'desktop'))
 $ErrorActionPreference = 'Stop'
+# Tests never show a notification or play a sound.
+$env:NASAQ_NOTIFY = 'off'
+$env:NASAQ_SOUND = 'off'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 function Invoke-Step([string]$Name, [scriptblock]$Body) {
