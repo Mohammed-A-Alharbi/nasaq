@@ -1,6 +1,20 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "Desktop: sounds and attaching by path"
+    branch: feat/desktop-sounds-and-attach-by-path
+    areas: [desktop, L8, status]
+    summary: >-
+      The desktop asks its engine to play interaction sounds with {"cmd":"sound"} through one service
+      (lib/state/sounds.dart): app_open once, send, agent_done after a turn of 8 s or more,
+      approval_needed for a chat permission, accept/discard for permissions, gates and reviews, error,
+      key_connected, rewind and toggle_on/off; never the same sound within 300 ms, run sounds left to
+      the run host, and an older engine's error ignored. Settings shows the sound setting as a switch in
+      your defaults and per project. Text that names existing files (pasted, typed then Enter, or
+      inserted from the context menu; quoted, with PowerShell's & , file:// URLs, ~/, relative to the
+      project, one per line) attaches them as chips; *Attach a file by path* says when a file is missing,
+      a folder or over 200 MB. Dropped file:// URLs become paths.
+  - date: 2026-12-23
     title: "Sounds and attachments in the CLI"
     branch: feat/sounds-and-cli-attachments
     areas: [brand, L0, L7, L8, docs, ci, status]

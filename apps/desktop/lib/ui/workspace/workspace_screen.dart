@@ -134,6 +134,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         projectName: widget.project.name,
         projectPath: widget.project.path,
         connect: () => EngineProcess.start(resolveEngine(_settings?.enginePath), widget.project.path),
+        sounds: SoundsScope.maybeOf(context),
       );
   final composerFocus = FocusNode(debugLabel: 'composer');
   final draft = Draft();

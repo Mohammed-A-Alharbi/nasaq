@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'brand/nasaq_theme.dart';
 import 'state/settings.dart';
+import 'state/sounds.dart';
 import 'ui/projects/projects_screen.dart';
 
 /// Gives every screen the app settings.
@@ -12,10 +13,25 @@ class SettingsScope extends InheritedNotifier<AppSettings> {
   static AppSettings of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<SettingsScope>()!.notifier!;
 }
 
+/// Gives every screen the app's interaction sounds, shared by all its engines.
+class SoundsScope extends InheritedWidget {
+  const SoundsScope({super.key, required this.sounds, required super.child});
+  final Sounds sounds;
+
+  /// The app's sounds; null outside the app (some tests), where each session keeps its own.
+  static Sounds? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<SoundsScope>()?.sounds;
+
+  @override
+  bool updateShouldNotify(SoundsScope oldWidget) => sounds != oldWidget.sounds;
+}
+
 /// The NASAQ desktop app: Night by default, Arabic and English.
 class NasaqApp extends StatelessWidget {
-  const NasaqApp({super.key, required this.settings, this.home});
+  const NasaqApp({super.key, required this.settings, this.home, this.sounds});
   final AppSettings settings;
+
+  /// The interaction sounds every engine of the app plays (one `app_open`, one 300 ms rule).
+  final Sounds? sounds;
 
   /// Overrides the first screen (tests).
   final Widget? home;
@@ -42,6 +58,7 @@ class NasaqApp extends StatelessWidget {
               ThemeChoice.system => ThemeMode.system,
             },
             home: home ?? const ProjectsScreen(),
+            builder: sounds == null ? null : (context, child) => SoundsScope(sounds: sounds!, child: child!),
           ),
         );
       },

@@ -16,7 +16,7 @@ const planningModes = ['auto', 'lamha', 'mujaz', 'mufassal', 'shamil'];
 /// The `cloud` choices for sources, as in Capabilities → Privacy.
 const sourcesCloudChoices = ['never', 'ask', 'allow'];
 
-/// *New request*: the text, attachments (dropped on the workspace, pasted with Ctrl+V or picked,
+/// *New request*: the text, attachments (dropped on the workspace, pasted with Ctrl+V, picked or by path,
 /// the same way as the chat), and preferences: planning mode, clarifying questions, and whether
 /// sources may go to a cloud model (the project's setting unless changed). *Start intake* sends
 /// `submit_task` and shows the intake stage's progress until the engine answers with the request.
@@ -81,6 +81,8 @@ class _RequestComposerState extends State<RequestComposer> {
   Future<void> _start() async {
     if (!_canStart) return;
     final d = widget.draft;
+    // A typed path of a file attaches it; the request is written next.
+    if (attachTypedPaths(d, _c, session.projectPath)) return;
     final (task, _) = await session.intake.submit(
       d.compose(_c.text),
       paths: d.paths,
@@ -95,6 +97,11 @@ class _RequestComposerState extends State<RequestComposer> {
 
   Future<void> _pick() async {
     await pickInto(widget.draft);
+    _focus.requestFocus();
+  }
+
+  Future<void> _byPath() async {
+    await attachByPath(context, widget.draft, session.projectPath);
     _focus.requestFocus();
   }
 
@@ -127,6 +134,7 @@ class _RequestComposerState extends State<RequestComposer> {
               draft: widget.draft,
               box: _c,
               clipboard: _clip,
+              base: session.projectPath,
               child: TextField(
                 key: const ValueKey('request-text'),
                 controller: _c,
@@ -146,7 +154,10 @@ class _RequestComposerState extends State<RequestComposer> {
             ),
           ),
           const SizedBox(height: NasaqSpace.s2),
-          Row(
+          Wrap(
+            spacing: NasaqSpace.s1,
+            runSpacing: NasaqSpace.s1,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               TextButton.icon(
                 key: const ValueKey('request-attach'),
@@ -154,13 +165,15 @@ class _RequestComposerState extends State<RequestComposer> {
                 icon: NasaqIcon('link', size: 16, color: t.textMuted),
                 label: Text(s.attachFiles),
               ),
-              const SizedBox(width: NasaqSpace.s2),
-              Expanded(
-                child: Text(
-                  s.requestAttachKeys,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.text.bodySmall?.copyWith(color: t.textSubtle),
-                ),
+              TextButton.icon(
+                key: const ValueKey('request-attach-by-path'),
+                onPressed: busy ? null : _byPath,
+                icon: NasaqIcon('file', size: 16, color: t.textMuted),
+                label: Text(s.attachByPathShort),
+              ),
+              Padding(
+                padding: const EdgeInsetsDirectional.only(start: NasaqSpace.s1),
+                child: Text(s.requestAttachKeys, style: context.text.bodySmall?.copyWith(color: t.textSubtle)),
               ),
             ],
           ),

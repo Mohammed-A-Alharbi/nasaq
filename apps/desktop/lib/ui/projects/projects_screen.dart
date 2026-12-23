@@ -119,6 +119,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       _engine = link;
       _setup = setup;
     });
+    SoundsScope.maybeOf(context)?.appOpened(link);
     link.exited.then((_) {
       if (!mounted || _engine != link) return;
       setState(() {
@@ -179,7 +180,9 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
       EngineCommand.addProvider(key.trim(), provider: provider),
       timeout: const Duration(seconds: 60),
     );
-    return r is ErrorMessage ? r.message : null;
+    if (r is ErrorMessage) return r.message;
+    if (mounted) SoundsScope.maybeOf(context)?.play(link, 'key_connected');
+    return null;
   }
 
   Future<void> _connectProvider() async {

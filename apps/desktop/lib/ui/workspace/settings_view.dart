@@ -229,6 +229,8 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         );
       }
+      final sound = st['sound'];
+      if (sound != null) rows.add(_soundRow(context, sound));
       if (project && inherit != null) rows.add(_inheritRow(context, inherit));
     }
     return Column(
@@ -466,8 +468,90 @@ class _SettingsViewState extends State<SettingsView> {
               Switch(
                 key: const ValueKey('inherit-rules'),
                 value: inherits,
-                onChanged: _busy.contains(item.key) ? null : (on) => _set(item.key, on ? null : 'false'),
+                onChanged: _busy.contains(item.key)
+                    ? null
+                    : (on) {
+                        session.playSound(on ? 'toggle_on' : 'toggle_off');
+                        _set(item.key, on ? null : 'false');
+                      },
               ),
+            ],
+          ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: NasaqSpace.s2),
+              child: InlineCodeText(error, style: context.text.bodySmall?.copyWith(color: t.danger)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Flips the `sound` setting of this layer. Turning sounds off plays `toggle_off` before the
+  /// change, so it is still heard; turning them on plays `toggle_on` once they are on.
+  Future<void> _setSound(bool on) async {
+    if (!on) session.playSound('toggle_off');
+    await _set('sound', on ? 'on' : 'off');
+    if (on && mounted && !_errors.containsKey('sound')) session.playSound('toggle_on');
+  }
+
+  /// The `sound` setting as a switch: on or off in this layer; the project can keep its own value
+  /// (*Use default*), and your defaults can go back to the built-in one (on).
+  Widget _soundRow(BuildContext context, SettingItem item) {
+    final s = context.s;
+    final t = context.tokens;
+    final project = _scope == scopeProjectLayer;
+    final own = project && item.projectSets;
+    final defaultValue = SettingItem.text(item.defaultValue);
+    final value = (own ? SettingItem.text(item.projectValue) : defaultValue) ?? 'on';
+    final busy = _busy.contains(item.key);
+    final error = _errors[item.key] ?? item.error;
+    return Padding(
+      key: ValueKey('setting-${item.key}'),
+      padding: const EdgeInsets.symmetric(horizontal: NasaqSpace.s4, vertical: NasaqSpace.s3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(s.settingSound, style: context.text.titleSmall),
+                    const SizedBox(height: 2),
+                    InlineCodeText(s.settingSoundLead, style: context.text.bodySmall?.copyWith(color: t.textMuted)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: NasaqSpace.s3),
+              if (project && !own)
+                Text(s.inheritsLabel, style: context.text.bodySmall?.copyWith(color: t.textSubtle))
+              else if (own)
+                _Pill(s.scopeProject),
+              const SizedBox(width: NasaqSpace.s2),
+              Text(
+                s.soundValue(value),
+                style: context.text.labelLarge?.copyWith(color: project && !own ? t.textMuted : t.text),
+              ),
+              const SizedBox(width: NasaqSpace.s2),
+              if (busy)
+                const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              else ...[
+                if (own)
+                  TextButton(
+                    key: const ValueKey('use-default-sound'),
+                    onPressed: () => _set(item.key, null),
+                    child: Text(s.useDefault('')),
+                  ),
+                if (!project && defaultValue != null)
+                  TextButton(
+                    key: const ValueKey('clear-sound'),
+                    onPressed: () => _set(item.key, null),
+                    child: Text(s.useBuiltIn),
+                  ),
+              ],
+              Switch(key: const ValueKey('sound-switch'), value: value != 'off', onChanged: busy ? null : _setSound),
             ],
           ),
           if (error != null)

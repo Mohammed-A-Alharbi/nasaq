@@ -11,7 +11,8 @@ import 'attachments.dart';
 export 'attachments.dart' show AttachmentChip, ClipboardReader;
 
 /// Multi-line input: Enter sends, Shift+Enter adds a line. Attachments above the text (dropped,
-/// pasted or picked files, pasted images, long pasted text); Stop while busy; the token counter.
+/// pasted or picked files, files named by path, pasted images, long pasted text); Stop while
+/// busy; the token counter.
 class Composer extends StatefulWidget {
   const Composer({super.key, required this.session, required this.draft, required this.focusNode, this.clipboard});
   final WorkspaceSession session;
@@ -67,11 +68,18 @@ class _ComposerState extends State<Composer> {
     widget.focusNode.requestFocus();
   }
 
+  Future<void> _byPath() async {
+    await attachByPath(context, widget.draft, widget.session.projectPath);
+    widget.focusNode.requestFocus();
+  }
+
   bool get _canSend => _c.text.trim().isNotEmpty || !widget.draft.isEmpty;
 
   void _send() {
     if (!_canSend) return;
     final d = widget.draft;
+    // A typed path of a file attaches it; the message is written next.
+    if (attachTypedPaths(d, _c, widget.session.projectPath)) return;
     widget.session.sendText(d.compose(_c.text), paths: d.paths, blobs: d.blobs);
     _c.clear();
     d.clear();
@@ -111,6 +119,7 @@ class _ComposerState extends State<Composer> {
                 draft: widget.draft,
                 box: _c,
                 clipboard: _clip,
+                base: session.projectPath,
                 child: TextField(
                   controller: _c,
                   focusNode: widget.focusNode,
@@ -163,10 +172,17 @@ class _ComposerState extends State<Composer> {
                   onPressed: _pick,
                   icon: NasaqIcon('link', size: 18, color: t.textMuted),
                 );
+                final byPath = IconButton(
+                  key: const ValueKey('attach-by-path'),
+                  tooltip: s.attachByPath,
+                  onPressed: _byPath,
+                  icon: NasaqIcon('file', size: 18, color: t.textMuted),
+                );
                 if (narrow) {
                   return Row(
                     children: [
                       attach,
+                      byPath,
                       ?stop,
                       Expanded(
                         child: Tooltip(
@@ -180,6 +196,7 @@ class _ComposerState extends State<Composer> {
                 return Row(
                   children: [
                     attach,
+                    byPath,
                     const SizedBox(width: NasaqSpace.s1),
                     Expanded(
                       child: Text(
