@@ -28,5 +28,6 @@ jobs:
             chore
             revert
           requireScope: false
-          subjectPattern: ^(?![A-Z]).+$
+          # Lower-case summaries; Dependabot's fixed "Bump x from a to b" is the one exception.
+          subjectPattern: ^(?:Bump |(?![A-Z])).+$
           subjectPatternError: 'Start the summary with a lower-case letter, e.g. "feat(storage): add WAL migrations".'
