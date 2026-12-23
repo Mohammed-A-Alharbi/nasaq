@@ -1695,7 +1695,7 @@ dependencies = [
  "anstyle",
  "anyhow",
  "arboard",
- "base64 0.22.1",
+ "base64 0.23.1",
  "clap",
  "crossterm",
  "futures-util",
@@ -1784,7 +1784,7 @@ dependencies = [
 name = "nasaq-intake"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "ignore",
  "nasaq-domain",
@@ -1807,7 +1807,7 @@ dependencies = [
 name = "nasaq-mcp"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "nasaq-platform",
  "reqwest",
@@ -1836,7 +1836,7 @@ dependencies = [
 name = "nasaq-model-gateway"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "futures-util",
  "nasaq-domain",
  "nasaq-providers",
@@ -2046,7 +2046,7 @@ dependencies = [
 name = "nasaq-tools"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "dunce",
  "futures-util",
  "globset",
