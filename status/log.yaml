@@ -1,6 +1,14 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "The repository and the owner workspace live side by side in nasaq-dev"
+    branch: docs/nasaq-dev-folder
+    areas: [docs, status]
+    summary: >-
+      Owner decision: this repository and nasaq-workspace (hub and landing page) sit together in
+      C:\Users\mo\Desktop\DEV\nasaq-dev. CLAUDE.md and ADR 0030 name the new place; the workspace finds
+      this repository as the nasaq folder beside it (NASAQ_REPO still wins).
+  - date: 2026-12-23
     title: "Bench port test no longer races other tests"
     branch: fix/bench-open-ports-race
     areas: [xtask, status]

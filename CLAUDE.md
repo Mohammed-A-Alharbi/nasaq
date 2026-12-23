@@ -8,7 +8,8 @@
   and summarise what the owner needs to look at.
 - Push and open PRs only when the owner asks. Never merge, approve or change rulesets.
 - NASAQ Hub and the landing page live outside this repository, in the owner's private workspace
-  (`C:\Users\mo\Desktop\nasaq`, `apps/hub` and `apps/site`; ADR 0030). The hub saves notes and answers to
+  (`nasaq-workspace`, next to this repository in `C:\Users\mo\Desktop\DEV\nasaq-dev`;
+  `apps/hub` and `apps/site`; ADR 0030). The hub saves notes and answers to
   its `apps/hub/data/notes.json` and `replies.json`: read them at the start of a task as input and
   reflect decisions in `status/attention.yaml`. Its `status.json` comes from
   `cargo xtask status --hub-json <path>`. Never add the hub or the site back to this repository.
