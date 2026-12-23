@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0](https://github.com/Mohammed-A-Alharbi/nasaq/compare/v0.2.0...v0.3.0) (2026-12-23)
+
+
+### Features
+
+* **cli:** sounds and attachments in the terminal session ([#13](https://github.com/Mohammed-A-Alharbi/nasaq/issues/13)) ([1448c40](https://github.com/Mohammed-A-Alharbi/nasaq/commit/1448c404ef68d0a8536807e2af4249e78b5c3d51))
+* **desktop:** play interaction sounds and attach files by path ([#12](https://github.com/Mohammed-A-Alharbi/nasaq/issues/12)) ([7ef1fd0](https://github.com/Mohammed-A-Alharbi/nasaq/commit/7ef1fd0b73887693554369c066e65d3f25345e93))
+
+
+### Fixes
+
+* **xtask:** keep the bench port test from racing parallel tests ([#9](https://github.com/Mohammed-A-Alharbi/nasaq/issues/9)) ([01c37cd](https://github.com/Mohammed-A-Alharbi/nasaq/commit/01c37cd69f9c39e66a042d1a6760ef9784a78601))
+
+
+### Documentation
+
+* place the repository and the owner workspace side by side in nasaq-dev ([#11](https://github.com/Mohammed-A-Alharbi/nasaq/issues/11)) ([606bcbd](https://github.com/Mohammed-A-Alharbi/nasaq/commit/606bcbd596584148fac7c347d12c589f820cc015))
+
 ## [0.2.0](https://github.com/Mohammed-A-Alharbi/nasaq/compare/v0.1.0...v0.2.0) (2026-12-23)
 
 
