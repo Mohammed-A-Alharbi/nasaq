@@ -54,6 +54,10 @@ pub struct Config {
     /// separated by commas (ADR 0028); a project's `[defaults] notify` wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<String>,
+    /// Interface sounds (brand/sounds/), for every project: `on` (unset) or `off`; a project's
+    /// `[defaults] sound` wins, and `NASAQ_SOUND=off` turns them off for one process.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
 }
 
 fn schema_version() -> u32 {

@@ -76,7 +76,7 @@ clap = { version = "4", features = ["derive", "env"] }
 anstream = "1"
 anstyle = "1"
 crossterm = "0.29"
-arboard = { version = "3", default-features = false }
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 unicode-width = "0.2"
 unicode-bidi = "0.3"
 # Linux: Secret Service over pure-Rust D-Bus (persists across reboots; no libdbus needed).
@@ -91,5 +91,6 @@ ignore = "0.4"
 dunce = "1"
 tempfile = "3"
 base64 = "0.23"
+png = "0.18"
 # SQLite compiled in, so nothing has to be installed on Windows or Linux.
 rusqlite = { version = "0.44", features = ["bundled"] }

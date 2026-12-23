@@ -3,6 +3,8 @@
 #   scripts/check.sh            everything
 #   scripts/check.sh rust       only some parts: rust, desktop
 set -euo pipefail
+# Tests never show a notification or play a sound.
+export NASAQ_NOTIFY=off NASAQ_SOUND=off
 root="$(cd "$(dirname "$0")/.." && pwd)"
 parts=("$@"); [[ ${#parts[@]} -eq 0 ]] && parts=(rust desktop)
 has() { local p; for p in "${parts[@]}"; do [[ $p == "$1" ]] && return 0; done; return 1; }

@@ -80,6 +80,7 @@ impl Env {
             .current_dir(dir)
             .env("NASAQ_DATA", self.home.path().join("data"))
             .env("NASAQ_NOTIFY", "off")
+            .env("NASAQ_SOUND", "off")
             .env("NASAQ_CONFIG", self.home.path().join("config.json"))
             .output()
             .expect("run nasaq");
@@ -190,6 +191,7 @@ fn front_ends_list_set_and_run_roles_through_the_engine() {
         .arg(dir.path())
         .env("NASAQ_DATA", env.home.path().join("data"))
         .env("NASAQ_NOTIFY", "off")
+        .env("NASAQ_SOUND", "off")
         .env("NASAQ_CONFIG", env.home.path().join("config.json"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -320,6 +322,7 @@ fn stage_list_shows_every_stage_built() {
         .current_dir(project.path())
         .env("NASAQ_DATA", home.path().join("data"))
         .env("NASAQ_NOTIFY", "off")
+        .env("NASAQ_SOUND", "off")
         .env("NASAQ_CONFIG", home.path().join("config.json"))
         .stdin(std::process::Stdio::null())
         .output()

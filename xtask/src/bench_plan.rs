@@ -102,6 +102,7 @@ fn nasaq(o: &Opts, dir: &Path, data: &Path, args: &[&str]) -> Result<Value, Stri
         .args(args)
         .current_dir(dir)
         .env("NASAQ_DATA", data)
+        .envs(crate::bench::NASAQ_ENV)
         .output()
         .map_err(|e| format!("{}: {e}", o.program.display()))?;
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -117,6 +118,7 @@ fn spend(o: &Opts, dir: &Path, data: &Path) -> (u64, u64, f64, u32) {
         .args(["events", "-n", "2000", "--json"])
         .current_dir(dir)
         .env("NASAQ_DATA", data)
+        .envs(crate::bench::NASAQ_ENV)
         .output();
     let (mut i, mut out_t, mut cost, mut calls) = (0, 0, 0.0, 0);
     if let Ok(out) = out {

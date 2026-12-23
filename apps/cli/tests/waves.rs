@@ -210,6 +210,7 @@ impl Engine {
         cmd.args(["serve", "--stdio", "-C"]).arg(project);
         cmd.env("NASAQ_DATA", home.join("data"))
             .env("NASAQ_NOTIFY", "off")
+            .env("NASAQ_SOUND", "off")
             .env("NASAQ_CONFIG", home.join("config.json"))
             .env("NASAQ_HIRAF", home.join("hiraf"))
             .env("NASAQ_SOCKET", socket)
@@ -1011,6 +1012,7 @@ fn a_run_waits_for_the_next_day_and_the_service_resumes_it() {
     let svc_env = |c: &mut Command| {
         c.env("NASAQ_DATA", home.path().join("data"))
             .env("NASAQ_NOTIFY", "off")
+            .env("NASAQ_SOUND", "off")
             .env("NASAQ_CONFIG", home.path().join("config.json"))
             .env("NASAQ_HIRAF", home.path().join("hiraf"))
             .env("NASAQ_SOCKET", &socket)

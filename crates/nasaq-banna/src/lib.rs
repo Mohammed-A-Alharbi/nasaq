@@ -179,6 +179,12 @@ pub trait ExecHost: Send + Sync {
     fn notify(&self, _root: &Path, _notice: &notice::Notice) -> String {
         "off".into()
     }
+
+    /// Plays interface sound `name` (`nasaq_platform::sound::NAMES`) when the person's `sound`
+    /// setting allows it; returns what happened: `played`, `off` or `unavailable`. Never waits.
+    fn sound(&self, _root: &Path, _name: &str) -> String {
+        "off".into()
+    }
 }
 
 /// `<data>/worktrees/<project-key>/`: where a project's brick worktrees live.

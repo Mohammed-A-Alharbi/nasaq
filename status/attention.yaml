@@ -729,3 +729,15 @@ items:
     resolution: >-
       Applied by the owner on 2026-12-23 from the saved copy (ruleset 30312612); its name, target,
       enforcement, conditions, rules and bypass list match the old ruleset exactly.
+
+  - id: A60
+    kind: review
+    priority: low
+    status: open
+    title: "Listen to the sounds and drop a file on the terminal session"
+    detail: >-
+      Sounds and attachment chips are tested by code, but nobody has heard them or dropped a real file
+      yet. In a session (`nasaq`): hear app_open, send, approval_needed, accept and discard; drop a file
+      on the terminal and paste a screenshot with Ctrl+V, check the chip line and Backspace; try `/sound`.
+      On Linux, check that pw-play or paplay is found. Turn sounds off any time with
+      `nasaq settings set sound off`.

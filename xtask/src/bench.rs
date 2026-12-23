@@ -297,9 +297,9 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Environment every `nasaq` process the harness starts gets: no OS notifications (the harness
-/// answers the engine's asks itself, and nothing should pop up on the desktop during a run).
-pub const NASAQ_ENV: [(&str, &str); 1] = [("NASAQ_NOTIFY", "off")];
+/// Environment every `nasaq` process the harness starts gets: no OS notifications and no sounds
+/// (the harness answers the engine's asks itself, and nothing should pop up or play during a run).
+pub const NASAQ_ENV: [(&str, &str); 2] = [("NASAQ_NOTIFY", "off"), ("NASAQ_SOUND", "off")];
 
 /// A `nasaq` command with [`NASAQ_ENV`] set.
 pub fn nasaq_std(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -1140,6 +1140,7 @@ mod tests {
         assert_eq!(notify(&nasaq_tokio("nasaq")).as_deref(), Some("off"), "the pipeline's engine");
         let std = nasaq_std("nasaq");
         assert!(std.get_envs().any(|(k, v)| k == "NASAQ_NOTIFY" && v.is_some_and(|v| v == "off")));
+        assert!(std.get_envs().any(|(k, v)| k == "NASAQ_SOUND" && v.is_some_and(|v| v == "off")), "no sounds either");
     }
 
     #[test]

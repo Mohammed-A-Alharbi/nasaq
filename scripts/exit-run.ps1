@@ -57,6 +57,7 @@ $ErrorActionPreference = 'Continue'
 $OutputEncoding = [System.Text.Encoding]::UTF8
 $env:NO_COLOR = '1'
 $env:NASAQ_NOTIFY = 'off'
+$env:NASAQ_SOUND = 'off'
 
 $started = Get-Date
 $stamp = $started.ToUniversalTime().ToString('yyyyMMdd-HHmmss')
