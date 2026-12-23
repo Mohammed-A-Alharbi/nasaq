@@ -1,6 +1,14 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "Bench port test no longer races other tests"
+    branch: fix/bench-open-ports-race
+    areas: [xtask, status]
+    summary: >-
+      open_ports_finds_a_listening_server_and_nothing_else freed a port and expected it closed, but a
+      parallel test could take it first (it failed once on Linux CI). It now tries up to five freed
+      ports and needs one to read as closed.
+  - date: 2026-12-23
     title: "The PR title check accepts Dependabot's titles"
     branch: ci/pr-title-dependabot
     areas: [ci, status]
