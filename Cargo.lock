@@ -1717,7 +1717,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-agent-runtime"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "nasaq-domain",
@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-assign"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "nasaq-domain",
@@ -1756,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-banna"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "jsonschema",
@@ -1788,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1840,7 +1840,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-domain"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1848,7 +1848,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-events"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nasaq-domain",
  "nasaq-storage",
@@ -1860,7 +1860,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-existing"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "nasaq-assign",
@@ -1882,7 +1882,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-intake"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -1905,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -1920,7 +1920,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-mimar"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "globset",
  "nasaq-storage",
@@ -1934,7 +1934,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-model-gateway"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -1949,7 +1949,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-muassis"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "nasaq-assign",
@@ -1975,7 +1975,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-mudaqqiq"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nasaq-domain",
  "nasaq-mimar",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-munassiq"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "nasaq-assign",
@@ -2017,7 +2017,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-pipeline"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "nasaq-domain",
@@ -2032,7 +2032,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-planner"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "nasaq-domain",
@@ -2052,7 +2052,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-platform"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dirs",
  "futures-util",
@@ -2067,7 +2067,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-policy"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "globset",
  "nasaq-domain",
@@ -2080,7 +2080,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-projects"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nasaq-storage",
  "serde",
@@ -2092,7 +2092,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-providers"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nasaq-domain",
  "nasaq-platform",
@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-roles"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jsonschema",
  "nasaq-domain",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-secrets"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "keyring",
  "serde",
@@ -2135,7 +2135,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-storage"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -2144,7 +2144,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-tools"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "dunce",
@@ -2167,7 +2167,7 @@ dependencies = [
 
 [[package]]
 name = "nasaq-warsha"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "nasaq-platform",
  "nasaq-storage",
