@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the same checks as CI on this machine (NASAQ.md §4.4, docs/process/ci.md).
 #   scripts/check.sh            everything
-#   scripts/check.sh rust site  only some parts: rust, hub, site, desktop
+#   scripts/check.sh rust       only some parts: rust, desktop
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-parts=("$@"); [[ ${#parts[@]} -eq 0 ]] && parts=(rust hub site desktop)
+parts=("$@"); [[ ${#parts[@]} -eq 0 ]] && parts=(rust desktop)
 has() { local p; for p in "${parts[@]}"; do [[ $p == "$1" ]] && return 0; done; return 1; }
 step() { printf '\n== %s\n' "$1"; }
 
@@ -14,13 +14,6 @@ if has rust; then
   step "rust: clippy";  cargo clippy --workspace --all-targets --locked -- -D warnings
   step "rust: test";    cargo test --workspace --locked
   step "rust: xtask";   cargo xtask check
-fi
-if has hub; then
-  step "hub: test";     (cd apps/hub && npm test)
-fi
-if has site; then
-  step "site: test and build"
-  (cd apps/site && { [[ -d node_modules ]] || npm ci --no-fund --no-audit; } && npm test && npm run build)
 fi
 if has desktop; then
   if command -v flutter >/dev/null; then

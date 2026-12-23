@@ -14,7 +14,7 @@ Each kind of information lives in exactly one place. Everything else links to it
 | Execution after M7: Al-Munassiq, Al-Banna, Al-Mudaqqiq | [`docs/plan/execution.md`](docs/plan/execution.md) | Milestones M8–M11 |
 | The MIMAR delivery method (plan format, bricks, validator rules) | [`docs/plan/mimar.md`](docs/plan/mimar.md) | Read by Al-Mukhattit; implemented in `nasaq-mimar` |
 | Long-term platform design | [`docs/plan/architecture.md`](docs/plan/architecture.md) | `pipeline.md` wins on conflict |
-| Progress, owner attention items, work log | [`status/*.yaml`](status/) | Generates `docs/plan/roadmap.md` and the hub data |
+| Progress, owner attention items, work log | [`status/*.yaml`](status/) | Generates `docs/plan/roadmap.md` (and, on request, the owner hub's data) |
 | Visual identity: colours, type, icons, logo | [`brand/`](brand/) (`DESIGN-GUIDE.md`, `tokens.json`) | Apps copy or import from here |
 | Why a decision was made | [`docs/adr/`](docs/adr/) | One file per decision |
 | Git, PRs, releases, CI | [`docs/process/`](docs/process/) | `ci.md` lists every job |
@@ -28,8 +28,6 @@ Each kind of information lives in exactly one place. Everything else links to it
 
 ```text
 apps/cli/            nasaq terminal app (L8): run `nasaq` in any folder
-apps/hub/            NASAQ Hub: owner workspace, plain HTML/CSS/JS + JSON data (data/)
-apps/site/           landing page: React + Vite, Arabic/English, Night/Day (ADR 0013)
 apps/desktop/        Flutter desktop app (UI only) over the same engine via `nasaq serve --stdio`
 crates/<name>/       Rust crates, one layer each (layers.toml)
 providers/           model provider manifests
@@ -69,7 +67,7 @@ L2 warsha/wasla · L1 providers · L0 kernel
 1. **Start from the roadmap.** Pick an item in `status/roadmap.yaml`. If it isn't there, add it first.
 2. **Branch** from up-to-date `main`: `<type>/<short-topic>`, for example `feat/storage-sqlite`. Never commit to `main` directly.
 3. **Small commits** in [Conventional Commits](https://www.conventionalcommits.org) form: `feat(storage): add WAL migrations`.
-4. **Keep the tree green:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo xtask check`. For the hub: `npm test` in `apps/hub`.
+4. **Keep the tree green:** `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo xtask check`.
 5. **Update what the change affects, in the same PR:**
    - `status/roadmap.yaml` item status, plus a `status/log.yaml` entry; then `cargo xtask status`.
    - `status/attention.yaml` when something now needs the owner (a decision, an action, a risk).
@@ -90,10 +88,10 @@ Details: [`docs/process/git-workflow.md`](docs/process/git-workflow.md).
 | `platform-cfg` | `cfg(windows)`, `cfg(unix)` and `target_os` appear only in `nasaq-platform` (exceptions listed with a reason) |
 | `crate-metadata` | Each crate has a description and inherits workspace version and edition |
 | `brand-tokens` | Every colour in `brand/tokens.json` is in both the CSS and the Flutter theme |
-| `status-generated` | `docs/plan/roadmap.md` and the hub data match `status/*.yaml` |
+| `status-generated` | `docs/plan/roadmap.md` matches `status/*.yaml` |
 
 Also in CI ([`docs/process/ci.md`](docs/process/ci.md)): formatting, clippy with warnings as errors, tests
-on Windows and Linux, the hub and landing page tests, the desktop app's analyze and tests, the PR title
+on Windows and Linux, the desktop app's analyze and tests, the PR title
 format and a secrets scan. `scripts/check.ps1` / `check.sh` run the same checks locally.
 
 ## 6. Code rules

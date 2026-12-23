@@ -2,11 +2,11 @@
 
 # NASAQ roadmap
 
-Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit `status/roadmap.yaml`, not this file.
+Updated 2026-12-23. Build order follows [`pipeline.md`](pipeline.md) §16. Edit `status/roadmap.yaml`, not this file.
 
 | Milestone | Layer | Progress |
 |---|---|---|
-| [F Foundations](#f-foundations) | repo | 10/13 |
+| [F Foundations](#f-foundations) | repo | 11/13 |
 | [M0 Kernel](#m0-kernel) | L0 | 21/21 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 10/11 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
@@ -28,6 +28,7 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A46** Run the real-container tests on this machine once there is disk space (Action, Low priority)
 - **A57** The pipeline still loses whole runs to its reviewer, and costs about 10x the plain agent (Risk, Medium priority)
 - **A58** Run the M11 exit run on a fresh Windows 11 and a fresh Ubuntu machine (Action, High priority)
+- **A59** Re-apply the main ruleset on the recreated repository (Action, High priority)
 
 ## F Foundations
 
@@ -40,9 +41,9 @@ Updated 2026-12-21. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Project rules (NASAQ.md) and enforced checks (cargo xtask check) |  |
 | ✅ done | Brand system 1.0 imported into brand/ |  |
 | ✅ done | CI: fmt, clippy, tests on Windows + Linux; hub tests; PR title check | Green on PRs #1-#5 |
-| 🟡 in progress | Releases: release-please + CLI archives for Windows and Linux | Release PR #6 (0.2.0) is open; archives are built when it merges |
-| ✅ done | Owner hub app (apps/hub) | Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007) |
-| ✅ done | Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit | Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10) |
+| ✅ done | Releases: release-please + CLI archives for Windows and Linux | v0.2.0 published 2026-12-23 with Windows and Linux archives and checksums |
+| ✅ done | Owner hub app | Plain HTML/CSS/JS (ADR 0007); moved to the owner's private workspace repository (ADR 0030) |
+| ✅ done | Landing page: React + Vite, Arabic/English, Night/Day, brand kit (moved out, ADR 0030) | Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10) |
 | ✅ done | Landing page: six-step onboarding, a card per feature, model-agnostic message, benchmark results | Commands checked against apps/cli/README.md and benchmark numbers against benchmarks.md §6 by tests; not hosted yet (A10) |
 | ✅ done | Landing page: animated diagrams of how NASAQ is built and what happens to a task | System map (device, outside, privacy, keychain) and a step player for Istilam to G2; Coming for Al-Muassis, building and the isolation container (M6); checked against status/roadmap.yaml by tests |
 | ✅ done | GitHub repository, labels and merge settings | github.com/Mohammed-A-Alharbi/nasaq (private) |

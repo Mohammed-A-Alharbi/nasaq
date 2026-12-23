@@ -15,8 +15,6 @@ Linux alike. Workflows live in `.github/workflows/`.
 | Job | Machines | Checks |
 |---|---|---|
 | `rust` | Windows, Linux | fmt (Linux), clippy `-D warnings`, `cargo test --workspace`, `cargo xtask check` |
-| `hub` | Linux | `npm test` in `apps/hub` |
-| `site` | Linux | `npm ci`, `npm test` (type check, Thmanyah font guard, tests), `npm run build` |
 | `desktop` | Windows, Linux | format and brand-theme check (Linux), `flutter analyze`, `flutter test`; the release build only on `main` |
 | `secrets` | Linux | gitleaks over the PR's commits |
 | `ci-ok` | Linux | Passes when every job above passed or was skipped; the check the `main` ruleset requires |

@@ -1,11 +1,11 @@
-//! `cargo xtask status`: status/*.yaml -> docs/plan/roadmap.md and the hub's data.
+//! `cargo xtask status`: status/*.yaml -> docs/plan/roadmap.md, and on request the owner hub's data
+//! (`--hub-json <path>`; the hub lives outside this repository).
 
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 pub const ROADMAP_MD: &str = "docs/plan/roadmap.md";
-pub const HUB_JSON: &str = "apps/hub/data/status.json";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -220,23 +220,31 @@ fn anchor(m: &Milestone) -> String {
         .collect()
 }
 
-/// Write outputs, or (when `check`) report which are stale.
+/// Write the roadmap, or (when `check`) report it if stale.
 pub fn sync(root: &Path, check: bool) -> Result<Vec<String>, String> {
     let out = generate(root)?;
-    let mut stale = Vec::new();
-    for (rel, content) in [(ROADMAP_MD, &out.roadmap_md), (HUB_JSON, &out.hub_json)] {
-        let path = root.join(rel);
-        let current = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
-        if current != *content {
-            if check {
-                stale.push(rel.to_string());
-            } else {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                std::fs::write(&path, content).map_err(|e| e.to_string())?;
-            }
-        }
+    let path = root.join(ROADMAP_MD);
+    let current = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+    if current == out.roadmap_md {
+        return Ok(Vec::new());
     }
-    Ok(stale)
+    if check {
+        return Ok(vec![ROADMAP_MD.to_string()]);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, &out.roadmap_md).map_err(|e| e.to_string())?;
+    Ok(Vec::new())
+}
+
+/// Write the hub's status data to `path`, outside the repository.
+pub fn write_hub_json(root: &Path, path: &Path) -> Result<(), String> {
+    let out = generate(root)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, &out.hub_json).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
 }

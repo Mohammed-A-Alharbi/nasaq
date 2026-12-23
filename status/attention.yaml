@@ -714,3 +714,15 @@ items:
       (no keys or personal paths in them). `-Benchmarks` / `--benchmarks` adds the five core
       benchmarks (b01-b05, about $1, needs Anthropic). docs/process/exit-runs.md has the details and
       fresh-VM tips (the Ubuntu keychain needs a desktop login or the headless keyring line).
+  - id: A59
+    kind: action
+    priority: high
+    status: open
+    title: "Re-apply the main ruleset on the recreated repository"
+    detail: >-
+      The repository was recreated on 2026-12-23 without NASAQ Hub and the landing page in its history
+      (ADR 0030), which removed its ruleset. The saved copy is
+      C:\Users\mo\Documents\nasaq-backup\ruleset-main.json (PR required, ci-ok and pr-title, squash only,
+      linear history, no force-push or deletion, no bypass). Re-apply it with
+      `gh api -X POST repos/Mohammed-A-Alharbi/nasaq/rulesets --input C:\Users\mo\Documents\nasaq-backup\ruleset-main.json`
+      or under Settings > Rules. Agents never change rulesets.

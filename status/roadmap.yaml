@@ -1,7 +1,7 @@
 # Source of truth for progress. Edit this file, then run `cargo xtask status`
-# to regenerate docs/plan/roadmap.md and the owner hub data. CI fails if they are stale.
+# to regenerate docs/plan/roadmap.md (CI fails if it is stale); `--hub-json <path>` also writes the owner hub's data.
 # Item status: done | in_progress | todo | blocked
-updated: 2026-12-21
+updated: 2026-12-23
 milestones:
   - id: F
     title: Foundations
@@ -13,9 +13,9 @@ milestones:
       - { title: "Project rules (NASAQ.md) and enforced checks (cargo xtask check)", status: done }
       - { title: "Brand system 1.0 imported into brand/", status: done }
       - { title: "CI: fmt, clippy, tests on Windows + Linux; hub tests; PR title check", status: done, note: "Green on PRs #1-#5" }
-      - { title: "Releases: release-please + CLI archives for Windows and Linux", status: in_progress, note: "Release PR #6 (0.2.0) is open; archives are built when it merges" }
-      - { title: "Owner hub app (apps/hub)", status: done, note: "Plain HTML/CSS/JS; notes and answers saved to apps/hub/data/*.json (ADR 0007)" }
-      - { title: "Landing page (apps/site): React + Vite, Arabic/English, Night/Day, brand kit", status: done, note: "Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10)" }
+      - { title: "Releases: release-please + CLI archives for Windows and Linux", status: done, note: "v0.2.0 published 2026-12-23 with Windows and Linux archives and checksums" }
+      - { title: "Owner hub app", status: done, note: "Plain HTML/CSS/JS (ADR 0007); moved to the owner's private workspace repository (ADR 0030)" }
+      - { title: "Landing page: React + Vite, Arabic/English, Night/Day, brand kit (moved out, ADR 0030)", status: done, note: "Thmanyah for local preview only, guarded by check-fonts (ADR 0013); not hosted yet (A10)" }
       - { title: "Landing page: six-step onboarding, a card per feature, model-agnostic message, benchmark results", status: done, note: "Commands checked against apps/cli/README.md and benchmark numbers against benchmarks.md §6 by tests; not hosted yet (A10)" }
       - { title: "Landing page: animated diagrams of how NASAQ is built and what happens to a task", status: done, note: "System map (device, outside, privacy, keychain) and a step player for Istilam to G2; Coming for Al-Muassis, building and the isolation container (M6); checked against status/roadmap.yaml by tests" }
       - { title: "GitHub repository, labels and merge settings", status: done, note: "github.com/Mohammed-A-Alharbi/nasaq (private)" }

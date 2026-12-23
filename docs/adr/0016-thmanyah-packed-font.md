@@ -1,6 +1,6 @@
 # 0016 · Thmanyah on the landing page, packed
 
-Status: **accepted** · 2026-12-21 · Updates the font part of [0013](0013-landing-page.md)
+Status: **accepted** · 2026-12-21 · Updates the font part of [0013](0013-landing-page.md) · moved out of this repository by [ADR 0030](0030-hub-and-site-in-a-private-workspace.md)
 
 ## Context
 The owner wants Thmanyah on the landing page, "scattered" the way their other project (Ghiras, its

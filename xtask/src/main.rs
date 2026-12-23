@@ -61,16 +61,38 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("check") | None => run_checks(),
-        Some("status") => match status::sync(&workspace_root(), false) {
-            Ok(_) => {
-                println!("wrote {} and {}", status::ROADMAP_MD, status::HUB_JSON);
-                ExitCode::SUCCESS
+        Some("status") => {
+            let root = workspace_root();
+            let hub = match args.get(1).map(String::as_str) {
+                Some("--hub-json") => match args.get(2) {
+                    Some(p) => Some(std::path::PathBuf::from(p)),
+                    None => {
+                        eprintln!("status: --hub-json needs a path");
+                        return ExitCode::FAILURE;
+                    }
+                },
+                Some(other) => {
+                    eprintln!("status: unknown argument {other} (try --hub-json <path>)");
+                    return ExitCode::FAILURE;
+                }
+                None => None,
+            };
+            let done = status::sync(&root, false).and_then(|_| match &hub {
+                Some(p) => status::write_hub_json(&root, p)
+                    .map(|()| println!("wrote {} and {}", status::ROADMAP_MD, p.display())),
+                None => {
+                    println!("wrote {}", status::ROADMAP_MD);
+                    Ok(())
+                }
+            });
+            match done {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("status: {e}");
+                    ExitCode::FAILURE
+                }
             }
-            Err(e) => {
-                eprintln!("status: {e}");
-                ExitCode::FAILURE
-            }
-        },
+        }
         Some("bench") => bench::main(&workspace_root(), &args[1..]),
         Some(other) => {
             eprintln!("unknown task `{other}`. Available: check, status, bench");

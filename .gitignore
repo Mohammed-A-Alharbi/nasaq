@@ -10,7 +10,3 @@
 .claude/worktrees/
 /dist
 __pycache__/
-
-# The owner's hub notes and answers stay on their computer (A9; the repo is public).
-apps/hub/data/notes.json
-apps/hub/data/replies.json

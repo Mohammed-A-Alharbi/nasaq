@@ -5,9 +5,9 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\check.ps1
 .EXAMPLE
-  .\scripts\check.ps1 rust site     # only some parts: rust, hub, site, desktop
+  .\scripts\check.ps1 rust          # only some parts: rust, desktop
 #>
-param([string[]]$Parts = @('rust', 'hub', 'site', 'desktop'))
+param([string[]]$Parts = @('rust', 'desktop'))
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
@@ -24,17 +24,6 @@ try {
         Invoke-Step 'rust: clippy' { cargo clippy --workspace --all-targets --locked -- -D warnings }
         Invoke-Step 'rust: test' { cargo test --workspace --locked }
         Invoke-Step 'rust: xtask' { cargo xtask check }
-    }
-    if ($Parts -contains 'hub') {
-        Push-Location apps\hub; try { Invoke-Step 'hub: test' { npm test } } finally { Pop-Location }
-    }
-    if ($Parts -contains 'site') {
-        Push-Location apps\site
-        try {
-            if (-not (Test-Path node_modules)) { Invoke-Step 'site: install' { npm ci --no-fund --no-audit } }
-            Invoke-Step 'site: test' { npm test }
-            Invoke-Step 'site: build' { npm run build }
-        } finally { Pop-Location }
     }
     if ($Parts -contains 'desktop') {
         if (Get-Command flutter -ErrorAction SilentlyContinue) {

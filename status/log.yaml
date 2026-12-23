@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "NASAQ Hub and the landing page leave this repository and its history"
+    branch: chore/move-hub-site-out
+    areas: [repo, ci, xtask, docs, status]
+    summary: >-
+      Owner decision: apps/hub and apps/site, with scripts/hub.* and site.*, move to the owner's private
+      workspace repository (C:\Users\mo\Desktop\nasaq, with their own history) and are removed from every
+      commit here; the GitHub repository is recreated from the rewritten history (ADR 0030). CI loses the
+      hub and site jobs; scripts/check.* run rust and desktop. `cargo xtask status` writes only
+      docs/plan/roadmap.md, and `--hub-json <path>` writes the hub's status data outside the repository.
+      The full original history is kept as a local mirror backup. A59: re-apply the ruleset.
+  - date: 2026-12-23
     title: "Release PRs bump Cargo.lock too"
     branch: ci/release-lockfile
     areas: [ci, docs, status]

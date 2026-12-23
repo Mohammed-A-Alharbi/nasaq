@@ -11,7 +11,6 @@ The rules are in [NASAQ.md](NASAQ.md). This page is the short version of the dai
    cargo clippy --workspace --all-targets -- -D warnings
    cargo test --workspace
    cargo xtask status && cargo xtask check
-   (cd apps/hub && npm test)             # if you touched the hub
    ```
 5. Update `status/` (roadmap item, log entry, attention items) and any docs the change affects.
 6. Push and open a PR with a Conventional Commit title. Fill in the template.

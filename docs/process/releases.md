@@ -53,7 +53,5 @@ Nothing is released by pushing a tag by hand.
 
 ## Owner hub
 
-`apps/hub` is not released. It runs locally with `scripts/hub.ps1` / `scripts/hub.sh` (ADR 0004,
-ADR 0007), saving notes into `apps/hub/data/`. Its files can be served by any static host as a read-only
-view (notes then stay in that browser). **The hub shows internal plans, so put access control in front of
-any hosted copy** (for example Cloudflare Access) or keep it local.
+NASAQ Hub and the landing page are not part of this repository or its releases. They live in the
+owner's private workspace repository (ADR 0030).

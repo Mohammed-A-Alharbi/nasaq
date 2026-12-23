@@ -1,6 +1,6 @@
 # ADR 0013 — Landing page: a React + Vite app, with Thmanyah only for local preview
 
-**Status:** accepted · 2026-12-20
+**Status:** accepted · 2026-12-20 · moved out of this repository by [ADR 0030](0030-hub-and-site-in-a-private-workspace.md)
 
 ## Context
 

@@ -87,13 +87,13 @@ Your branch moves only at G4. Each gate waits for you unless a policy you set le
 
 ## Install
 
-NASAQ is installed from source for now (release archives are set up but not published yet).
+Windows and Linux downloads are on the [Releases](https://github.com/Mohammed-A-Alharbi/nasaq/releases) page; the steps below build from source.
 
 **You need:** Windows or Linux (macOS later), [Rust](https://rustup.rs) (the toolchain is pinned in
 `rust-toolchain.toml` and installed by rustup), Git, and an API key from one provider or a local model
 (Ollama, LM Studio). On Linux the keychain needs a Secret Service, such as GNOME Keyring or KWallet,
 running in your session. The desktop app also needs [Flutter](https://docs.flutter.dev/get-started)
-with desktop support; NASAQ Hub needs Node.js.
+with desktop support.
 
 **Windows** (PowerShell):
 
@@ -159,7 +159,7 @@ nasaq deliver --pr              # G4: a pull request with the report (or --merge
 `nasaq flow "…"` does intake to environment in one go and stops at each gate that waits for you. The
 full walkthrough: [apps/cli/README.md](apps/cli/README.md#build-a-plan-end-to-end).
 
-### Desktop app and NASAQ Hub
+### Desktop app
 
 The desktop app ([apps/desktop](apps/desktop/README.md)) draws the same engine over
 `nasaq serve --stdio`: projects, chat, files, the Board, plans, runs, the review queue and delivery,
@@ -174,9 +174,6 @@ powershell -ExecutionPolicy Bypass -File scripts\package.ps1            # or one
 cd apps/desktop && flutter pub get && flutter run -d linux              # Linux
 scripts/package.sh                                                      # or one folder + tarball in dist/
 ```
-
-NASAQ Hub ([apps/hub](apps/hub/README.md)) is the maintainer's local workspace for progress, open
-decisions, notes and docs: `scripts\hub.ps1` (Windows) or `scripts/hub.sh` (Linux).
 
 ## Features
 
@@ -267,7 +264,6 @@ it ([layers.toml](layers.toml)).
 
 ```text
 apps/cli/        the nasaq terminal app and engine        apps/desktop/  Flutter desktop app (UI only)
-apps/hub/        NASAQ Hub, the maintainer workspace      apps/site/     landing page (React + Vite)
 crates/          Rust crates, one layer each              providers/     model provider manifests
 hiraf/           built-in skills                          bench/         benchmark fixtures and results
 brand/           tokens, icons, logos, fonts              docs/          plans, ADRs, process

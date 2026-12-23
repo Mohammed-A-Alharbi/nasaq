@@ -31,8 +31,6 @@ jobs:
       pull-requests: read
     outputs:
       rust: ${{ github.event_name != 'pull_request' || steps.f.outputs.rust }}
-      hub: ${{ github.event_name != 'pull_request' || steps.f.outputs.hub }}
-      site: ${{ github.event_name != 'pull_request' || steps.f.outputs.site }}
       desktop: ${{ github.event_name != 'pull_request' || steps.f.outputs.desktop }}
     steps:
       - uses: actions/checkout@v7
@@ -53,21 +51,10 @@ jobs:
               - 'brand/tokens.json'
               - 'brand/css/**'
               - 'brand/flutter/**'
-              - 'apps/hub/data/**'
               - 'layers.toml'
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
-              - '.github/workflows/ci.yml'
-            hub:
-              - 'apps/hub/**'
-              - 'brand/css/**'
-              - '.github/workflows/ci.yml'
-            site:
-              - 'apps/site/**'
-              - 'apps/cli/README.md'
-              - 'docs/plan/benchmarks.md'
-              - 'brand/**'
               - '.github/workflows/ci.yml'
             desktop:
               - 'apps/desktop/**'
@@ -99,38 +86,6 @@ jobs:
         run: cargo test --workspace --locked
       - name: Repository rules (cargo xtask check)
         run: cargo xtask check
-
-  hub:
-    needs: changes
-    if: needs.changes.outputs.hub == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: apps/hub/.nvmrc
-      # Plain HTML/CSS/JS with no packages: nothing to install or build (ADR 0007).
-      - run: npm test
-        working-directory: apps/hub
-
-  site:
-    needs: changes
-    if: needs.changes.outputs.site == 'true'
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/site
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: apps/site/package-lock.json
-      - run: npm ci --no-fund --no-audit
-      # Type check, font guard (no Thmanyah file or packed copy, ADR 0016) and tests.
-      - run: npm test
-      - run: npm run build
 
   desktop:
     name: desktop (${{ matrix.os }})
@@ -184,7 +139,7 @@ jobs:
   # skipped because its files did not change, and fails otherwise (docs/process/ci.md).
   ci-ok:
     if: always()
-    needs: [changes, rust, hub, site, desktop, secrets]
+    needs: [changes, rust, desktop, secrets]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs passed or were skipped

@@ -1,6 +1,6 @@
 # ADR 0004 — Run NASAQ Hub locally; add a `scripts/` folder
 
-**Status:** accepted · 2026-12-20
+**Status:** accepted · 2026-12-20 · the hub part is superseded by [ADR 0030](0030-hub-and-site-in-a-private-workspace.md)
 
 ## Context
 ADR 0003 left hosting open (attention item A7). The owner chose not to host the hub for now and asked

@@ -1,6 +1,6 @@
 # ADR 0007 — NASAQ Hub as plain HTML/CSS/JS with JSON data files
 
-**Status:** accepted · 2026-12-20 · supersedes [ADR 0003](0003-owner-hub.md)
+**Status:** accepted · 2026-12-20 · supersedes [ADR 0003](0003-owner-hub.md) · moved out of this repository by [ADR 0030](0030-hub-and-site-in-a-private-workspace.md)
 
 ## Context
 The first hub (ADR 0003) was an Expo app. The owner's notes and answers lived in one browser's storage
