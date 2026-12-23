@@ -79,6 +79,24 @@ handling and rendering (highlighting, Markdown, PDF pages).
     `.nasaq/local/attachments/` (never committed) and lists them for the agent, which reads them with
     its tools and skills on the model you chose. Sent messages show their files as chips, and long
     messages are folded.
+  - **Attach by path**: text that is nothing but paths of existing files attaches those files instead
+    of going in the box: pasted (Ctrl+V or the context menu), or typed and then Enter (or *Start
+    intake*). A path may be absolute, inside the project, `~/…`, quoted (`"C:\a b.png"`, `'…'`),
+    after PowerShell's `& `, or a `file://` URL (percent-encoded, as Linux file managers copy them);
+    several paths go one per line. Other text stays text. The file button next to *Attach files*
+    opens *Attach a file by path*: type or paste a path, Enter attaches it, or a line says the file
+    is missing, a folder or over 200 MB. Files outside the project go to the engine as `{"path"}`,
+    like dropped ones. Both composers (chat and *New request*) work the same way.
+  - **Sounds**: the app asks its engine to play short sounds with `{"cmd":"sound","name":…}`
+    (`lib/state/sounds.dart`): `app_open` once when the first engine is ready, `send` for a message
+    or a request, `agent_done` when a reply that took 8 s or more finishes, `approval_needed` for a
+    permission prompt in the chat, `accept` / `discard` when you allow or deny one or decide a gate or
+    a review, `error` when a turn fails, `key_connected` when a key is added, `rewind` when a saved
+    conversation is reopened, and `toggle_on` / `toggle_off` for the switches in Settings. Run sounds
+    (gates, the 80 % budget pause, a merged brick, a run's end) come from the run host, so the app
+    never plays them. The same sound doesn't play twice within 300 ms; an engine without the command
+    stays silent. *Sounds* in Settings is a switch, in your defaults and per project; the engine
+    honours it and `NASAQ_SOUND=off`.
   - **Sidebars**: both are resized by dragging their edge (double-click resets); widths and whether
     each is open are remembered.
   - **Board** (Al-Lawha, first form): the pipeline stages from `list_stages` as nodes on a pan-and-zoom

@@ -117,6 +117,20 @@ class S {
   // Attachments
   String get attachFiles => _('Attach files', 'إرفاق ملفات');
   String get removeAttachment => _('Remove', 'إزالة');
+  String get attachByPath => _('Attach a file by path', 'إرفاق ملف بمساره');
+  String get attachByPathShort => _('Attach by path', 'إرفاق بالمسار');
+  String get attachFile => _('Attach file', 'إرفاق الملف');
+  String get attachPathLead => _(
+    'A full path, a path inside this project, ~/… or a file:// link. Quotes and a leading & are fine.',
+    'مسار كامل، أو مسار داخل هذا المشروع، أو مسار يبدأ بـ ~/ أو رابط file://. لا بأس بعلامات الاقتباس وبـ & في أوله.',
+  );
+  String get attachPathHint => _('Type or paste a path, then press Enter', 'اكتب مسارًا أو الصقه ثم اضغط Enter');
+  String get pathEmpty => _('Type the path of a file.', 'اكتب مسار ملف.');
+  String get pathMissing => _('There is no file at this path.', 'لا يوجد ملف في هذا المسار.');
+  String get pathFolder =>
+      _('This is a folder. Attach the files in it instead.', 'هذا مجلد. أرفق الملفات التي فيه بدلًا منه.');
+  String pathTooLarge(String size) =>
+      _('This file is $size. Files can be up to 200 MB.', 'حجم هذا الملف $size، والحد 200 MB للملف.');
   String get pastedText => _('Pasted text', 'نص ملصوق');
   String moreLines(int n) => _('+$n lines', '+$n سطرًا');
   String get dropFiles => _('Drop files to attach them', 'أفلت الملفات لإرفاقها');
@@ -3280,6 +3294,14 @@ class S {
     ),
     _ => '',
   };
+  // The sound setting
+  String get settingSound => _('Sounds', 'الأصوات');
+  String get settingSoundLead => _(
+    'A short sound when you send, when a long reply or a run finishes, and when something needs you. `NASAQ_SOUND=off` in an engine\'s environment turns them off for that engine.',
+    'صوت قصير حين ترسل، وحين ينتهي رد طويل أو تشغيل، وحين يحتاجك شيء. و`NASAQ_SOUND=off` في بيئة محرك يطفئها لذلك المحرك.',
+  );
+  String soundValue(String? v) => v == 'off' ? _('Off', 'مطفأة') : _('On', 'مفعّلة');
+
   // The notify setting
   String get settingNotify => _('Desktop notifications', 'إشعارات سطح المكتب');
   String get settingNotifyLead => _(

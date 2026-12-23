@@ -1836,11 +1836,15 @@ final class ErrorMessage extends EngineMessage {
   final String message;
 }
 
-/// A message type this app doesn't know yet.
+/// A message type this app doesn't know yet (such as the reply to `sound`); its `req` still
+/// answers the request that sent it.
 final class UnknownMessage extends EngineMessage {
   const UnknownMessage(this.type, this.raw);
   final String type;
   final Map<String, dynamic> raw;
+
+  @override
+  String? get req => raw['req'] is String ? raw['req'] as String : null;
 }
 
 /// How to answer an approval.
@@ -2144,6 +2148,10 @@ final class EngineCommand {
 
   /// Stop the running request.
   factory EngineCommand.stop() => const EngineCommand('stop');
+
+  /// Play the interaction sound [name] → a reply saying `played`, `off` or `unavailable`; it
+  /// honours the `sound` setting and `NASAQ_SOUND=off`. An older engine answers `error`.
+  factory EngineCommand.sound(String name) => EngineCommand('sound', {'name': name});
 
   /// Answer an approval; [feedback] only goes with [ApprovalDecision.deny].
   factory EngineCommand.approve(String id, ApprovalDecision decision, {String? feedback}) => EngineCommand('approve', {

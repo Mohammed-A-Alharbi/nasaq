@@ -362,6 +362,15 @@ class FakeLink implements EngineLink {
   /// Whether `get_settings` lists `notify` (M11); an older engine doesn't.
   bool notifySetting = true;
 
+  /// Whether the engine knows `sound` (the setting and the command); an older engine doesn't.
+  bool soundSupported = true;
+
+  /// The sounds `sound` was asked to play, in order.
+  List<String> get sounds => [
+    for (final c in sent)
+      if (c.cmd == 'sound') c.fields['name'] as String,
+  ];
+
   /// Each provider's default model; the last listed one otherwise.
   final providerDefaults = <String, String>{};
 
@@ -1252,6 +1261,15 @@ class FakeLink implements EngineLink {
           'to': binding,
         });
         return EngineMessage.fromJson({'type': 'ok', 'req': req, 'from': from});
+      case 'sound':
+        if (!soundSupported) return ErrorMessage(req: req, code: 'unknown_command', message: 'unknown command');
+        final on = (projectSettings['sound'] ?? defaultSettings['sound'] ?? 'on') != 'off';
+        return EngineMessage.fromJson({
+          'type': 'sound',
+          'req': req,
+          'name': f['name'],
+          'result': on ? 'played' : 'off',
+        });
       case 'run_role':
         final def = fakeRoleDefs.where((d) => d['id'] == f['role']).firstOrNull;
         if (def == null) return ErrorMessage(req: req, message: 'no role named `${f['role']}`');
@@ -1366,6 +1384,14 @@ class FakeLink implements EngineLink {
             'os': execution.os,
             'os_reason': execution.osReason,
           },
+        if (soundSupported)
+          {
+            'key': 'sound',
+            'default': defaultSettings['sound'],
+            'project': projectSettings['sound'],
+            'effective': projectSettings['sound'] ?? defaultSettings['sound'] ?? 'on',
+            'choices': ['on', 'off'],
+          },
         for (final k in ({
           ...capabilityDefaults.keys,
           ...capabilityProject.keys,
@@ -1416,6 +1442,13 @@ class FakeLink implements EngineLink {
         from = m['notify'];
         m['notify'] = v;
         execution.notify = projectSettings['notify'] ?? defaultSettings['notify'] ?? 'on';
+      case ('sound', _) when soundSupported:
+        if (v != null && v != 'on' && v != 'off') {
+          return ErrorMessage(req: req, message: '`sound` is on or off, not `$v`');
+        }
+        final m = scope == 'default' ? defaultSettings : projectSettings;
+        from = m['sound'];
+        m['sound'] = v;
       case ('budget_cap', _):
         final n = v == null ? null : double.tryParse(v.replaceFirst(r'$', ''));
         if (v != null && (n == null || n < 0)) {

@@ -45,8 +45,10 @@ class Draft extends ChangeNotifier {
   static bool isLong(String text) =>
       text.length > longChars || '\n'.allMatches(text.trimRight()).length + 1 > longLines;
 
+  /// Adds files on disk; a `file://` URL (as some Linux file managers hand over) becomes its path.
   void addPaths(Iterable<String> paths) {
-    for (final p in paths) {
+    for (final raw in paths) {
+      final p = _fromUrl(raw);
       if (p.isEmpty || parts.any((x) => x is FilePart && x.path == p)) continue;
       int? size;
       try {
@@ -93,6 +95,15 @@ class Draft extends ChangeNotifier {
   List<String> get paths => [for (final p in parts.whereType<FilePart>()) p.path];
 
   Map<String, List<int>> get blobs => {for (final p in parts.whereType<BlobPart>()) p.name: p.data};
+
+  static String _fromUrl(String p) {
+    if (!p.toLowerCase().startsWith('file:')) return p;
+    try {
+      return Uri.parse(p).toFilePath(windows: Platform.isWindows);
+    } on Object {
+      return p;
+    }
+  }
 
   static String _stamp() {
     final n = DateTime.now();

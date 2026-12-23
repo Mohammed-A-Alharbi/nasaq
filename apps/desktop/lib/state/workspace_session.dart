@@ -15,6 +15,7 @@ import 'history_model.dart';
 import 'notifications_model.dart';
 import 'plan_model.dart';
 import 'setup_model.dart';
+import 'sounds.dart';
 
 /// Where the engine process is.
 enum EngineStatus { starting, running, exited }
@@ -157,10 +158,14 @@ final class NoticeAlert extends WorkspaceAlert {
 
 /// One open project: its engine, conversation and lists. Messages go through [apply].
 class WorkspaceSession extends ChangeNotifier {
-  WorkspaceSession({required this.projectName, required this.projectPath, required this._connect});
+  WorkspaceSession({required this.projectName, required this.projectPath, required this._connect, Sounds? sounds})
+    : sounds = sounds ?? Sounds();
 
   final String projectName, projectPath;
   final EngineConnector _connect;
+
+  /// The interaction sounds, shared by the app's sessions (one `app_open`, one 300 ms rule).
+  final Sounds sounds;
 
   EngineLink? _link;
   StreamSubscription<EngineMessage>? _sub;
@@ -426,12 +431,15 @@ class WorkspaceSession extends ChangeNotifier {
     apply(m);
     switch (m) {
       case ReadyMessage():
+        sounds.appOpened(_link);
         refreshConversations();
         if (items.isNotEmpty && wasConversation != null) _link?.send(EngineCommand.resume(wasConversation));
         if (_wantLive) _goLive();
       case ApprovalMessage():
+        playSound('approval_needed');
         _alert(ApprovalAlert(m.tool, m.subject));
       case RequestFinished():
+        playSound(soundForFinished(m));
         refreshConversations();
         _alert(RequestAlert(m.outcome, m.error));
       case StageFinished():
@@ -762,7 +770,9 @@ class WorkspaceSession extends ChangeNotifier {
     final t = text.trim();
     if ((t.isEmpty && paths.isEmpty && blobs.isEmpty) || _link == null) return;
     if (busy) queued.add(t);
-    _link!.send(EngineCommand.send(t, paths: paths, blobs: blobs));
+    final c = EngineCommand.send(t, paths: paths, blobs: blobs);
+    playSound(soundForCommand(c));
+    _link!.send(c);
     _notify();
   }
 
@@ -774,7 +784,9 @@ class WorkspaceSession extends ChangeNotifier {
     if (!item.pending) return;
     item.decision = decision;
     item.feedback = feedback;
-    _link?.send(EngineCommand.approve(item.id, decision, feedback: feedback));
+    final c = EngineCommand.approve(item.id, decision, feedback: feedback);
+    playSound(soundForCommand(c));
+    _link?.send(c);
     _notify();
   }
 
@@ -810,6 +822,7 @@ class WorkspaceSession extends ChangeNotifier {
 
   void resume(String id) {
     inputTokens = outputTokens = 0;
+    playSound('rewind');
     _link?.send(EngineCommand.resume(id));
   }
 
@@ -819,9 +832,15 @@ class WorkspaceSession extends ChangeNotifier {
 
   void refreshRules() => _link?.send(EngineCommand.listRules());
 
-  /// Sends [c] and completes with its reply, or an error when the engine isn't running.
-  Future<EngineMessage> _request(EngineCommand c, Duration timeout) async =>
-      await _link?.request(c, timeout: timeout) ?? const ErrorMessage(message: 'The engine is not running.');
+  /// Asks this engine to play the interaction sound [name] (see [Sounds]); null plays nothing.
+  void playSound(String? name) => sounds.play(_link, name);
+
+  /// Sends [c] and completes with its reply, or an error when the engine isn't running. A gate,
+  /// review or request the person decides or sends plays its sound as it goes.
+  Future<EngineMessage> _request(EngineCommand c, Duration timeout) async {
+    playSound(soundForCommand(c));
+    return await _link?.request(c, timeout: timeout) ?? const ErrorMessage(message: 'The engine is not running.');
+  }
 
   /// Sends [c] and completes with its reply of type [T], or with the error.
   Future<(T?, String?)> _ask<T extends EngineMessage>(
@@ -1191,6 +1210,7 @@ class WorkspaceSession extends ChangeNotifier {
   Future<String?> addProvider(String key, {String? provider}) async {
     final err = await _command(EngineCommand.addProvider(key.trim(), provider: provider), toast: false);
     if (err == null) {
+      playSound('key_connected');
       connected = true;
       refreshProviders();
       setup.refreshIfShown();
