@@ -11,7 +11,7 @@ repository, including its history.
 
 ## Decision
 - Both apps, and `scripts/hub.*` and `scripts/site.*`, live in the owner's private workspace repository
-  (locally `C:\Users\mo\Desktop\nasaq`), which keeps their history and a copy of `brand/`.
+  (locally `nasaq-workspace`, beside this repository in `C:\Users\mo\Desktop\DEV\nasaq-dev`), which keeps their history and a copy of `brand/`.
 - This repository's history is rewritten without them, and the GitHub repository is recreated from it,
   because merged pull requests keep the old commits reachable otherwise. Releases v0.1.0 and v0.2.0 are
   published again with the same archives. The full original history is kept as a private local backup.
