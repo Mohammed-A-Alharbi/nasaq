@@ -1157,7 +1157,15 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         assert_eq!(open_ports(&[port]), vec![port]);
         drop(listener);
-        assert!(open_ports(&[port]).is_empty());
+        // Tests run in parallel, and another one can take a freed port before the check: try a
+        // few freed ports, and one of them must read as closed.
+        let closed = (0..5).any(|_| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let p = l.local_addr().unwrap().port();
+            drop(l);
+            open_ports(&[p]).is_empty()
+        });
+        assert!(closed, "every freed port still answered");
         assert!(open_ports(&[]).is_empty());
     }
 
