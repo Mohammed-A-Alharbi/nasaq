@@ -113,7 +113,8 @@ any terminal; the bottom of the window is redrawn in place.
 | ↑ ↓ | Move between lines; at the top or bottom, message history |
 | Shift+arrows, Ctrl+A | Select text |
 | Ctrl+C | Copy: the selection, else the line, else the last answer |
-| Ctrl+V | Paste |
+| Ctrl+V | Paste: copied files and a copied picture attach (see [Attaching files](#attaching-files)); text pastes as text |
+| Backspace at the start of the input | Remove the last attached file |
 | Ctrl+S, Esc | Stop NASAQ while it works |
 | Ctrl+Q | Quit |
 | Shift+Tab | Change permission mode |
@@ -127,6 +128,41 @@ system clipboard, or the terminal's own clipboard (OSC 52) over SSH.
 
 With piped input, or `--output-format json|stream-json`, NASAQ uses plain lines instead.
 
+### Attaching files
+
+A file goes with your next message as a chip above the input (`▣ shot.png · 120.4 KB`):
+
+- **Drop it on the terminal, or paste its path.** Terminals paste a dropped file as its path; NASAQ
+  takes it when the whole paste is paths to existing files: quoted (`"C:\My Shots\a.png"`, `'…'`),
+  with PowerShell's `& ` in front, as `file://` URLs, with `\ ` for spaces, `~/…`, or several at
+  once (spaces or new lines between). Anything else, such as a path that doesn't exist or a folder,
+  stays text.
+- **Type `@path`** in the message: relative to the project, absolute or `~/…` (`@"my notes.md"` for
+  spaces). It becomes a chip when you type the space after it, or when you send.
+- **Ctrl+V** with files copied in Explorer, Files or Dolphin attaches them; with a copied picture (a
+  screenshot) and no text, it attaches `pasted-image-1.png`, `-2`, …; with text, it pastes the text
+  (office apps copy a picture of the text too, and that should paste as text).
+- **Backspace** at the start of the input removes the last chip. Files over 200 MB, folders and
+  unreadable files are refused with a one-line notice.
+
+On send, a file inside the project is referred to where it is and one from elsewhere is copied into
+`.nasaq/local/attachments/` (kept out of git), exactly as `nasaq serve` does; the message ends with an
+`<attachments>` block, and the agent reads the files with its tools and skills (pictures through the
+image skill, PDFs through the document skills). From the command line: `nasaq -p "what's wrong
+here?" -a shot.png` or `nasaq "explain this" -a report.pdf -a notes.md`.
+
+### Sounds
+
+NASAQ plays gentle interface sounds (brand/sounds/) with what the OS has: Windows' own player, or
+`pw-play`, `paplay` or `aplay` on Linux (none installed: no sound). In a session: a chime when it
+opens (or `rewind` when it resumes a conversation), `send` when you send, `agent_done` when a reply
+that took 8 s or more finishes, `approval_needed` when NASAQ asks to run something, `accept` or
+`discard` for your answer, `error` when a request fails, `key_connected` when a key is added,
+`toggle_on` / `toggle_off` for `/sound`. Runs play `approval_needed`, `checkpoint` (a brick merged),
+`warning` (budget, blocked, paused), `run_complete` and `error` from the process that runs them.
+`-p` plays nothing. Turn them off with `/sound`, `nasaq settings set sound off` (every project), `…
+--project` (this project), or `NASAQ_SOUND=off` for one process.
+
 **Installs and setup.** NASAQ may install what a task needs (project package managers, and `winget` or
 `scoop` on Windows, `apt`, `dnf` or `pacman` on Linux). Each install is a command, so `ask` mode shows it
 for approval and `bypass` runs it. Commands get no keyboard input: NASAQ uses non-interactive flags
@@ -138,6 +174,7 @@ and `sudo -n`, and gives you the command when a password is needed.
 |---|---|---|
 | `[PROMPT]` | | First message; with `-p`, the whole task |
 | `-p`, `--print` | | Answer once and exit. Piped stdin is appended to the prompt |
+| `-a`, `--attach <FILE>` | | Attach a file to the first message (repeatable); with `-p` the prompt may be left out |
 | `-c`, `--continue` | | Continue the most recent conversation in this folder |
 | `-r`, `--resume [ID]` | | Resume a saved conversation by ID (or the start of it); with no ID, choose from a list |
 | `--no-session-persistence` | | Don't save this conversation |
@@ -163,6 +200,8 @@ and `sudo -n`, and gives you the command when a password is needed.
 | | `NASAQ_DATA` | Use another data folder (conversations, events, projects, skills library) |
 | | `NASAQ_HIRAF` | Extra folders to load skills from (a path list, like `PATH`) |
 | | `NASAQ_BIDI` | `on`/`off`: lay out Arabic in NASAQ (default: on, except terminals that do it themselves) |
+| | `NASAQ_SOUND` | `off`: no interface sounds from this process ([Sounds](#sounds)) |
+| | `NASAQ_NOTIFY` | `off`: no OS notifications from this process |
 
 Subcommands: `nasaq provider add | list | models | default | remove | catalog`,
 `nasaq project new | list | add | open | remove`, `nasaq task [list | show | classify]`,
@@ -698,6 +737,7 @@ or sets its own. The desktop app edits the same files (Settings and Rules).
 | Role models | `nasaq role set …` | `nasaq role set … --project` | The narrowest wins |
 | AI cost cap per request | `nasaq settings set budget_cap 20` | `nasaq settings set budget_cap 5 --project` | The request's, then the project's, then yours; none means G2 waits for you |
 | OS notifications when a run needs you | `nasaq settings set notify off` | `nasaq settings set notify review,delivery --project` | The project's wins; `on` when unset; `NASAQ_NOTIFY=off` turns them off for one process |
+| Interface sounds | `nasaq settings set sound off` | `nasaq settings set sound on --project` | The project's wins; `on` when unset; `NASAQ_SOUND=off` turns them off for one process |
 
 When the project's environment is on the container tier (`nasaq env`), a brick's commands and checks
 run in a container with only its worktree mounted; `[container] egress`, `allow` and `fallback` in
@@ -814,6 +854,7 @@ Type `/` to open the command list; ↑ ↓ and Enter (or Tab) to pick.
 | `/resume` | Choose an earlier conversation in this folder (`/resume <id>` opens one directly) |
 | `/clear` | Start a new conversation and clear the screen (the old one stays saved) |
 | `/copy` | Copy the last answer |
+| `/sound` | Turn interface sounds on or off for every project (`/sound on`, `/sound off`) |
 | `/usage` | Tokens and cost of each request in this session, and the conversation's total |
 | `/task <text>` | Record a task with intake (`REQ`, classification, planning mode); attach files with `nasaq task -a` |
 | `/setup` | The getting-started checklist (also `nasaq setup`): model, role models, skill packages, web search, tools, a first project |

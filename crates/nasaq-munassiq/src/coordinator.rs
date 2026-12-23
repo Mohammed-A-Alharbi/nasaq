@@ -94,13 +94,16 @@ impl ExecHost for LiveHost {
     fn notify(&self, root: &Path, notice: &nasaq_banna::notice::Notice) -> String {
         self.inner.notify(root, notice)
     }
+    fn sound(&self, root: &Path, name: &str) -> String {
+        self.inner.sound(root, name)
+    }
     fn connection(&self, id: &str) -> Option<std::collections::BTreeMap<String, String>> {
         self.inner.connection(id)
     }
 }
 
 /// Makes `log` send a `run_notice` (and an OS notification through `host`) after each message
-/// that needs a person, recorded as `run.notice`.
+/// that needs a person, recorded as `run.notice`, and play the sound each message calls for.
 fn listen_for_notices(log: &LiveLog, host: Arc<dyn CoordHost>, root: PathBuf) {
     log.listen(Box::new(move |msg: &Value| nasaq_banna::notice::handle(host.as_ref(), &root, msg)));
 }

@@ -45,11 +45,12 @@ Examples:
   nasaq -r                                choose an earlier conversation to resume
   nasaq -p \"fix the failing test\"         answer once and exit (scripts, CI)
   git diff | nasaq -p \"review this\"       piped input is added to the prompt
+  nasaq -p \"what's wrong?\" -a shot.png   attach files (repeat -a for more)
   nasaq --allowed-tools \"shell_run(cargo test*) fs_write(src/**)\"
   nasaq provider add                      connect a model provider (paste a key)
 
 Environment: NASAQ_PROVIDER, NASAQ_MODEL, NASAQ_PERMISSION_MODE, NASAQ_THEME, NASAQ_COLOR, NO_COLOR,
-  NASAQ_COMMAND_GUARD=off (same as --no-command-guard)";
+  NASAQ_COMMAND_GUARD=off (same as --no-command-guard), NASAQ_SOUND=off (no interface sounds)";
 
 #[derive(Parser)]
 #[command(
@@ -69,6 +70,10 @@ struct Cli {
     /// Answer once and exit (headless). Piped input is appended to the prompt.
     #[arg(short = 'p', long = "print")]
     print: bool,
+    /// Attach a file to the first message (repeatable): a file outside the project is copied into
+    /// .nasaq/local/attachments/, and the agent reads it with its tools and skills.
+    #[arg(short = 'a', long = "attach", value_name = "FILE")]
+    attach: Vec<PathBuf>,
     /// Continue the most recent conversation in this folder.
     #[arg(short = 'c', long = "continue", conflicts_with = "resume")]
     continue_last: bool,
@@ -399,7 +404,8 @@ enum SettingsCmd {
     /// Change a default for every project, or with --project for this project only:
     /// `nasaq settings set mode auto`, `nasaq settings set model gpt-5 --project`.
     Set {
-        /// mode, provider, model, budget_cap, notify (on, off or kinds) or inherit_rules (project only).
+        /// mode, provider, model, budget_cap, notify (on, off or kinds), sound (on or off) or
+        /// inherit_rules (project only).
         key: String,
         value: String,
         #[arg(long)]
@@ -593,6 +599,8 @@ fn parse_cli() -> Result<Cli> {
 async fn run() -> Result<()> {
     let cli = parse_cli()?;
     style::init(cli.theme, cli.color);
+    // Attached files are named from where the command was typed, before -C moves.
+    let attached: Vec<PathBuf> = cli.attach.iter().map(std::path::absolute).collect::<Result<_, _>>()?;
     if let Some(dir) = &cli.cwd {
         std::env::set_current_dir(dir).with_context(|| format!("can't work in {}", dir.display()))?;
     }
@@ -721,9 +729,28 @@ async fn run() -> Result<()> {
                 setup::print(&root, &lang)
             }
         }
-        None if cli.print => chat::headless(&http, headless_prompt(cli.prompt)?, opts).await,
-        None => chat::interactive(&http, cli.prompt, opts).await,
+        None if cli.print => {
+            let prompt = match headless_prompt(cli.prompt) {
+                Ok(p) => Some(p),
+                Err(e) if attached.is_empty() => return Err(e),
+                Err(_) => None,
+            };
+            chat::headless(&http, with_attachments(prompt, &attached)?.unwrap_or_default(), opts).await
+        }
+        None => chat::interactive(&http, with_attachments(cli.prompt, &attached)?, opts).await,
     }
+}
+
+/// The first message with an `<attachments>` block for `files` (copied into the project when
+/// they are elsewhere, as `nasaq serve` does); only files: "See the attached files."
+fn with_attachments(prompt: Option<String>, files: &[PathBuf]) -> Result<Option<String>> {
+    if files.is_empty() {
+        return Ok(prompt);
+    }
+    let root = std::env::current_dir()?;
+    let done = files.iter().map(|f| attach::add_path(&root, f)).collect::<Result<Vec<_>>>()?;
+    let text = prompt.filter(|p| !p.trim().is_empty()).unwrap_or_else(|| "See the attached files.".into());
+    Ok(Some(format!("{text}{}", attach::note(&done))))
 }
 
 /// The -p prompt: the argument, plus anything piped on stdin.

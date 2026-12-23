@@ -27,6 +27,7 @@ impl Engine {
             .arg(project)
             .env("NASAQ_DATA", home.path().join("data"))
             .env("NASAQ_NOTIFY", "off")
+            .env("NASAQ_SOUND", "off")
             .env("NASAQ_CONFIG", home.path().join("config.json"))
             .env("NASAQ_HIRAF", home.path().join("hiraf"))
             .stdin(Stdio::piped())
@@ -141,6 +142,7 @@ fn events_written_by_another_process_reach_a_subscriber() {
         .current_dir(project.path())
         .env("NASAQ_DATA", e._home.path().join("data"))
         .env("NASAQ_NOTIFY", "off")
+        .env("NASAQ_SOUND", "off")
         .env("NASAQ_CONFIG", e._home.path().join("config.json"))
         .stdout(Stdio::null())
         .status()
@@ -252,6 +254,31 @@ fn defaults_apply_to_every_project_until_a_project_sets_its_own() {
 }
 
 #[test]
+fn the_sound_command_says_what_happened_and_refuses_unknown_ids() {
+    let project = tempfile::tempdir().expect("project");
+    let mut e = Engine::start(project.path());
+    // NASAQ_SOUND=off: nothing plays, and the reply says why.
+    let r = e.ask("s1", json!({ "cmd": "sound", "name": "approval_needed" }));
+    assert_eq!(
+        (r["type"].as_str(), r["name"].as_str(), r["result"].as_str()),
+        (Some("sound"), Some("approval_needed"), Some("off")),
+        "{r}"
+    );
+    assert_eq!(r["reason"], "NASAQ_SOUND=off");
+    let r = e.ask("s2", json!({ "cmd": "sound", "name": "beep" }));
+    assert_eq!((r["type"].as_str(), r["code"].as_str()), (Some("error"), Some("failed")), "{r}");
+    assert!(r["message"].as_str().unwrap_or("").contains("unknown sound"), "{r}");
+    let s = e.ask("s3", json!({ "cmd": "get_settings" }));
+    let item =
+        s["items"].as_array().and_then(|i| i.iter().find(|i| i["key"] == "sound").cloned()).expect("a sound item");
+    assert_eq!(
+        (item["default"].as_str(), item["effective"].as_str(), item["os"].as_str()),
+        (Some("on"), Some("on"), Some("off")),
+        "{item}"
+    );
+}
+
+#[test]
 fn project_files_are_listed_and_previewed_inside_the_project_only() {
     let project = tempfile::tempdir().expect("project");
     let root = project.path();
@@ -289,6 +316,7 @@ fn the_engine_service_runs_an_engine_per_connection_on_a_local_socket() {
     let env = |c: &mut Command| {
         c.env("NASAQ_DATA", home.path().join("data"))
             .env("NASAQ_NOTIFY", "off")
+            .env("NASAQ_SOUND", "off")
             .env("NASAQ_CONFIG", home.path().join("config.json"))
             .env("NASAQ_HIRAF", home.path().join("hiraf"));
     };

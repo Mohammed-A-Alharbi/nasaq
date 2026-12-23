@@ -4,9 +4,14 @@
 //! the running request (through a channel), and an animation tick. Finished output is printed
 //! above a live region that holds the status word, queued messages, the input box or a menu, and
 //! the status bar with the permission mode and token counts.
+//!
+//! Files join a message as chips above the input: a pasted or dropped path, an `@path` in the
+//! message, or Ctrl+V with copied files or a picture. On send they go through [`crate::attach`]
+//! as `nasaq serve` does. Interaction sounds (brand/sounds/) follow the `sound` setting.
 
 use std::collections::VecDeque;
 use std::future::Future;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -20,6 +25,7 @@ use nasaq_tools::render_todos;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
+use crate::attach;
 use crate::chat::{ChatOpts, Resume, Session, build_system, open_for, open_with, run_turn, wanted_transcript};
 use crate::config::Config;
 use crate::provider;
@@ -40,6 +46,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("/resume", "continue an earlier conversation"),
     ("/clear", "start a new conversation"),
     ("/copy", "copy the last answer"),
+    ("/sound", "turn interface sounds on or off"),
     ("/usage", "tokens and cost of this conversation"),
     ("/setup", "getting-started checklist: model, roles, skills, search"),
     ("/task", "record a task with intake (REQ, classification, planning mode)"),
@@ -48,8 +55,20 @@ const COMMANDS: &[(&str, &str)] = &[
 ];
 
 /// Commands that run as soon as they are picked from the list (the others take an argument).
-const NO_ARGS: &[&str] =
-    &["/model", "/role", "/provider", "/mode", "/resume", "/clear", "/copy", "/usage", "/setup", "/help", "/exit"];
+const NO_ARGS: &[&str] = &[
+    "/model",
+    "/role",
+    "/provider",
+    "/mode",
+    "/resume",
+    "/clear",
+    "/copy",
+    "/sound",
+    "/usage",
+    "/setup",
+    "/help",
+    "/exit",
+];
 
 const HELP: &str = "\
 Keys
@@ -57,7 +76,8 @@ Keys
   ← → ↑ ↓            move (↑ ↓ also history)  shift+arrows, ctrl+a            select
   ctrl+← ctrl+→      jump by word             ctrl+w                          delete word
   ctrl+c             copy selection, line or last answer
-  ctrl+v             paste
+  ctrl+v             paste text, copied files or a copied picture (they attach)
+  backspace          at the start of the input, removes the last attached file
   ctrl+s, esc        stop NASAQ while it works
   ctrl+q             quit
   shift+tab          change permission mode   tab                             complete a /command
@@ -68,7 +88,12 @@ Commands
   /resume            earlier conversations    (saved after every request; `nasaq -c` continues the last)
   /copy              copy the last answer     /usage       tokens, cost
   /role              models for each role     /setup       getting-started checklist
-  /task <text>       record a task (intake)   /exit        quit";
+  /task <text>       record a task (intake)   /sound       interface sounds on or off
+  /exit              quit
+
+Files
+  Drop a file on the terminal, paste its path, or type @path (relative to the project): it
+  attaches as a chip above the input and goes with the next message (200 MB at most).";
 
 const VERBS: &[&str] = &[
     "Arranging",
@@ -151,6 +176,23 @@ struct Pick {
     hint: &'static str,
 }
 
+/// A file waiting to go with the next message, shown as `name · size` above the input.
+struct Chip {
+    name: String,
+    bytes: u64,
+    source: ChipSource,
+}
+
+enum ChipSource {
+    /// A file on disk.
+    File(PathBuf),
+    /// Content without a file (a pasted picture, as PNG).
+    Pasted(Vec<u8>),
+}
+
+/// Sounds stay quiet for replies quicker than this.
+const AGENT_DONE_AFTER: Duration = Duration::from_secs(8);
+
 /// What a key asks the loop to do.
 enum Act {
     None,
@@ -224,6 +266,13 @@ struct App {
     verbose: bool,
     /// Key and manifest waiting for a model choice, while adding a provider.
     pending_add: Option<(&'static ProviderManifest, String)>,
+    /// The project folder: attachments are copied into it and its `sound` setting applies.
+    root: PathBuf,
+    /// Files for the next message.
+    chips: Vec<Chip>,
+    /// Pictures pasted so far (`pasted-image-<n>.png`).
+    pasted: usize,
+    player: nasaq_platform::sound::Player,
 }
 
 impl App {
@@ -275,6 +324,10 @@ impl App {
             quit: false,
             verbose: false,
             pending_add: None,
+            root: std::env::current_dir().unwrap_or_default(),
+            chips: Vec::new(),
+            pasted: 0,
+            player: nasaq_platform::sound::Player::new(),
         }
     }
 
@@ -287,6 +340,125 @@ impl App {
 
     fn notify(&mut self, text: impl Into<String>) {
         self.notice = Some((text.into(), Instant::now()));
+    }
+
+    /// Plays interaction sound `name` when the `sound` setting is on; never waits.
+    fn sound(&self, name: &str) {
+        let _ = crate::settings_api::play_sound(&self.player, &self.root, name);
+    }
+
+    // ---- attachments ------------------------------------------------------------------------
+
+    fn home(&self) -> Option<PathBuf> {
+        nasaq_platform::paths::home_dir().ok()
+    }
+
+    /// Adds files on disk as chips; one that is too large or unreadable is a notice instead.
+    fn add_files(&mut self, paths: Vec<PathBuf>) {
+        for p in paths {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+            match std::fs::metadata(&p) {
+                Ok(m) if !m.is_file() => self.notify(format!("{name} is a folder: attach files")),
+                Ok(m) if m.len() > attach::MAX_BYTES => {
+                    self.notify(format!("{name} is larger than {} MB", attach::MAX_BYTES / (1024 * 1024)))
+                }
+                Ok(m) => self.chips.push(Chip { name, bytes: m.len(), source: ChipSource::File(p) }),
+                Err(e) => self.notify(format!("Can't attach {name}: {e}")),
+            }
+        }
+    }
+
+    /// Adds a pasted picture (PNG) as a chip.
+    fn add_picture(&mut self, png: Vec<u8>) {
+        if png.len() as u64 > attach::MAX_BYTES {
+            return self.notify(format!("The picture is larger than {} MB", attach::MAX_BYTES / (1024 * 1024)));
+        }
+        self.pasted += 1;
+        let name = format!("pasted-image-{}.png", self.pasted);
+        self.chips.push(Chip { name, bytes: png.len() as u64, source: ChipSource::Pasted(png) });
+    }
+
+    /// Pasted text: the files it names when it is only paths (a dropped file), else text.
+    fn paste_text(&mut self, text: &str) {
+        if self.kind == InputKind::Prompt
+            && let Some(paths) = attach::dropped_paths(text, &self.root, self.home().as_deref())
+        {
+            return self.add_files(paths);
+        }
+        self.input.insert_str(text);
+    }
+
+    /// Removes the last chip; false when there is none.
+    fn remove_chip(&mut self) -> bool {
+        match self.chips.pop() {
+            Some(c) => {
+                self.notify(format!("Removed {}", c.name));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// When the word just typed before the cursor is `@path` to a file, it becomes a chip.
+    fn take_at_word(&mut self) -> bool {
+        let chars = self.input.chars();
+        let cur = self.input.cursor();
+        let start = chars[..cur].iter().rposition(|c| c.is_whitespace()).map_or(0, |i| i + 1);
+        if chars.get(start) != Some(&'@') || cur - start < 2 {
+            return false;
+        }
+        let word: String = chars[start..cur].iter().collect();
+        let (rest, files) = attach::at_files(&word, &self.root, self.home().as_deref());
+        if files.is_empty() || !rest.is_empty() {
+            return false;
+        }
+        for _ in start..cur {
+            self.input.backspace();
+        }
+        self.add_files(files);
+        true
+    }
+
+    /// The message to send: `text` without its `@path` words, and an `<attachments>` block for
+    /// the chips, copied into the project like `nasaq serve` does. The chips are used up.
+    fn with_attachments(&mut self, text: &str) -> Result<String> {
+        let (rest, files) = attach::at_files(text, &self.root, self.home().as_deref());
+        let text = if files.is_empty() { text.to_string() } else { rest };
+        self.add_files(files);
+        if self.chips.is_empty() {
+            return Ok(text);
+        }
+        let mut done = Vec::with_capacity(self.chips.len());
+        for c in &self.chips {
+            done.push(match &c.source {
+                ChipSource::File(p) => attach::add_path(&self.root, p)?,
+                ChipSource::Pasted(data) => attach::add_bytes(&self.root, &c.name, data)?,
+            });
+        }
+        self.chips.clear();
+        let text = if text.trim().is_empty() { "See the attached files." } else { text.as_str() };
+        Ok(format!("{text}{}", attach::note(&done)))
+    }
+
+    /// The chips, on one line above the input.
+    fn chip_line(&self, w: usize) -> Option<String> {
+        if self.chips.is_empty() || self.kind != InputKind::Prompt {
+            return None;
+        }
+        let look = &self.look;
+        let pal = look.pal;
+        let items: Vec<String> = self
+            .chips
+            .iter()
+            .map(|c| {
+                format!(
+                    "{} {}",
+                    look.paint(pal.info, "▣"),
+                    look.paint(pal.muted, format!("{} · {}", c.name, attach::size(c.bytes)))
+                )
+            })
+            .collect();
+        Some(fit(&format!("  {}", items.join("   ")), w))
     }
 
     // ---- drawing -------------------------------------------------------------------------
@@ -404,6 +576,10 @@ impl App {
                     String::new(),
                 ),
             };
+            if let Some(chips) = self.chip_line(w) {
+                lines.push(chips);
+            }
+            let base = lines.len();
             lines.push(rule(look, &tl, &tr, w));
             let mark = match self.kind {
                 InputKind::Prompt => look.paint(pal.primary, "▸"),
@@ -501,8 +677,17 @@ impl App {
         let look = self.look;
         self.in_tools = false;
         let mark = look.paint(look.pal.primary, "▌");
+        let (said, files) = match text.split_once("\n\n<attachments>\n") {
+            Some((said, block)) => (said, block.lines().filter_map(|l| l.strip_prefix("- ")).collect()),
+            None => (text, Vec::new()),
+        };
         let mut lines = vec![String::new()];
-        lines.extend(text.lines().map(|line| format!("{mark} {line}")));
+        lines.extend(said.lines().map(|line| format!("{mark} {line}")));
+        lines.extend(
+            files
+                .iter()
+                .map(|f| format!("{mark} {} {}", look.paint(look.pal.info, "▣"), look.paint(look.pal.muted, f))),
+        );
         self.print(&lines);
     }
 
@@ -576,6 +761,7 @@ impl App {
                     hint: "↑↓ or 1-3 · enter to choose · esc for no",
                 });
                 self.approval = Some(reply);
+                self.sound("approval_needed");
             }
             Ui::Event(ev) => match ev {
                 AgentEvent::TextDelta { text } => {
@@ -708,7 +894,7 @@ impl App {
             Event::Paste(text) => {
                 match &mut self.pick {
                     Some(p) => text.chars().filter(|c| !c.is_control()).for_each(|c| p.picker.type_char(c)),
-                    None => self.input.insert_str(&text),
+                    None => self.paste_text(&text),
                 }
                 return Act::None;
             }
@@ -758,6 +944,7 @@ impl App {
         };
         match reply {
             Some(a) => {
+                self.sound("accept");
                 // A plain yes shows as the tool running; only "don't ask again" needs a note.
                 if a == Approval::Always {
                     self.say("  ↳ allowed for the rest of this session", look.pal.success);
@@ -797,6 +984,7 @@ impl App {
             None => "  ↳ declined".into(),
         };
         self.say(note, look.pal.danger);
+        self.sound("discard");
         if let Some(tx) = self.approval.take() {
             let _ = tx.send(Approval::Deny { feedback });
         }
@@ -821,7 +1009,7 @@ impl App {
                     self.input.set(cmd);
                 }
                 let text = self.input.text();
-                if text.trim().is_empty() {
+                if text.trim().is_empty() && (self.chips.is_empty() || self.kind != InputKind::Prompt) {
                     return Act::None;
                 }
                 self.input.clear();
@@ -833,11 +1021,21 @@ impl App {
                     }
                     InputKind::Key => Act::ApiKey(text.trim().to_string()),
                     InputKind::Prompt => {
-                        if self.history.last() != Some(&text) {
+                        if !text.trim().is_empty() && self.history.last() != Some(&text) {
                             self.history.push(text.clone());
                         }
                         self.hist = self.history.len();
-                        Act::Submit(text)
+                        if text.trim_start().starts_with('/') {
+                            return Act::Submit(text);
+                        }
+                        match self.with_attachments(&text) {
+                            Ok(full) => Act::Submit(full),
+                            Err(e) => {
+                                self.input.set(&text);
+                                self.notify(format!("{e:#}"));
+                                Act::None
+                            }
+                        }
                     }
                 }
             }
@@ -861,9 +1059,17 @@ impl App {
                 Act::None
             }
             KeyCode::Char('v') if ctrl => {
-                match self.clip.paste() {
-                    Some(t) => self.input.insert_str(&t),
-                    None => self.notify("The clipboard is empty or unavailable"),
+                // Copied files first, then text, then a picture: an office app copies text
+                // together with a picture of it, and that should paste as text.
+                let prompt = self.kind == InputKind::Prompt;
+                if prompt && let Some(files) = self.clip.paste_files() {
+                    self.add_files(files);
+                } else if let Some(t) = self.clip.paste().filter(|t| !t.is_empty()) {
+                    self.paste_text(&t);
+                } else if prompt && let Some(png) = self.clip.paste_image() {
+                    self.add_picture(png);
+                } else {
+                    self.notify("The clipboard is empty or unavailable");
                 }
                 Act::None
             }
@@ -882,6 +1088,13 @@ impl App {
             KeyCode::Char('d') if ctrl && self.input.is_empty() => Act::Quit,
             KeyCode::Char(_) if ctrl => Act::None,
             KeyCode::Char(c) => {
+                if c == ' ' && self.kind == InputKind::Prompt && self.take_at_word() {
+                    // The word became a chip; a space is already there unless it was the first.
+                    if self.input.chars()[..self.input.cursor()].last().is_some_and(|c| !c.is_whitespace()) {
+                        self.input.insert(c);
+                    }
+                    return Act::None;
+                }
                 self.input.insert(c);
                 self.slash_sel = 0;
                 Act::None
@@ -891,6 +1104,9 @@ impl App {
                 Act::None
             }
             KeyCode::Backspace => {
+                if self.input.cursor() == 0 && self.input.selection().is_none() && self.remove_chip() {
+                    return Act::None;
+                }
                 self.input.backspace();
                 self.slash_sel = 0;
                 Act::None
@@ -1029,6 +1245,7 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
         }
     }
     app.echo_user(&text);
+    app.sound("send");
     app.start_busy("thinking");
     app.answer.clear();
     let (tx, mut rx) = unbounded_channel();
@@ -1072,11 +1289,15 @@ async fn request(app: &mut App, ctx: &mut Ctx<'_>, text: String) {
     let pal = look.pal;
     match result {
         Some(Ok(())) => {
+            if took_ms >= AGENT_DONE_AFTER.as_millis() as u64 {
+                app.sound("agent_done");
+            }
             app.phase = Phase::Done;
             app.last_answer = app.answer.trim().to_string();
             app.print(&[String::new(), look.paint(pal.subtle, format!("── {took} · ↓ {} tokens", compact_count(out)))]);
         }
         Some(Err(e)) => {
+            app.sound("error");
             app.phase = Phase::Failed;
             app.print(&[String::new(), look.paint(pal.danger, format!("✗ {e:#}"))]);
         }
@@ -1144,6 +1365,7 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
             term::clear_screen();
             app.header();
         }
+        "/sound" => toggle_sound(app, arg),
         "/resume" if !arg.is_empty() => resume(app, ctx, arg),
         "/resume" => open_resume_picker(app),
         "/copy" => {
@@ -1322,6 +1544,36 @@ async fn command(app: &mut App, ctx: &mut Ctx<'_>, text: &str) {
     }
 }
 
+/// `/sound [on|off]`: switches interface sounds for every project (no argument: the other way).
+fn toggle_sound(app: &mut App, arg: &str) {
+    let pal = app.look.pal;
+    let was_on = crate::settings_api::sound_setting(&app.root) == "on";
+    let on = match arg.to_ascii_lowercase().as_str() {
+        "" => !was_on,
+        "on" => true,
+        "off" => false,
+        other => return app.say(format!("`/sound` is on or off, not `{other}`"), pal.warning),
+    };
+    // Played before turning off, so switching off is still heard.
+    if !on {
+        app.sound("toggle_off");
+    }
+    let value = if on { "on" } else { "off" };
+    if let Err(e) = crate::settings_api::set(&app.root, "sound", crate::settings_api::Scope::Default, Some(value)) {
+        return app.say(format!("Couldn't change sounds: {e:#}"), pal.danger);
+    }
+    if on {
+        app.sound("toggle_on");
+    }
+    let now = crate::settings_api::sound_setting(&app.root);
+    let note = if now == value {
+        format!("Sounds {value} for every project")
+    } else {
+        format!("Sounds {value} for every project; this project's own setting keeps them {now}")
+    };
+    app.say(note, pal.muted);
+}
+
 fn set_mode(app: &mut App, m: Mode) {
     app.bypass_allowed |= m == Mode::Bypass;
     app.mode = m;
@@ -1375,6 +1627,7 @@ fn resume(app: &mut App, ctx: &mut Ctx<'_>, id: &str) {
     term::clear_screen();
     app.header();
     replay(app, s);
+    app.sound("rewind");
 }
 
 /// Print the end of the conversation `s` holds, so a resumed session shows where it left off.
@@ -1600,6 +1853,7 @@ fn finish_add(app: &mut App, ctx: &mut Ctx<'_>, manifest: &'static ProviderManif
             app.kind = InputKind::Prompt;
             let msg = format!("✓ Connected {} · {} · the key is in your OS keychain", manifest.display_name, app.model);
             app.say(msg, pal.success);
+            app.sound("key_connected");
         }
         Err(e) => app.say(format!("✗ {e:#}"), pal.danger),
     }
@@ -1755,11 +2009,13 @@ pub async fn run(http: &reqwest::Client, first: Option<String>, opts: ChatOpts) 
         app.kind = InputKind::Key;
     }
     app.header();
+    let resumed = ctx.s.as_ref().is_some_and(|s| !s.agent.messages.is_empty());
     if let Some(s) = ctx.s.as_ref()
-        && !s.agent.messages.is_empty()
+        && resumed
     {
         replay(&mut app, s);
     }
+    app.sound(if resumed { "rewind" } else { "app_open" });
     if let Some(e) = failure {
         app.say(format!("✗ {e:#}"), look.pal.danger);
     }
@@ -1847,6 +2103,80 @@ mod tests {
         std::fs::write(dir.path().join("Cargo.toml"), "").expect("write");
         std::fs::write(dir.path().join("package.json"), "").expect("write");
         assert_eq!(folder_summary(dir.path()), "git · Rust, Node · 2 items");
+    }
+
+    fn app_in(root: &std::path::Path) -> App {
+        let (_keys, rx) = unbounded_channel();
+        let mut app = App::new(Look { pal: crate::style::p(), colors: false }, rx, Mode::Ask);
+        app.root = root.to_path_buf();
+        app
+    }
+
+    fn press(app: &mut App, code: KeyCode) -> Act {
+        app.on_key(Event::Key(KeyEvent::new(code, KeyModifiers::NONE)), false)
+    }
+
+    #[test]
+    fn dropped_paths_and_at_words_become_chips_and_go_with_the_message() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let root = d.path();
+        std::fs::write(root.join("shot one.png"), b"png").expect("write");
+        std::fs::create_dir(root.join("src")).expect("src");
+        std::fs::write(root.join("src").join("main.rs"), b"fn main() {}").expect("write");
+        let mut app = app_in(root);
+        app.on_key(Event::Paste(format!("\"{}\"", root.join("shot one.png").display())), false);
+        assert_eq!(app.chips.len(), 1, "a dropped file is a chip");
+        assert!(app.input.is_empty(), "not text");
+        app.on_key(Event::Paste("missing.png".into()), false);
+        assert_eq!(app.input.text(), "missing.png", "a path that isn't there stays text");
+        app.input.clear();
+        for c in "explain @src/main.rs please".chars() {
+            press(&mut app, KeyCode::Char(c));
+        }
+        assert_eq!(app.input.text(), "explain please");
+        assert_eq!(app.chips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["shot one.png", "main.rs"]);
+        let line = app.chip_line(80).expect("a chip line");
+        assert!(line.contains("shot one.png · 3 B") && line.contains("main.rs · 12 B"), "{line}");
+        let Act::Submit(text) = press(&mut app, KeyCode::Enter) else { panic!("sent") };
+        assert!(text.starts_with("explain please\n\n<attachments>\n"), "{text}");
+        assert!(
+            text.contains("- shot one.png (shot one.png, 3 B)") && text.contains("- src/main.rs (main.rs"),
+            "{text}"
+        );
+        assert!(app.chips.is_empty(), "used up");
+        assert_eq!(app.history.last().map(String::as_str), Some("explain please"), "history keeps what was typed");
+    }
+
+    #[test]
+    fn backspace_at_the_start_removes_the_last_chip() {
+        let d = tempfile::tempdir().expect("tempdir");
+        std::fs::write(d.path().join("a.txt"), b"a").expect("write");
+        std::fs::write(d.path().join("b.txt"), b"b").expect("write");
+        let mut app = app_in(d.path());
+        app.on_key(Event::Paste("a.txt b.txt".into()), false);
+        assert_eq!(app.chips.len(), 2);
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(app.chips.len(), 2, "a backspace that deletes text keeps the chips");
+        press(&mut app, KeyCode::Backspace);
+        assert_eq!(app.chips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a.txt"]);
+        let Act::Submit(text) = press(&mut app, KeyCode::Enter) else { panic!("only files can be sent") };
+        assert!(text.starts_with("See the attached files.\n\n<attachments>\n- a.txt"), "{text}");
+        assert!(matches!(press(&mut app, KeyCode::Enter), Act::None), "nothing left to send");
+    }
+
+    #[test]
+    fn a_pasted_picture_is_named_in_order() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let mut app = app_in(d.path());
+        app.add_picture(vec![0; 10]);
+        app.add_picture(vec![0; 20]);
+        assert_eq!(
+            app.chips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["pasted-image-1.png", "pasted-image-2.png"]
+        );
+        let text = app.with_attachments("what is this?").expect("attached");
+        assert!(text.contains(".nasaq/local/attachments/pasted-image-2.png (pasted-image-2.png, 20 B)"), "{text}");
     }
 
     #[test]

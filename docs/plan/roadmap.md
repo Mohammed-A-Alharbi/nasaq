@@ -7,7 +7,7 @@ Updated 2026-12-23. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | Milestone | Layer | Progress |
 |---|---|---|
 | [F Foundations](#f-foundations) | repo | 11/13 |
-| [M0 Kernel](#m0-kernel) | L0 | 22/22 |
+| [M0 Kernel](#m0-kernel) | L0 | 23/23 |
 | [M1 Providers and role runner](#m1-providers-and-role-runner) | L1 | 10/11 |
 | [M2 Al-Warsha, Hirfa, Wasla](#m2-al-warsha-hirfa-wasla) | L2 | 12/14 |
 | [M3 Istilam (intake)](#m3-istilam-intake) | L3 | 10/10 |
@@ -28,6 +28,7 @@ Updated 2026-12-23. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 - **A46** Run the real-container tests on this machine once there is disk space (Action, Low priority)
 - **A57** The pipeline still loses whole runs to its reviewer, and costs about 10x the plain agent (Risk, Medium priority)
 - **A58** Run the M11 exit run on a fresh Windows 11 and a fresh Ubuntu machine (Action, High priority)
+- **A60** Listen to the sounds and drop a file on the terminal session (Review, Low priority)
 
 ## F Foundations
 
@@ -69,6 +70,7 @@ Updated 2026-12-23. Build order follows [`pipeline.md`](pipeline.md) §16. Edit 
 | ✅ done | Terminal interface: input box with mode line and Shift+Tab, tab-title state icon, spinner, approval menu, Ctrl+C interrupt | Driven in ConPTY on Windows; Linux terminal to check by hand |
 | ✅ done | Terminal session v2: clear-screen start with logo, trust prompt, live status word with tokens, status bar, arrow menus for /model /provider /mode, paste a key and pick a model, Ctrl+C/V/S/Q | Driven in ConPTY on Windows; Linux terminal to check by hand |
 | ✅ done | Saved conversations: --continue, --resume, /resume, nasaq sessions | In the folder's SQLite database since storage landed; 0.1 JSON files imported |
+| ✅ done | Sounds and attachments in the CLI | 16 brand sounds (brand/sounds/) played with the OS's own player (ADR 0031): run sounds from the run's host, interaction sounds in the session and through the engine's sound command for the desktop; sound setting and NASAQ_SOUND=off. Session attachments as chips from dropped or pasted paths, @path and Ctrl+V (copied files, pictures as PNG); -a/--attach for nasaq and nasaq -p. Listening and dropping files in real terminals is the owner's (A60) |
 | ✅ done | Terminal look of its own: loom shuttle, labelled rules, checklist tool steps; Latin-only name | ADR 0006 revision |
 | ✅ done | Arabic answers in the terminal: join letters and order right-to-left text for terminals that don't | Checked in ConPTY on Windows; VTE and Konsole left to do it themselves |
 | ✅ done | CLI: project new / list / open | Plus add and remove; open <id or name> starts a session there, --path prints the folder |

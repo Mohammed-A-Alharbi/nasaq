@@ -259,6 +259,8 @@ pub struct Live {
     /// Execution: the brick being built and the builder's actions waiting for a person.
     exec: Arc<crate::exec::Slot>,
     http: reqwest::Client,
+    /// The front end's interface sounds (`sound`).
+    player: nasaq_platform::sound::Player,
 }
 
 impl Drop for Live {
@@ -278,6 +280,7 @@ impl Live {
             role_running: Arc::new(AtomicBool::new(false)),
             exec: Arc::new(crate::exec::Slot::default()),
             http,
+            player: nasaq_platform::sound::Player::new(),
         }
     }
 
@@ -489,6 +492,7 @@ impl Live {
                 .and_then(|scope| delete_rule(root, cmd["name"].as_str().unwrap_or(""), scope))
                 .map(|()| ok()),
             "get_settings" => crate::settings_api::get(root),
+            "sound" => crate::settings_api::sound_cmd(&self.player, root, cmd["name"].as_str().unwrap_or("")),
             "set_setting" => Scope::parse(cmd["scope"].as_str())
                 .and_then(|scope| {
                     crate::settings_api::set(root, cmd["key"].as_str().unwrap_or(""), scope, cmd["value"].as_str())

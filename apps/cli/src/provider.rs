@@ -100,6 +100,11 @@ pub async fn add(http: &reqwest::Client, args: AddArgs) -> Result<()> {
         default_model.as_deref().unwrap_or("(none — set with `nasaq provider default {name} --model …`)")
     );
     eprintln!("Start:  nasaq");
+    if io::stderr().is_terminal() {
+        let root = std::env::current_dir().unwrap_or_default();
+        let played = crate::settings_api::play_sound(&Default::default(), &root, "key_connected");
+        nasaq_platform::sound::finish_before_exit("key_connected", &played);
+    }
     Ok(())
 }
 

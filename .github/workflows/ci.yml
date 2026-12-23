@@ -22,6 +22,9 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
+  # Nothing pops up or plays on a runner: no OS notifications, no interface sounds.
+  NASAQ_NOTIFY: "off"
+  NASAQ_SOUND: "off"
 
 jobs:
   changes:

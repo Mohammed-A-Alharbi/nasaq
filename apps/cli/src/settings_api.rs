@@ -8,6 +8,7 @@
 //! | `provider` | `config.json` `default_provider` | `.nasaq/project.toml` `[defaults] provider` |
 //! | `model` | the default provider's `default_model` | `.nasaq/project.toml` `[defaults] model` |
 //! | `notify` (OS notifications, ADR 0028) | `config.json` `notify` | `.nasaq/project.toml` `[defaults] notify` |
+//! | `sound` (interface sounds, ADR 0031) | `config.json` `sound` | `.nasaq/project.toml` `[defaults] sound` |
 //!
 //! Role and route models have the same two layers through `set_role` / `set_route`. Files are
 //! edited in place, so comments and the rest of each file stay as they were.
@@ -50,6 +51,9 @@ impl Scope {
 }
 
 const MODES: [&str; 4] = ["plan", "ask", "auto", "bypass"];
+
+/// The `sound` setting's choices.
+const SOUND_CHOICES: [&str; 2] = ["on", "off"];
 
 fn project_toml(root: &Path) -> PathBuf {
     root.join(".nasaq").join("project.toml")
@@ -139,6 +143,45 @@ pub fn notify_setting(root: &Path) -> Option<String> {
     read_key(&project_toml(root), "notify").or_else(|| Config::load().ok()?.notify)
 }
 
+/// Whether sounds are on for `project` (its `[defaults] sound`) and `user` (`config.json`
+/// `sound`): the project's wins, then yours, else on. `NASAQ_SOUND=off` is checked by the player.
+pub fn sound_on(project: Option<&str>, user: Option<&str>) -> bool {
+    project.or(user).is_none_or(|v| v.trim().eq_ignore_ascii_case("on"))
+}
+
+/// The `sound` setting in force for `root`: `on` or `off`.
+pub fn sound_setting(root: &Path) -> &'static str {
+    let user = Config::load().ok().and_then(|c| c.sound);
+    if sound_on(read_key(&project_toml(root), "sound").as_deref(), user.as_deref()) { "on" } else { "off" }
+}
+
+/// Plays sound `name` through `player` when the `sound` setting for `root` is on.
+pub fn play_sound(player: &nasaq_platform::sound::Player, root: &Path, name: &str) -> nasaq_platform::sound::Played {
+    if nasaq_platform::sound::off_by_env() || (nasaq_platform::sound::known(name) && sound_setting(root) == "off") {
+        return nasaq_platform::sound::Played::Off;
+    }
+    player.play(name)
+}
+
+/// The engine's `sound` command: plays `name` for the project at `root` when the setting allows
+/// → `{"type":"sound","name","result":"played"|"off"|"unavailable","reason"}`; an unknown name
+/// is an error.
+pub fn sound_cmd(player: &nasaq_platform::sound::Player, root: &Path, name: &str) -> Result<Value> {
+    use nasaq_platform::sound;
+    if !sound::known(name) {
+        bail!("unknown sound `{name}` ({})", sound::NAMES.join(", "));
+    }
+    let played = play_sound(player, root, name);
+    let reason = match &played {
+        sound::Played::Played => None,
+        sound::Played::Unavailable(why) => Some(why.clone()),
+        sound::Played::Off if sound::off_by_env() => Some("NASAQ_SOUND=off".to_string()),
+        sound::Played::Off if sound_setting(root) == "off" => Some("the sound setting is off".to_string()),
+        sound::Played::Off => Some("it played less than 300 ms ago".to_string()),
+    };
+    Ok(json!({ "type": "sound", "name": name, "result": played.name(), "reason": reason }))
+}
+
 /// The project's `[budget] ai_cost_usd_cap`, if set.
 fn project_cap(root: &Path) -> Option<f64> {
     let doc: toml::Table = toml::from_str(&std::fs::read_to_string(project_toml(root)).ok()?).ok()?;
@@ -219,6 +262,10 @@ pub fn get(root: &Path) -> Result<Value> {
               "effective": notify_setting(root).unwrap_or_else(|| "on".into()),
               "choices": notify_choices(),
               "os": nasaq_platform::notify::availability().0, "os_reason": nasaq_platform::notify::availability().1 },
+            { "key": "sound", "default": cfg.sound.clone().unwrap_or_else(|| "on".into()),
+              "project": read_key(&project_toml(root), "sound"),
+              "effective": sound_setting(root), "choices": SOUND_CHOICES,
+              "os": nasaq_platform::sound::availability().0, "os_reason": nasaq_platform::sound::availability().1 },
         ],
         "files": {
             "default_policy": user_policy, "default_instructions": defaults_file("NASAQ.md")?,
@@ -353,9 +400,34 @@ pub fn set(root: &Path, key: &str, scope: Scope, value: Option<&str>) -> Result<
                 }
             }
         }
+        ("sound", _) => {
+            let v = value.map(str::to_ascii_lowercase);
+            if let Some(v) = &v
+                && !SOUND_CHOICES.contains(&v.as_str())
+            {
+                bail!("`sound` is on or off, not `{v}`");
+            }
+            match scope {
+                Scope::Default => {
+                    let mut cfg = Config::load()?;
+                    let before = std::mem::replace(&mut cfg.sound, v);
+                    cfg.save()?;
+                    before
+                }
+                Scope::Project => {
+                    require_project(root)?;
+                    let path = project_toml(root);
+                    let before = read_key(&path, "sound");
+                    edit_key(&path, "", "sound", v.map(Into::into), |t| {
+                        toml::from_str::<toml::Table>(t).map(|_| ()).map_err(|e| anyhow!("{e}"))
+                    })?;
+                    before
+                }
+            }
+        }
         ("inherit_rules", Scope::Default) => bail!("`inherit_rules` is a project setting"),
         (other, _) => bail!(
-            "unknown setting `{other}` (mode, inherit_rules, provider, model, budget_cap, notify, cloud, \
+            "unknown setting `{other}` (mode, inherit_rules, provider, model, budget_cap, notify, sound, cloud, \
              pin.<capability> or model.<text|vision|image|embed>)"
         ),
     };
@@ -445,6 +517,30 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap().contains("# my project"), "the comment stays");
         assert!(nasaq_banna::notice::valid("off") && !nasaq_banna::notice::valid("loud"));
         assert!(notify_choices().contains(&"review_day"));
+    }
+
+    #[test]
+    fn sound_is_the_projects_then_yours_then_on() {
+        assert!(sound_on(None, None), "on when neither sets it");
+        assert!(!sound_on(None, Some("off")));
+        assert!(sound_on(Some("on"), Some("off")), "the project wins");
+        assert!(!sound_on(Some("OFF"), Some("on")));
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".nasaq")).unwrap();
+        std::fs::write(project_toml(d.path()), "# my project\n").unwrap();
+        assert!(set(d.path(), "sound", Scope::Project, Some("loud")).is_err());
+        set(d.path(), "sound", Scope::Project, Some("Off")).unwrap();
+        assert_eq!(read_key(&project_toml(d.path()), "sound").as_deref(), Some("off"));
+        assert_eq!(sound_setting(d.path()), "off");
+        let player = nasaq_platform::sound::Player::new();
+        assert_eq!(play_sound(&player, d.path(), "send"), nasaq_platform::sound::Played::Off, "off: nothing plays");
+        let reply = sound_cmd(&player, d.path(), "approval_needed").unwrap();
+        assert_eq!((reply["type"].as_str(), reply["result"].as_str()), (Some("sound"), Some("off")));
+        assert!(reply["reason"].is_string(), "{reply}");
+        let err = sound_cmd(&player, d.path(), "beep").unwrap_err().to_string();
+        assert!(err.contains("unknown sound `beep`") && err.contains("approval_needed"), "{err}");
+        set(d.path(), "sound", Scope::Project, None).unwrap();
+        assert_eq!(read_key(&project_toml(d.path()), "sound"), None, "removed: inherits yours");
     }
 
     #[test]

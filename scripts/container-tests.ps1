@@ -38,10 +38,12 @@ Push-Location $root
 try {
     Write-Host "Docker is up and $freeGB GB are free: running the real-container tests." -ForegroundColor Cyan
     $env:NASAQ_CONTAINER_TESTS = '1'
+    $env:NASAQ_NOTIFY = 'off'
+    $env:NASAQ_SOUND = 'off'
     cargo test --workspace --locked a_real_container -- --nocapture
     if ($LASTEXITCODE -ne 0) { throw "the real-container tests failed (exit $LASTEXITCODE)" }
 }
 finally {
-    Remove-Item Env:NASAQ_CONTAINER_TESTS -ErrorAction SilentlyContinue
+    Remove-Item Env:NASAQ_CONTAINER_TESTS, Env:NASAQ_NOTIFY, Env:NASAQ_SOUND -ErrorAction SilentlyContinue
     Pop-Location
 }

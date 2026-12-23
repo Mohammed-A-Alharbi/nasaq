@@ -28,4 +28,4 @@ fi
 
 cd "$root"
 echo "Docker is up and ${free_gb} GB are free: running the real-container tests."
-NASAQ_CONTAINER_TESTS=1 cargo test --workspace --locked a_real_container -- --nocapture
+NASAQ_NOTIFY=off NASAQ_SOUND=off NASAQ_CONTAINER_TESTS=1 cargo test --workspace --locked a_real_container -- --nocapture

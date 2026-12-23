@@ -15,6 +15,21 @@ entries:
       project, one per line) attaches them as chips; *Attach a file by path* says when a file is missing,
       a folder or over 200 MB. Dropped file:// URLs become paths.
   - date: 2026-12-23
+    title: "Sounds and attachments in the CLI"
+    branch: feat/sounds-and-cli-attachments
+    areas: [brand, L0, L7, L8, docs, ci, status]
+    summary: >-
+      The owner's 16 gentle WAV sounds are in brand/sounds/ and embedded in nasaq; nasaq_platform::sound
+      plays them with PlaySoundW on Windows and pw-play, paplay or aplay on Linux, never waiting and never
+      repeating one within 300 ms (ADR 0031). The run's host plays approval_needed, run_complete, error,
+      warning and checkpoint where it sends run_notice; the terminal session plays app_open, send,
+      agent_done (8 s or longer), approval_needed, accept, discard, error, key_connected, rewind and
+      toggle_on/off (/sound); the engine's new sound command plays one for the desktop app. A sound
+      setting (on/off) sits beside notify, and NASAQ_SOUND=off is set in tests, benchmarks, CI and the
+      scripts. The session attaches files as chips from pasted or dropped paths (quotes, & , file://
+      URLs, several at once), @path words and Ctrl+V (copied files, or a picture as PNG), sent through
+      attach as nasaq serve does; -a/--attach works for nasaq "…" and nasaq -p.
+  - date: 2026-12-23
     title: "The repository and the owner workspace live side by side in nasaq-dev"
     branch: docs/nasaq-dev-folder
     areas: [docs, status]

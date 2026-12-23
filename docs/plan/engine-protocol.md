@@ -91,7 +91,8 @@ to the service is a later step.
 | `role_rejected` | `role`, `attempt`, `errors`: `[…]` | The answer didn't match the role's schema; the errors go back to the model |
 | `role_finished` | `role`, `outcome` (`done`, `failed`), `provider`, `model`, `source`, `skipped`, `output` (for `done`, valid against the role's schema), `attempts`, `input_tokens`, `output_tokens`, `cost_usd` (`null` when the price is unknown), `error` (for `failed`) | A role run ends; also recorded as `role.started` / `role.finished` events |
 | `rule` | `req`, `scope`, `name`, `path`, `text` (empty when the file doesn't exist), `read_only` (true for `.nasaq/project.toml`) | Reply to `read_rule` |
-| `settings` | `req`, `project` (whether the folder is a project), `items`: `[{"key","default","project","effective","choices"?,"error"?}]` for `mode`, `inherit_rules`, `provider`, `model`, `cloud`, `notify` (M11), and each `pin.<capability>` and `model.<ability>` that is set in either layer; `project` is `null` when the project inherits the default; `files`: where each layer lives | Reply to `get_settings` |
+| `settings` | `req`, `project` (whether the folder is a project), `items`: `[{"key","default","project","effective","choices"?,"error"?}]` for `mode`, `inherit_rules`, `provider`, `model`, `cloud`, `notify` (M11), `sound` ([Sounds](#sounds)), and each `pin.<capability>` and `model.<ability>` that is set in either layer; `project` is `null` when the project inherits the default; `files`: where each layer lives | Reply to `get_settings` |
+| `sound` | `req`, `name`, `result` (`played`, `off`, `unavailable`), `reason` (or `null`) | Reply to `sound` ([Sounds](#sounds)) |
 | `dir` | `req`, `path` (relative, `""` for the project folder), `items`: `[{"name","path","kind":"dir"\|"file","size","ignored","secret","link"}]` (folders first; `ignored`: left out by `.gitignore`; `secret`: never previewed), `truncated` (over 2000 entries) | Reply to `list_dir` |
 | `file` | `req`, `path`, `name`, `size`, `kind`: `text` (`text`, `language`, `lines`, `truncated`), `image` (`media_type`, `data` base64; SVG also has `text`), `pdf` (`media_type`, `data` base64), `binary`, `secret` or `too_large` | Reply to `read_file`. Limits: text 512 KB by default (`max_bytes` up to 4 MB), images 8 MB, PDFs 32 MB |
 | `layout` | `req`, `layout`: `{"schema":1,"nodes":{"<id>":{"x","y"}},"viewport":{"x","y","zoom"}}` | Reply to `get_layout`: the canvas layout from `.nasaq/canvas/layout.json` (defaults when missing) |
@@ -127,7 +128,8 @@ to the service is a later step.
 | `write_rule` | `name`, `scope`, `text`; or `create: true` to write the starter, with `from: "default"` to start a project's NASAQ.md or policy from a copy of your default | → `ok`, or `error`. Permission rules are checked first; the file is written atomically (also while busy). Front ends never write rule files themselves |
 | `delete_rule` | `name`, `scope` | → `ok`; a project's file is removed and the project inherits the default again (also while busy) |
 | `get_settings` | | → `settings` (also while busy) |
-| `set_setting` | `key` (`mode`, `inherit_rules`, `provider`, `model`, `cloud`, `notify`, `pin.<capability>`, `model.<text\|vision\|image\|embed>`), `scope` (`default` or `project`), `value` (text, or `null` to remove: a project then inherits the default) | → `ok` with `from`, or `error` (a bad value, or a project setting outside a project). Files are edited in place, keeping comments; recorded as `setting.changed`. New sessions use it; the open one keeps going (use `set_mode` / `set_model` for it) |
+| `sound` | `name`: one of the sound ids in [Sounds](#sounds) | Plays that interface sound in the engine's process when the `sound` setting for this project is on, without waiting → `sound` with `name`, `result` (`played`, `off`, `unavailable`) and `reason`; an unknown `name` → `error` (`failed`). Also while busy |
+| `set_setting` | `key` (`mode`, `inherit_rules`, `provider`, `model`, `cloud`, `notify`, `sound`, `pin.<capability>`, `model.<text\|vision\|image\|embed>`), `scope` (`default` or `project`), `value` (text, or `null` to remove: a project then inherits the default) | → `ok` with `from`, or `error` (a bad value, or a project setting outside a project). Files are edited in place, keeping comments; recorded as `setting.changed`. New sessions use it; the open one keeps going (use `set_mode` / `set_model` for it) |
 | `remove_provider` | `name` | → `ok`; the provider and its keychain entry are removed |
 | `list_capabilities` | | → `capabilities`: `items` of `{id, tool, summary, hirfa, effect, pinned: {default, project}, methods: [{id, kind, run, connection, needs, chain_only, steps, good_for}], picked: {method, steps, runs} \| null, skipped: [{method, reason}]}`: what each would use now, and why the others wouldn't (also while busy) |
 | `list_connections` | | → `connections`: `items` of `{id, name, docs, hirfa, kind (service\|mcp), connected, fields: [{name, label, secret, default, value, set}]}`. Secret values are never sent, only whether they're `set` (also while busy) |
@@ -2322,6 +2324,7 @@ asked. Rules and reasons: ADR 0028.
 | `[container] allow` | `[]` | Host names for `egress = "allow"` |
 | `[container] fallback` | `host` | No container runtime answers: `host` runs the brick on the host tier and says so; `block` blocks the brick |
 | `[defaults] notify` | inherits `config.json` `notify` (`on`) | OS notifications: `on`, `off`, or kinds separated by commas (`review,delivery`) |
+| `[defaults] sound` | inherits `config.json` `sound` (`on`) | Interface sounds: `on` or `off` ([Sounds](#sounds)) |
 
 #### The container tier
 
@@ -2530,6 +2533,59 @@ In a terminal: `nasaq run status [RUN]` shows each brick's tier and the run's cy
 → {"type":"run_notice","id":"RUN-0005:review_day:-:33","source":"run","run":"RUN-0005","brick":null,"kind":"review_day","title":"NASAQ · RUN-0005 goes on tomorrow","body":"Today's 90 review minutes are used: 1 brick waits for 2026-12-23 00:00 UTC.","unix":1766300500,"os":"shown","live_seq":34}
 → {"type":"run","change":"new_day","run":{"id":"RUN-0005","status":"running","wait":null,"cycle":{"state":"active","day":"2026-12-23","days":2,"resume_unix":null,"held":[],"since_unix":1766448030},"…":"every field of the run"},"live_seq":35}
 ```
+
+## Sounds
+
+NASAQ has 16 gentle interface sounds (brand/sounds/, ADR 0031), embedded in the `nasaq` binary and
+played with what the OS already has: `PlaySoundW` (winmm) on Windows; on Linux the first of
+`pw-play`, `paplay` and `aplay` that is installed, when there is a desktop or audio session. Nothing
+is installed, playing never waits, and a sound that can't play is never an error to the person.
+
+| Id | Who plays it | When |
+|---|---|---|
+| `approval_needed` | the run's host; the terminal session | A brick or gate waits for the person (`run_notice` kind `gate`, `review`, `approval`); the session asks to allow an action |
+| `run_complete` | the run's host | The run ends `done`, or is ready to deliver (`finished`, `delivery`) |
+| `error` | the run's host; the terminal session | The run or its delivery failed (`failed`); a request failed |
+| `warning` | the run's host | The budget reaches 80 % or 100 %, a brick is blocked, code paused the run (`budget`, `blocked`, `paused`) |
+| `checkpoint` | the run's host | A brick is merged (`brick_state` to `done`) |
+| `app_open` | front ends | The app or session opens |
+| `send` | front ends | A message is sent |
+| `agent_done` | front ends | A reply finishes after the request took at least 8 s (quick replies stay quiet) |
+| `accept`, `discard` | front ends | The person allows or declines an action |
+| `key_connected` | front ends | A provider key is added |
+| `rewind` | front ends | A saved conversation is resumed |
+| `toggle_on`, `toggle_off` | front ends | A setting is switched on or off |
+| `click`, `agent_start` | — | Not used yet |
+
+The run sounds come from the process that runs the run (the same one that sends `run_notice`), so
+a front end never plays them itself; it plays only interaction sounds, by sending `sound`:
+
+```jsonl
+← {"cmd":"sound","name":"send","req":"s1"}
+→ {"type":"sound","req":"s1","name":"send","result":"played","reason":null}
+← {"cmd":"sound","name":"accept","req":"s2"}
+→ {"type":"sound","req":"s2","name":"accept","result":"off","reason":"the sound setting is off"}
+← {"cmd":"sound","name":"beep","req":"s3"}
+→ {"type":"error","req":"s3","code":"failed","message":"unknown sound `beep` (accept, agent_done, …)"}
+```
+
+- `result`: `played` (handed to the OS), `off` (the setting is off, `NASAQ_SOUND=off` is in the
+  engine's environment, or the same sound played less than 300 ms ago), `unavailable` (this computer
+  has no player NASAQ can use, or the OS refused). `reason` says which, or is `null` for `played`.
+- The engine never plays the same sound twice within 300 ms, so a front end needn't debounce.
+- The setting: `get_settings` / `set_setting` key `sound`, `on` or `off`; `default` scope in
+  `config.json` `sound`, `project` scope in `.nasaq/project.toml` `[defaults] sound`. In force: the
+  project's, else the default, else `on`. `NASAQ_SOUND=off` (or `0`, `false`, `no`) in a process's
+  environment turns sounds off for that process whatever the setting; tests and benchmarks set it.
+- The `sound` item of `settings`:
+
+```jsonc
+{ "key": "sound", "default": "on", "project": null, "effective": "on", "choices": ["on", "off"],
+  "os": "available",                  // available | unavailable | off (NASAQ_SOUND=off in the engine's environment)
+  "os_reason": null }                 // unavailable: why ("none of pw-play, paplay or aplay is installed")
+```
+
+In a terminal: `nasaq settings set sound off` (every project) or `… --project`; `/sound` in a session.
 
 ## Defaults and projects
 

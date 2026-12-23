@@ -292,6 +292,17 @@ impl Clipboard {
     pub fn paste(&mut self) -> Option<String> {
         self.sys.as_mut()?.get_text().ok()
     }
+
+    /// The files copied in a file manager (Explorer, Files, Dolphin…), if that is what it holds.
+    pub fn paste_files(&mut self) -> Option<Vec<std::path::PathBuf>> {
+        self.sys.as_mut()?.get().file_list().ok().filter(|f| !f.is_empty())
+    }
+
+    /// A copied picture (a screenshot), as a PNG file.
+    pub fn paste_image(&mut self) -> Option<Vec<u8>> {
+        let img = self.sys.as_mut()?.get_image().ok()?;
+        crate::attach::png(u32::try_from(img.width).ok()?, u32::try_from(img.height).ok()?, &img.bytes).ok()
+    }
 }
 
 fn base64(data: &[u8]) -> String {
