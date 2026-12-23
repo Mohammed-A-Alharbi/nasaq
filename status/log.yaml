@@ -1,6 +1,26 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "Waves: a failure the host died before deciding is decided on recovery"
+    branch: fix/waves-flake
+    areas: [L7, status]
+    summary: >-
+      The waves end-to-end test flaked on Windows CI (no `run_failure` for 1.1.1.5) because of a real
+      engine gap: an attempt records its failure and moves the brick to rework, then the coordinator
+      decides it (fallback model, `run_failure`). A host killed between the two left the failure
+      undecided; recovery only restarted in-flight bricks, so the brick built again with no decision,
+      and a kill inside the decision could save the new model without the message. Recovery now
+      decides undecided failures, and the decision is told before it is saved, with its model change
+      in one save (at worst a repeated `run_failure`, never a lost one). Regression test edits a run
+      as a dead host leaves it. Found on the way: the test's fake model server counted a request cut
+      off by the engine kill as unexpected; it now drops it. The waves test ran 20 times in a row green.
+      CI then found more: an engine's Git children die with it (job object), and a Git killed
+      mid-write left `refs/heads/nasaq/…lock`, so the restarted engine couldn't make the brick's
+      worktree and blocked it; Git commands now wait out a live lock and remove a NASAQ branch's
+      lock once it is 5 s old (never a person's). Two test races fixed too: the recovery test took
+      the host from a run that had already let go of it, and the next-day test edited the run before
+      its host's last save.
+  - date: 2026-12-23
     title: "README and landing page: the system as built, with honest benchmarks"
     branch: docs/readme-site
     areas: [docs, site, status]

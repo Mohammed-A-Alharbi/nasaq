@@ -75,12 +75,14 @@ fn respond(mut sock: std::net::TcpStream, script: Arc<Script>) {
                     l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap_or(0))
                 })
                 .unwrap_or(0);
-            if buf.len() >= i + 4 + len || n == 0 {
+            if buf.len() >= i + 4 + len {
                 break;
             }
         }
         if n == 0 {
-            break;
+            // The client went before its request was whole (an engine killed mid-request): no
+            // request to answer, and not an unexpected one.
+            return;
         }
     }
     if buf.starts_with(b"GET") {
@@ -605,7 +607,15 @@ fn a_plan_runs_in_waves_with_parallel_builders_conflicts_fallback_budget_and_rec
     assert_eq!(approvals, 2, "reviewed again after the rebase");
 
     // The provider failure moved 1.1.1.5 to another model.
-    let f5 = of("run_failure").into_iter().find(|m| m["brick"] == "1.1.1.5").expect("1.1.1.5 failed once");
+    let trail5: Vec<String> = msgs
+        .iter()
+        .filter(|m| m["brick"] == "1.1.1.5" && !matches!(m["type"].as_str(), Some("build_step" | "budget")))
+        .map(|m| m.to_string())
+        .collect();
+    let calls5: Vec<_> = calls.iter().filter(|(b, _, _)| b.as_deref() == Some("1.1.1.5")).collect();
+    let Some(f5) = of("run_failure").into_iter().find(|m| m["brick"] == "1.1.1.5") else {
+        panic!("1.1.1.5 failed once: killed after {after_kill}; {trail5:#?} {calls5:#?}")
+    };
     assert_eq!(f5["kind"], "provider", "{f5:#}");
     assert!(matches!(f5["action"].as_str(), Some("fallback" | "escalate")), "{f5:#}");
     assert_ne!(f5["from_model"], f5["to_model"]);
@@ -698,6 +708,91 @@ fn a_plan_runs_in_waves_with_parallel_builders_conflicts_fallback_budget_and_rec
     );
     let d = e.ask("d", json!({ "cmd": "detach_run" }));
     assert_eq!(d["type"], "ok");
+}
+
+/// A host that dies after an attempt recorded a provider failure and before the coordinator
+/// decided it: the next host decides it on recovery, so the brick moves to another model and the
+/// front end is told (`run_failure`), rather than building again on the model that failed.
+#[test]
+fn a_failure_the_host_died_before_deciding_is_decided_on_recovery() {
+    let _one = one_at_a_time();
+    let answers: Vec<Answer> = vec![
+        (None, "mimar_plan", plan(vec![brick("b1", "The limiter", "src/a.rs", "fn limit", "approve_before", &[])])),
+        (None, "difficulty_review", json!({ "reviews": [] })),
+    ];
+    let smart = vec![("1.1.1.1", Smart { read: true, ..simple("src/a.rs", "// shared\npub fn limit() {}\n") })];
+    let (url, script) = fake(answers, smart, &[], 0);
+    let home = home(&url);
+    let socket = socket_name();
+    let project = new_project();
+    let root = project.path();
+    assign_toml(root, None, 2);
+    let mut e = Engine::start(root, home.path(), &socket);
+    let extra = "\n[run]\nsingle_agent = \"off\"\n\n[verify]\nchecks = [\"git --version\"]\ntimeout_secs = 60\n";
+    ready_project(&mut e, root, extra);
+    let ok = e.ask("go", json!({ "cmd": "run_start", "plan": true }));
+    assert_eq!(ok["type"], "ok", "{ok:#}");
+    let run = ok["run"].as_str().unwrap().to_string();
+    let mut seen = Vec::new();
+    e.wait(&mut seen, |m| m["type"] == "brick_gate" && m["brick"] == "1.1.1.1" && m["gate"]["status"] == "awaiting");
+    let pid = e.child.id();
+    let _ = e.child.kill();
+    let _ = e.child.wait();
+    drop(e);
+
+    // What the dead host left: attempt 1 ended in a provider failure, recorded and not decided
+    // (approved, at autonomy 3, so the attempt runs without a person).
+    let path = root.join(format!(".nasaq/runs/{run}/run.yaml"));
+    let mut doc: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    // A host that dies leaves itself in the run, which is how the next one knows to recover it.
+    // Written here, not taken from the run: a host waiting for a person lets go of the run and
+    // clears it, sooner or later than `run_start` answers.
+    doc["status"] = "running".into();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let host = json!({ "kind": "engine", "pid": pid, "since_unix": now - 10, "alive": false });
+    doc["host"] = serde_yaml::to_value(&host).unwrap();
+    let bricks = doc["bricks"].as_sequence_mut().unwrap();
+    let b = bricks.iter_mut().find(|b| b["brick"].as_str() == Some("1.1.1.1")).unwrap();
+    let model = b["builder"]["model"].as_str().unwrap().to_string();
+    for g in b["gates"].as_sequence_mut().unwrap() {
+        g["status"] = "approved".into();
+    }
+    b["state"] = "rework".into();
+    b["builder"]["autonomy"] = 3.into();
+    b["builder"]["mode"] = "auto".into();
+    b["attempt"] = 1.into();
+    b["max_attempts"] = 3.into();
+    b["models_tried"] = serde_yaml::to_value([&model]).unwrap();
+    let failure = json!([{ "attempt": 1, "kind": "provider", "model": model, "unix": 1,
+                           "error": "provider error (HTTP 404): The model does not exist" }]);
+    b["failures"] = serde_yaml::to_value(&failure).unwrap();
+    std::fs::write(&path, serde_yaml::to_string(&doc).unwrap()).unwrap();
+
+    let mut e = Engine::start(root, home.path(), &socket);
+    e.send(json!({ "cmd": "attach_run", "run": run, "after": 0, "req": "at" }));
+    let mut seen = Vec::new();
+    let fin = e.wait(&mut seen, |m| m["type"] == "run" && m["change"] == "finished");
+    let steps: Vec<String> = seen
+        .iter()
+        .filter(|m| m["type"] == "build_step" || m["type"] == "check_result")
+        .map(|m| m.to_string())
+        .collect();
+    assert_eq!(fin["run"]["status"], "done", "{steps:#?}");
+    let f = seen.iter().find(|m| m["type"] == "run_failure" && m["brick"] == "1.1.1.1");
+    let f = f.unwrap_or_else(|| panic!("the failure was decided: {seen:#?}"));
+    assert_eq!((f["kind"].as_str(), f["from_model"].as_str()), (Some("provider"), Some(model.as_str())), "{f:#}");
+    assert!(matches!(f["action"].as_str(), Some("fallback" | "escalate")), "{f:#}");
+    // The fake server sees the model without its provider (`local:`).
+    let bare = |b: &str| b.rsplit(':').next().unwrap_or(b).to_string();
+    let to = bare(f["to_model"].as_str().unwrap());
+    assert_ne!(to, bare(&model), "{f:#}");
+    let calls = script.calls.lock().unwrap().clone();
+    let built: Vec<&String> = calls
+        .iter()
+        .filter(|(b, t, _)| b.as_deref() == Some("1.1.1.1") && t == "fs_write")
+        .map(|(_, _, m)| m)
+        .collect();
+    assert!(!built.is_empty() && built.iter().all(|m| **m == to), "built on the model it moved to: {built:?} {f:#}");
 }
 
 /// The exit-shaped scale run: 18 independent bricks with the fake model's latency (1 s a call),
@@ -896,10 +991,19 @@ fn a_run_waits_for_the_next_day_and_the_service_resumes_it() {
     assert!(notice["live_seq"].as_u64().is_some(), "in the live log");
     assert!(!script.calls.lock().unwrap().iter().any(|(b, _, _)| b.is_some()), "no builder started today");
 
+    // The host lets go of the waiting run and saves it a last time after `next_day`: the run is
+    // changed only once it has, or that save puts tomorrow back.
+    let claim = root.join(".nasaq/local/runs").join(&run).join("host.json");
+    let gone = Instant::now() + Duration::from_secs(60);
+    while claim.exists() {
+        assert!(Instant::now() < gone, "the host let go of the waiting run");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     // The next day: yesterday's reviews, and the wait is over.
     std::fs::write(root.join(".nasaq/local/reviews.yaml"), ledger(now - 2 * 86_400)).unwrap();
     let path = root.join(format!(".nasaq/runs/{run}/run.yaml"));
     let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains(&format!("resume_unix: {resume}")), "{text}");
     let text = text.replace(&format!("resume_unix: {resume}"), &format!("resume_unix: {}", now - 5));
     std::fs::write(&path, text).unwrap();
 

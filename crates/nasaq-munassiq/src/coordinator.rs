@@ -326,6 +326,16 @@ impl Coord {
         let tip = git.rev(&r.snapshot.branch).await.unwrap_or_default();
         let mut interrupted = Vec::new();
         let mut confirmed = Vec::new();
+        // An attempt that ended with a failure the host died before deciding (its move to a
+        // fallback model, say): decided below, so the move and its `run_failure` aren't lost.
+        let undecided: Vec<String> = r
+            .bricks
+            .iter()
+            .filter(|b| {
+                b.state == BrickState::Rework && b.failures.iter().any(|f| f.attempt == b.attempt && f.action.is_none())
+            })
+            .map(|b| b.brick.clone())
+            .collect();
         for b in &r.bricks {
             match b.state {
                 BrickState::Dispatched | BrickState::Building | BrickState::Verifying => {
@@ -396,6 +406,9 @@ impl Coord {
                           "merges_confirmed": confirmed, "journal_records": records_n }));
         self.event("run.recovered", None, json!({ "host": host, "interrupted": interrupted }));
         self.emit_run("recovered");
+        for code in undecided {
+            self.after_failure(&code).await?;
+        }
         Ok(())
     }
 
@@ -638,49 +651,12 @@ impl Coord {
             _ => {}
         }
         let from = b.builder.model.clone();
-        let name = action.name().to_string();
-        self.exec.update_brick(code, |x| {
-            if let Some(f) = x.failures.iter_mut().rev().find(|f| f.action.is_none()) {
-                f.action = Some(name.clone());
-            }
-        })?;
-        let mut to = from.clone();
-        match &action {
-            Action::Retry | Action::Again | Action::Wait => {}
-            Action::Fallback(m) => {
-                to = m.clone();
-                let m = m.clone();
-                self.exec.update_brick(code, |x| x.builder.model = m)?;
-                self.event("brick.fallback", Some(code), json!({ "from": from, "to": to }));
-            }
-            Action::Escalate(route, m) => {
-                to = m.clone();
-                let (route, m) = (route.clone(), m.clone());
-                let failures = b
-                    .failures
-                    .iter()
-                    .filter(|f| f.model == from && matches!(f.kind.as_str(), "verification" | "limit" | "provider"))
-                    .count() as u32;
-                let from_route = b.builder.route.clone();
-                self.exec.update_brick(code, |x| {
-                    x.escalated = Some(Escalated {
-                        from_route: from_route.clone(),
-                        to_route: route.clone(),
-                        model: m.clone(),
-                        after_failures: failures,
-                    });
-                    x.builder.model = m;
-                    x.builder.route = Some(route);
-                })?;
-                self.event("brick.escalated", Some(code), json!({ "from_route": b.builder.route, "to_route": self.run_now().brick(code).and_then(|x| x.builder.route.clone()) }));
-            }
-            Action::Blocked(why) => {
-                self.exec.move_brick(code, BrickState::Blocked, Some(why.clone()))?;
-            }
-            Action::SendBack(why) => {
-                self.exec.move_brick(code, BrickState::Blocked, Some(why.clone()))?;
-            }
-        }
+        let to = match &action {
+            Action::Fallback(m) | Action::Escalate(_, m) => m.clone(),
+            _ => from.clone(),
+        };
+        // Told before it is saved: a host that dies in between finds the failure undecided and
+        // decides it again on recovery, so a front end may see it twice but never misses it.
         let error = b.failures.last().map(|f| f.error.clone()).unwrap_or_default();
         self.emit(
             json!({ "type": "run_failure", "brick": code, "attempt": b.attempt, "unix": run::now(), "kind": kind, "action": action.name(),
@@ -693,6 +669,45 @@ impl Coord {
             None,
             json!({ "ok": true, "kind": kind, "action": action.name(), "to_model": to }),
         );
+        let name = action.name().to_string();
+        let escalated = match &action {
+            Action::Escalate(route, m) => Some(Escalated {
+                from_route: b.builder.route.clone(),
+                to_route: route.clone(),
+                model: m.clone(),
+                after_failures: b
+                    .failures
+                    .iter()
+                    .filter(|f| f.model == from && matches!(f.kind.as_str(), "verification" | "limit" | "provider"))
+                    .count() as u32,
+            }),
+            _ => None,
+        };
+        // The decision and the model it moves to, in one save.
+        self.exec.update_brick(code, |x| {
+            if let Some(f) = x.failures.iter_mut().rev().find(|f| f.action.is_none()) {
+                f.action = Some(name.clone());
+            }
+            if matches!(action, Action::Fallback(_) | Action::Escalate(..)) {
+                x.builder.model = to.clone();
+            }
+            if let Some(e) = &escalated {
+                x.builder.route = Some(e.to_route.clone());
+                x.escalated = Some(e.clone());
+            }
+        })?;
+        match &action {
+            Action::Retry | Action::Again | Action::Wait => {}
+            Action::Fallback(_) => {
+                self.event("brick.fallback", Some(code), json!({ "from": from, "to": to }));
+            }
+            Action::Escalate(route, _) => {
+                self.event("brick.escalated", Some(code), json!({ "from_route": b.builder.route, "to_route": route }));
+            }
+            Action::Blocked(why) | Action::SendBack(why) => {
+                self.exec.move_brick(code, BrickState::Blocked, Some(why.clone()))?;
+            }
+        }
         if let Action::SendBack(why) = action {
             self.send_back(code, &why).await?;
         }

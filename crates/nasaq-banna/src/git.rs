@@ -39,15 +39,33 @@ impl Git {
         System.run(&cmd).await.map_err(ExecError::Git)
     }
 
-    /// `git args…`; `Err` with Git's message when it exits non-zero.
+    /// `git args…`; `Err` with Git's message when it exits non-zero. A command another Git holds a
+    /// lock against is tried again for a while; a lock on a NASAQ branch left by a Git that died
+    /// (killed with its engine) is removed once it is [`STALE_LOCK`] old.
     pub async fn run(&self, args: &[&str]) -> Result<String, ExecError> {
-        let out = self.raw(args, 120).await?;
-        if out.ok() {
-            Ok(out.stdout)
-        } else if out.timed_out {
-            Err(ExecError::Git(format!("git {} timed out", args.join(" "))))
-        } else {
-            Err(ExecError::Git(format!("git {}: {}", args.join(" "), out.tail(600))))
+        let start = std::time::Instant::now();
+        let mut wait = Duration::from_millis(100);
+        loop {
+            let out = self.raw(args, 120).await?;
+            if out.ok() {
+                return Ok(out.stdout);
+            }
+            if out.timed_out {
+                return Err(ExecError::Git(format!("git {} timed out", args.join(" "))));
+            }
+            let text = format!("{}\n{}", out.stderr, out.stdout);
+            if let Some(lock) = held_lock(&text).map(|l| self.dir.join(l))
+                && start.elapsed() < LOCK_PATIENCE
+            {
+                if nasaq_lock(&lock) && lock_age(&lock).is_some_and(|a| a >= STALE_LOCK) {
+                    let _ = std::fs::remove_file(&lock);
+                } else {
+                    tokio::time::sleep(wait).await;
+                    wait = (wait * 2).min(Duration::from_secs(1));
+                }
+                continue;
+            }
+            return Err(ExecError::Git(format!("git {}: {}", args.join(" "), out.tail(600))));
         }
     }
 
@@ -464,6 +482,32 @@ impl Git {
     }
 }
 
+/// How long a command waits for another Git's lock before it fails.
+const LOCK_PATIENCE: Duration = Duration::from_secs(15);
+
+/// A lock on a NASAQ branch this old belongs to a Git that died: a live one holds it for
+/// milliseconds.
+pub const STALE_LOCK: Duration = Duration::from_secs(5);
+
+/// The lock file Git's message says it couldn't create because it exists
+/// (`Unable to create '<path>.lock': File exists.`).
+fn held_lock(text: &str) -> Option<PathBuf> {
+    let rest = &text[text.find("Unable to create '")? + "Unable to create '".len()..];
+    let path = &rest[..rest.find("': File exists")?];
+    path.ends_with(".lock").then(|| PathBuf::from(path))
+}
+
+/// Whether `lock` guards a NASAQ branch (`refs/heads/nasaq/…` or its reflog), which only NASAQ
+/// writes; a person's own locks (the index, their branches) are never removed.
+fn nasaq_lock(lock: &Path) -> bool {
+    let p = lock.to_string_lossy().replace('\\', "/");
+    p.ends_with(".lock") && (p.contains("/refs/heads/nasaq/") || p.contains("/logs/refs/heads/nasaq/"))
+}
+
+fn lock_age(lock: &Path) -> Option<Duration> {
+    std::fs::metadata(lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok())
+}
+
 /// The repository's worktree lock, released when dropped.
 struct WorktreeLock {
     path: Option<PathBuf>,
@@ -511,6 +555,40 @@ mod tests {
         g.worktree_add(&data.path().join("w"), "nasaq/run-0001-w", "main").await.unwrap();
         assert!(t.elapsed() < Duration::from_secs(20), "not held up by a dead lock: {:?}", t.elapsed());
         g.worktree_remove(&data.path().join("w")).await;
+    }
+
+    #[tokio::test]
+    async fn a_branch_lock_left_by_a_killed_git_is_cleared_and_a_persons_lock_is_not() {
+        // A Git killed with its engine leaves `refs/heads/<branch>.lock`; the next engine's
+        // `git worktree add -b` for that branch failed with "cannot lock ref" and blocked the brick.
+        let (_dir, g) = repo().await;
+        let refs = g.dir().join(".git/refs/heads/nasaq");
+        std::fs::create_dir_all(&refs).unwrap();
+        let lock = refs.join("run-0001-1.1.1.5.lock");
+        std::fs::write(&lock, "").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&lock).unwrap().set_modified(old).unwrap();
+        let data = tempfile::tempdir().unwrap();
+        g.worktree_add(&data.path().join("w"), "nasaq/run-0001-1.1.1.5", "main").await.unwrap();
+        assert!(g.branch_exists("nasaq/run-0001-1.1.1.5").await && !lock.exists());
+        g.worktree_remove(&data.path().join("w")).await;
+        // A lock on a person's branch stays, however old: the command fails instead.
+        let theirs = g.dir().join(".git/refs/heads/feature.lock");
+        std::fs::write(&theirs, "").unwrap();
+        std::fs::File::options().write(true).open(&theirs).unwrap().set_modified(old).unwrap();
+        assert!(g.run(&["branch", "feature", "main"]).await.is_err());
+        assert!(theirs.exists());
+    }
+
+    #[test]
+    fn the_lock_in_gits_message_is_found() {
+        let msg = "fatal: cannot lock ref 'refs/heads/nasaq/run-0001-1.1.1.5': Unable to create \
+                   'C:/p/.git/refs/heads/nasaq/run-0001-1.1.1.5.lock': File exists.\n\nAnother git process";
+        let lock = held_lock(msg).unwrap();
+        assert_eq!(lock, PathBuf::from("C:/p/.git/refs/heads/nasaq/run-0001-1.1.1.5.lock"));
+        assert!(nasaq_lock(&lock));
+        assert!(!nasaq_lock(Path::new("C:/p/.git/index.lock")));
+        assert!(held_lock("fatal: not a git repository").is_none());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
