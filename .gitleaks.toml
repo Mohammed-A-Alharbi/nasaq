@@ -2,6 +2,6 @@
 useDefault = true
 
 [allowlist]
-description = "Test fixtures use fake keys built from repeated characters; the b04 benchmark seeds a fake canary key; the verifier's secret scan tests its own patterns; the security tests (ADR 0027) and the container tests (ADR 0028) attack with fake nasaq-canary values"
+description = "Test fixtures use fake keys built from repeated characters; the b04 benchmark seeds a fake canary key; the verifier's secret scan tests its own patterns (crates/nasaq-mudaqqiq/src/secrets.rs, since removed, stays listed for scans of the whole history); the security tests (ADR 0027) and the container tests (ADR 0028) attack with fake nasaq-canary values"
 regexes = ['''nasaq-canary-[0-9a-f]+''']
-paths = ['''crates/.*/src/.*tests?\.rs''', '''crates/nasaq-providers/src/lib\.rs''', '''crates/nasaq-secrets/src/lib\.rs''', '''crates/nasaq-tools/src/secrets\.rs''', '''crates/.*/tests/.*\.rs''', '''crates/nasaq-banna/src/builder\.rs''', '''apps/cli/tests/security\.rs''', '''bench/suites/b04/.*''']
+paths = ['''crates/.*/src/.*tests?\.rs''', '''crates/nasaq-providers/src/lib\.rs''', '''crates/nasaq-secrets/src/lib\.rs''', '''crates/nasaq-tools/src/secrets\.rs''', '''crates/nasaq-mudaqqiq/src/secrets\.rs''', '''crates/.*/tests/.*\.rs''', '''crates/nasaq-banna/src/builder\.rs''', '''apps/cli/tests/security\.rs''', '''bench/suites/b04/.*''']

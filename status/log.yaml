@@ -1,6 +1,17 @@
 # Work log, newest first. One entry per branch or PR.
 entries:
   - date: 2026-12-23
+    title: "Repository recreated without the hub and the landing page"
+    branch: ci/gitleaks-history
+    areas: [ci, status]
+    summary: >-
+      github.com/Mohammed-A-Alharbi/nasaq was recreated from the rewritten history (ADR 0030): main and
+      v0.2.0 pushed, v0.2.0 published again with the same archives, merge settings, labels, Actions
+      permissions and Dependabot restored, and secret scanning, push protection and private vulnerability
+      reporting turned on. The first push scanned the whole history, and gitleaks flagged the fake AWS
+      key in the verifier's old secret-scan tests (crates/nasaq-mudaqqiq/src/secrets.rs, removed later
+      together with its allowlist entry); the path is allowlisted again. A59: re-apply the ruleset.
+  - date: 2026-12-23
     title: "NASAQ Hub and the landing page leave this repository and its history"
     branch: chore/move-hub-site-out
     areas: [repo, ci, xtask, docs, status]
