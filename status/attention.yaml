@@ -717,7 +717,7 @@ items:
   - id: A59
     kind: action
     priority: high
-    status: open
+    status: resolved
     title: "Re-apply the main ruleset on the recreated repository"
     detail: >-
       The repository was recreated on 2026-12-23 without NASAQ Hub and the landing page in its history
@@ -726,3 +726,6 @@ items:
       linear history, no force-push or deletion, no bypass). Re-apply it with
       `gh api -X POST repos/Mohammed-A-Alharbi/nasaq/rulesets --input C:\Users\mo\Documents\nasaq-backup\ruleset-main.json`
       or under Settings > Rules. Agents never change rulesets.
+    resolution: >-
+      Applied by the owner on 2026-12-23 from the saved copy (ruleset 30312612); its name, target,
+      enforcement, conditions, rules and bypass list match the old ruleset exactly.

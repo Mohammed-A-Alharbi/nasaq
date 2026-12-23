@@ -10,7 +10,8 @@ entries:
       permissions and Dependabot restored, and secret scanning, push protection and private vulnerability
       reporting turned on. The first push scanned the whole history, and gitleaks flagged the fake AWS
       key in the verifier's old secret-scan tests (crates/nasaq-mudaqqiq/src/secrets.rs, removed later
-      together with its allowlist entry); the path is allowlisted again. A59: re-apply the ruleset.
+      together with its allowlist entry); the path is allowlisted again. The owner re-applied the
+      ruleset the same day (A59 resolved).
   - date: 2026-12-23
     title: "NASAQ Hub and the landing page leave this repository and its history"
     branch: chore/move-hub-site-out
