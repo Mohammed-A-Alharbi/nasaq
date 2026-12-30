@@ -81,7 +81,7 @@ unicode-width = "0.2"
 unicode-bidi = "0.3"
 # Linux: Secret Service over pure-Rust D-Bus (persists across reboots; no libdbus needed).
 keyring = { version = "3", features = ["windows-native", "apple-native", "async-secret-service", "async-io", "crypto-rust"] }
-rpassword = "7"
+rpassword = "8"
 dirs = "7"
 jsonschema = { version = "0.67", default-features = false }
 toml = "1"
